@@ -149,6 +149,10 @@ func _run() -> void:
 		get_window().size = Vector2i(1600, 900)
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("tabla"):
+		await _capture_online_ladder()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("nube"):
 		await _capture_sync()
 		get_tree().quit()
@@ -3783,6 +3787,65 @@ func _capture_safe_area() -> void:
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 	world.queue_free()
+
+
+## Clasificación en línea (T246) con el servidor de mentira: doce cuentas con sus marcas,
+## la pestaña «Mundo» con el podio, mi fila resaltada y mi puesto. PC y celular al 140 %.
+func _capture_online_ladder() -> void:
+	var gd: Node = get_node("/root/GameData")
+	var scale_was: float = GameSettings.get_value("interface", "scale", 1.0)
+	GameSettings.set_value("interface", "scale", 1.4)
+	var class_names := {}
+	var class_ids: Array = []
+	for cd in gd.classes:
+		class_names[String(cd.get("id", ""))] = String(cd.get("name", ""))
+		class_ids.append(String(cd.get("id", "")))
+	var server := FakeCloud.new()
+	var people := ["null_pointer", "Lain", "sudo_Sara", "Kernel Sanders", "Maven", "Pato de Goma", "rm -rf Rafa", "Commitero", "Ctrl_Zeta", "Aída", "404", "Bobby Tables"]
+	var mine: CloudClient
+	for k in people.size():
+		var cc := CloudClient.new(null, FakeCloud.URL, FakeCloud.KEY)
+		cc.transport = server.handle
+		cc.session_path = "user://captura_tabla_%d.dat" % k
+		await cc.sign_up("jugador%d@ejemplo.com" % k, "clave-de-prueba")
+		var ol := OnlineLadder.new(cc)
+		await ol.set_public_name(people[k])
+		var waves := 31 - k * 2
+		await ol.submit([{"board": "waves", "class_id": class_ids[k % class_ids.size()], "personaje": people[(k + 3) % people.size()].left(12),
+			"nivel": 40 - k * 2, "waves": waves, "seconds": waves * 14.0 + k * 7.0}])
+		if k == 4:
+			mine = cc
+		else:
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(cc.session_path))
+	var c: CharacterData = gd.create_character("Maven", StringName(class_ids[4 % class_ids.size()]), CharacterAppearance.default(), false)
+	c.set_level(32)
+	c.flags["ladder"] = {"best_wave": 23, "best_time": 350.0, "online": true, "bosses": {}}
+	var bad := 0
+	for device in [["pc", Vector2i(1600, 900), false], ["tactil", Vector2i(2400, 1080), true]]:
+		Touch.force = device[2]
+		get_window().size = device[1]
+		var back := Control.new()
+		back.draw.connect(func() -> void: UiStyle.draw_background(back, back.size))
+		_swap(back)
+		back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		await _wait(0.3)
+		var panel := LadderPanel.new(c, mine, [c.to_dict()], {"daemon": "El Daemon"}, class_names)
+		back.add_child(panel)
+		await _wait(0.4)
+		panel.show_tab(true)
+		await _wait(1.2)
+		var fits := get_viewport().get_visible_rect().grow(1.0).encloses(panel.panel_rect())
+		var mine_seen: bool = panel.rows().any(func(r: Dictionary) -> bool: return bool(r["mio"]))
+		bad += 0 if fits and panel.rows().size() == 12 and mine_seen else 1
+		print("tabla · %s: %s, %d filas, mi fila %s, «%s»" % [device[0], "cabe" if fits else "SE SALE", panel.rows().size(),
+			"resaltada" if mine_seen else "NO SALE", panel._rank_label.text])
+		_save("246_mundo_" + device[0])
+		panel.close()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(mine.session_path))
+	print("tabla: %d con problemas" % bad)
+	GameSettings.set_value("interface", "scale", scale_was)
+	Touch.force = false
+	get_window().size = Vector2i(1600, 900)
 
 
 ## Ventana «Partida en la nube» (T240) con el servidor de mentira y una carpeta de

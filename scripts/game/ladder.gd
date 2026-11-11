@@ -74,6 +74,7 @@ static func record_waves(character: CharacterData, waves: int, seconds: float) -
 	if waves > best or (waves == best and seconds < float(l.get("best_time", INF))):
 		l["best_wave"] = waves
 		l["best_time"] = seconds
+		l["online"] = true   # T246: hecha con la clasificación en línea ya puesta: puede enviarse
 		return true
 	return false
 
@@ -83,6 +84,9 @@ static func record_boss(character: CharacterData, boss_id: String, seconds: floa
 	var bosses: Dictionary = personal(character)["bosses"]
 	if seconds < float(bosses.get(boss_id, INF)):
 		bosses[boss_id] = seconds
+		var sendable: Dictionary = personal(character).get("bosses_online", {})
+		sendable[boss_id] = true   # T246: solo cuentan en línea las marcas hechas desde esta versión
+		personal(character)["bosses_online"] = sendable
 		return true
 	return false
 

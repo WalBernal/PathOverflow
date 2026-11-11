@@ -1162,7 +1162,17 @@ func open_achievements() -> void:
 
 ## Récords del banco de oleadas y de los jefes (pausa o Aída).
 func open_ladder() -> void:
-	var panel := LadderPanel.new(GameData.current_character)
+	# T246: con la clasificación en línea (pestaña «Mundo») si hay cuenta.
+	var boss_names := {}
+	for id in GameData.zones:
+		var boss = GameData.zones[id].get("boss")
+		if boss is Dictionary:
+			boss_names[String(boss.get("type", ""))] = String(boss.get("name", boss.get("type", "")))
+	var class_names := {}
+	for c in GameData.classes:
+		class_names[String(c.get("id", ""))] = String(c.get("name", ""))
+	GameData.save_character(GameData.current_character)   # las marcas recién hechas ya están en el guardado
+	var panel := LadderPanel.new(GameData.current_character, GameData.cloud(), CharacterSaves.list_all(), boss_names, class_names)
 	_root.add_child(panel)
 	show_popup(panel)
 

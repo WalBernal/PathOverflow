@@ -14,6 +14,8 @@ var users := {}        # correo → {id, password}
 var tokens := {}       # access_token → user_id
 var refresh := {}      # refresh_token → user_id
 var rows := {}         # user_id → {"kind/id": fila}
+var profiles := {}     # user_id → nombre público
+var marks := {}        # "user|board|class" → marca
 var requests: Array = []   # [método, ruta] de cada petición recibida
 ## Lo siguiente falla así (un HTTPRequest.RESULT_*) las próximas `fail_times` veces.
 var fail_result := HTTPRequest.RESULT_SUCCESS
@@ -84,13 +86,74 @@ func handle(method: int, url: String, headers: PackedStringArray, body: String) 
 			return _reply(204, null) if who != "" else _reply(401, {"error_code": "bad_jwt"})
 		"/auth/v1/recover":
 			return _reply(200, {})
+		"/rest/v1/perfiles":
+			if who == "":
+				return _reply(401, {"code": "PGRST301", "message": "JWT expired"})
+			if method == HTTPClient.METHOD_GET:
+				var wanted := _filter(query, "user_id")
+				return _reply(200, [{"nombre": profiles[wanted]}] if profiles.has(wanted) else [])
+			var new_name := String(data.get("nombre", ""))
+			if new_name.length() < 2 or new_name.length() > 20:
+				return _reply(400, {"code": "23514", "message": "new row for relation \"perfiles\" violates check constraint"})
+			for other in profiles:
+				if other != who and String(profiles[other]).to_lower() == new_name.to_lower():
+					return _reply(409, {"code": "23505", "message": "duplicate key value violates unique constraint \"perfiles_nombre_unico\""})
+			profiles[who] = new_name
+			return _reply(201, null)
+		"/rest/v1/marcas":
+			if who == "":
+				return _reply(401, {"code": "PGRST301", "message": "JWT expired"})
+			var is_waves := String(data.get("board", "")) == "waves"
+			var w := int(data.get("waves", 0))
+			var s := float(data.get("seconds", 0.0))
+			if (is_waves and (w < 1 or w > 500 or s < w * 2.0)) or (not is_waves and (w != 0 or s < 5.0)):
+				return _reply(400, {"code": "23514", "message": "new row for relation \"marcas\" violates check constraint \"marcas_posibles\""})
+			var mark_key := "%s|%s|%s" % [who, data.get("board", ""), data.get("class_id", "")]
+			var old: Dictionary = marks.get(mark_key, {})
+			var improves := old.is_empty() or (is_waves and (w > int(old["waves"]) or (w == int(old["waves"]) and s < float(old["seconds"])))) \
+				or (not is_waves and s < float(old["seconds"]))
+			if improves:
+				var saved: Dictionary = data.duplicate(true)
+				saved["user_id"] = who
+				marks[mark_key] = saved
+			return _reply(201, null)
+		"/rest/v1/clasificacion":
+			if who == "":
+				return _reply(401, {"code": "PGRST301", "message": "JWT expired"})
+			var board := _filter(query, "board")
+			var only_class := _filter(query, "class_id")
+			var found: Array = []
+			for m in marks.values():
+				if m["board"] == board and (only_class == "" or m["class_id"] == only_class):
+					found.append({"nombre": String(profiles.get(m["user_id"], "Anónimo")), "personaje": m["personaje"], "class_id": m["class_id"],
+						"nivel": m["nivel"], "waves": m["waves"], "seconds": m["seconds"], "mio": m["user_id"] == who})
+			found.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return _better(board, x, y))
+			var limit := 1000
+			for part in query.split("&"):
+				if part.begins_with("limit="):
+					limit = int(part.trim_prefix("limit="))
+			return _reply(200, found.slice(0, limit))
+		"/rest/v1/rpc/puesto":
+			if who == "":
+				return _reply(401, {"code": "PGRST301", "message": "JWT expired"})
+			var ahead := 0
+			var probe := {"waves": int(data.get("p_waves", 0)), "seconds": float(data.get("p_seconds", 0.0))}
+			for m in marks.values():
+				if m["board"] == String(data.get("p_board", "")) and (String(data.get("p_class", "")) == "" or m["class_id"] == data["p_class"]) \
+						and _better(String(data.get("p_board", "")), m, probe):
+					ahead += 1
+			return _reply(200, ahead + 1)
 		"/rest/v1/rpc/borrar_mi_cuenta":
 			if who == "":
 				return _reply(401, {"code": "PGRST301", "message": "JWT expired"})
 			for mail in users.keys():
 				if users[mail]["id"] == who:
 					users.erase(mail)
-			rows.erase(who)   # (el «on delete cascade» de la tabla)
+			rows.erase(who)   # (el «on delete cascade» de las tablas)
+			profiles.erase(who)
+			for mk in marks.keys():
+				if marks[mk]["user_id"] == who:
+					marks.erase(mk)
 			for t in tokens.keys():
 				if tokens[t] == who:
 					tokens.erase(t)
@@ -153,6 +216,12 @@ func _session(mail: String) -> Dictionary:
 	tokens[at] = uid
 	refresh[rt] = uid
 	return {"access_token": at, "refresh_token": rt, "expires_in": 3600, "user": {"id": uid, "email": mail}}
+
+
+static func _better(board: String, x: Dictionary, y: Dictionary) -> bool:
+	if board == "waves":
+		return int(x["waves"]) > int(y["waves"]) or (int(x["waves"]) == int(y["waves"]) and float(x["seconds"]) < float(y["seconds"]))
+	return float(x["seconds"]) < float(y["seconds"])
 
 
 static func _filter(query: String, field: String) -> String:

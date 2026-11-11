@@ -11,9 +11,11 @@ La decisión y sus porqués están en `docs/cuentas_propuesta.md`; lo que se gua
    - la regla «cada cuenta solo ve y escribe lo suyo»;
    - los topes: 2 MB por pieza y 64 piezas por cuenta;
    - la función `borrar_mi_cuenta()`, que usa el botón «Borrar mi cuenta…» del juego.
-3. **Authentication → Sign In / Providers → Email**: «Confirm email» desactivado mientras no haya un servicio de
+3. **SQL Editor**: ejecutar `clasificacion.sql` (después de `esquema.sql`). Crea `perfiles` (el nombre público de cada cuenta),
+   `marcas` (la mejor de cada cuenta por tabla y clase, con lo imposible rechazado), la vista `clasificacion` y la función `puesto()`.
+4. **Authentication → Sign In / Providers → Email**: «Confirm email» desactivado mientras no haya un servicio de
    correo propio (el envío incluido solo da 2 correos por hora y no deja cambiar las plantillas).
-4. **API Keys**: copiar la URL y la clave **pública** a `nube.cfg` (copia de `nube.example.cfg`, fuera de git).
+5. **API Keys**: copiar la URL y la clave **pública** a `nube.cfg` (copia de `nube.example.cfg`, fuera de git).
    El juego se niega a arrancar la nube con una clave secreta.
 
 `prueba.sql` es la tabla de la prueba pequeña de T236 (`tools/prueba_nube.gd`). Ya no hace falta: se borra con

@@ -785,6 +785,7 @@ func _test_cloud_client() -> void:
 	_test_auto_sync(server, make)
 	_test_conflicts(server, make)
 	_test_offline(server, make)
+	_test_online_ladder(server, make)
 	# Tus datos son tuyos (T241): borrar la cuenta se lleva sus piezas y cierra la sesión;
 	# las de otra cuenta siguen; y la ventana lo ofrece con su aviso y explica qué se guarda.
 	var fay: CloudClient = make.call()
@@ -1313,6 +1314,99 @@ func _test_offline(server: FakeCloud, make: Callable) -> void:
 	var settings_file := FileAccess.open(GameSettings.PATH, FileAccess.WRITE)
 	settings_file.store_string(settings_before)
 	settings_file.close()
+
+
+## Clasificación en línea (T246): nombre público, solo las marcas hechas desde esta
+## versión, la mejor por tabla y clase, lo imposible rechazado, orden y puesto.
+func _test_online_ladder(server: FakeCloud, make: Callable) -> void:
+	var class_a := String(_classes[0]["id"])
+	var class_b := String(_classes[1]["id"])
+	var player := func(mail: String, k: int) -> OnlineLadder:
+		var cc: CloudClient = make.call()
+		cc.session_path = "user://test_tabla_%d.dat" % k
+		cc.call("sign_up", mail, "clave-de-prueba")
+		return OnlineLadder.new(cc)
+	var kai: OnlineLadder = player.call("kai@ejemplo.com", 0)
+	var lia: OnlineLadder = player.call("lia@ejemplo.com", 1)
+	var mio: OnlineLadder = player.call("mio@ejemplo.com", 2)
+	_check(kai.available() and not OnlineLadder.new(make.call()).available(), "tabla: solo con la sesión abierta")
+	# Nombre público.
+	_check(OnlineLadder.check_name("Kai_42") == "" and OnlineLadder.check_name("x") != "" and OnlineLadder.check_name("¿quién?") != ""
+		and OnlineLadder.check_name("Admin del juego") != "" and OnlineLadder.check_name("a".repeat(21)) != "", "tabla: nombres públicos válidos y no válidos")
+	_check(kai.call("public_name")["name"] == "", "tabla: al principio no hay nombre público")
+	var before := server.requests.size()
+	_check(kai.call("set_public_name", "x")["error"] == "nombre" and server.requests.size() == before, "tabla: un nombre que no vale ni se envía")
+	_check(kai.call("set_public_name", "  Kai  ")["name"] == "Kai" and kai.call("public_name")["name"] == "Kai", "tabla: poner el nombre público")
+	_check(lia.call("set_public_name", "kai")["error"] == "nombre_usado", "tabla: dos cuentas no pueden llamarse igual")
+	lia.call("set_public_name", "Lía")
+	# Marcas de un personaje: solo las hechas desde esta versión.
+	var c := _new_character()
+	c.id = "t1"
+	c.character_name = "Kaiser"
+	c.set_level(30)
+	c.flags["ladder"] = {"best_wave": 9, "best_time": 200.0, "bosses": {"daemon": 80.0}}
+	_check(OnlineLadder.marks_of(c.to_dict()).is_empty(), "tabla: las marcas de antes de la clasificación en línea no se envían")
+	_check(Ladder.record_waves(c, 12, 240.0) and Ladder.record_boss(c, "daemon", 70.0) and not Ladder.record_boss(c, "init", 95.0) == false, "tabla: marcas nuevas")
+	var marks: Array = OnlineLadder.marks_of(c.to_dict())
+	_check(marks.size() == 3 and marks[0]["board"] == "waves" and marks[0]["waves"] == 12 and marks[0]["class_id"] == class_a and marks[0]["personaje"] == "Kaiser"
+		and marks.any(func(m: Dictionary) -> bool: return m["board"] == "boss:daemon" and m["seconds"] == 70.0), "tabla: las marcas nuevas sí, con su tabla, clase y personaje")
+	var weaker := c.to_dict()
+	weaker["id"] = "t2"
+	weaker["name"] = "Suplente"
+	weaker["flags"] = {"ladder": {"best_wave": 5, "best_time": 90.0, "online": true, "bosses": {}}}
+	var best: Array = OnlineLadder.best_marks([weaker, c.to_dict()])
+	var waves_best: Array = best.filter(func(m: Dictionary) -> bool: return m["board"] == "waves")
+	_check(waves_best.size() == 1 and waves_best[0]["personaje"] == "Kaiser", "tabla: de dos personajes de la misma clase, viaja la mejor marca")
+	# Enviar: entra lo posible, lo imposible se rechaza, y reenviar algo peor no empeora.
+	var r: Dictionary = kai.call("submit", best)
+	_check(r["ok"] and r["sent"] == 3 and r["rejected"] == 0, "tabla: enviar las marcas")
+	r = lia.call("submit", [{"board": "waves", "class_id": class_b, "personaje": "Tramposa", "nivel": 10, "waves": 500, "seconds": 120.0}])
+	_check(r["ok"] and r["sent"] == 0 and r["rejected"] == 1, "tabla: 500 oleadas en dos minutos, el servidor no se lo cree")
+	lia.call("submit", [{"board": "waves", "class_id": class_b, "personaje": "Liana", "nivel": 22, "waves": 12, "seconds": 200.0},
+		{"board": "boss:daemon", "class_id": class_b, "personaje": "Liana", "nivel": 22, "waves": 0, "seconds": 95.0}])
+	mio.call("submit", [{"board": "waves", "class_id": class_a, "personaje": "Miope", "nivel": 8, "waves": 4, "seconds": 60.0}])
+	kai.call("submit", [{"board": "waves", "class_id": class_a, "personaje": "Kaiser", "nivel": 30, "waves": 3, "seconds": 30.0}])
+	# Leer: orden, nombres, «mío», por clase y puesto.
+	r = kai.call("top", "waves")
+	_check(r["ok"] and r["rows"].size() == 3 and r["rows"][0]["nombre"] == "Lía" and r["rows"][1]["nombre"] == "Kai" and r["rows"][1]["waves"] == 12
+		and r["rows"][1]["mio"] and not r["rows"][0]["mio"] and r["rows"][2]["nombre"] == "Anónimo", "tabla: más oleadas primero, empate por tiempo, mi fila marcada y sin nombre = Anónimo")
+	_check(kai.call("top", "waves", class_a)["rows"].size() == 2 and kai.call("top", "waves", class_a)["rows"][0]["nombre"] == "Kai", "tabla: filtrada por clase")
+	r = kai.call("top", "boss:daemon")
+	_check(r["rows"].size() == 2 and r["rows"][0]["nombre"] == "Kai" and is_equal_approx(float(r["rows"][0]["seconds"]), 70.0), "tabla: jefes, menos tiempo primero")
+	_check(kai.call("rank", waves_best[0])["rank"] == 2 and kai.call("rank", waves_best[0], class_a)["rank"] == 1
+		and mio.call("rank", {"board": "waves", "waves": 4, "seconds": 60.0})["rank"] == 3, "tabla: tu puesto, en general y en tu clase")
+	_check(OnlineLadder.mark_text({"waves": 12, "seconds": 240.0}, "waves") == "12 oleadas en 4:00" and OnlineLadder.mark_text({"seconds": 70.0}, "boss:daemon") == "1:10", "tabla: texto de una marca")
+	# La ventana: pestaña «Mundo» con podio, mi fila y mi puesto; sin cuenta, lo explica.
+	var names := {class_a: "Clase A", class_b: "Clase B"}
+	var ui := LadderPanel.new(c, kai.cloud, [c.to_dict(), weaker], {"daemon": "El Daemon"}, names)
+	_check(ui.board_ids() == ["waves", "boss:daemon"] and ui.board_title("boss:daemon") == "Jefe: El Daemon", "tabla: una pestaña con oleadas y cada jefe")
+	ui.show_tab(true)
+	_check(ui.rows().size() == 3 and ui._name_edit.text == "Kai" and ui._rank_label.text.begins_with("Tu puesto: n.º 2 · 12 oleadas")
+		and ui._rows_box.get_child_count() == 1, "tabla: «Mundo» enseña el podio y tu puesto")
+	_check(ui.who_line(ui.rows()[0]) == "Liana · Clase B nv 22", "tabla: cada fila dice con qué personaje y clase se hizo")
+	ui._only_class = true
+	ui.call("load_world")
+	_check(ui.rows().size() == 2 and ui._rank_label.text.begins_with("Tu puesto: n.º 1"), "tabla: solo mi clase")
+	ui._name_edit.text = "Lía"
+	ui.call("save_name")
+	_check(ui.status_text() == CloudClient.ERRORS["nombre_usado"], "tabla: el nombre de otro, con su mensaje")
+	ui._name_edit.text = "Kai el Grande"
+	ui.call("save_name")
+	_check(ui.status_text().contains("Kai el Grande") and ui.rows()[0]["nombre"] == "Kai el Grande", "tabla: cambiar de nombre se ve en la tabla")
+	server.fail_result = HTTPRequest.RESULT_CANT_CONNECT
+	server.fail_times = 1
+	ui.call("load_world")
+	_check(ui.status_text() == CloudClient.ERRORS["sin_red"], "tabla: sin red, lo dice")
+	ui.free()
+	var guest := LadderPanel.new(c, make.call(), [], {}, names)
+	guest.show_tab(true)
+	_check(guest.status_text().contains("Entra con tu cuenta"), "tabla: sin cuenta, «Mundo» explica cómo entrar")
+	guest.free()
+	var sql := FileAccess.get_file_as_string("res://tools/nube/clasificacion.sql")
+	_check(sql.contains("marcas_posibles") and sql.contains("seconds >= waves * 2.0") and sql.contains("marcas_solo_mejora")
+		and sql.contains("security_invoker = true") and sql.count("enable row level security") == 2, "tabla: el esquema rechaza lo imposible, solo mejora y lleva sus reglas")
+	for ol in [kai, lia, mio]:
+		ol.cloud.call("sign_out")
 
 
 func _test_character_round_trip() -> void:

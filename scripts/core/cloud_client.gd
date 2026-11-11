@@ -43,6 +43,9 @@ const ERRORS := {
 	"cuota": "429: demasiadas peticiones. Respira y prueba en un minuto.",
 	"demasiado": "Esa partida no cabe en la nube (demasiado grande o demasiadas piezas).",
 	"no_existe": "Eso ya no está en la nube.",
+	"nombre": "Ese nombre no vale: de 2 a 20 letras, números, espacios, «_» o «-».",
+	"nombre_usado": "Ese nombre ya lo tiene otra cuenta. Sé original, como tus commits.",
+	"marca": "El servidor no se cree esa marca. Y el servidor nunca miente.",
 	"servidor": "La nube devolvió un error. No eres tú, es producción.",
 }
 
@@ -170,6 +173,12 @@ func refresh() -> Dictionary:
 			return fail("sesion")
 		return r   # sin red, tiempo...: la sesión se conserva para otro intento
 	return {"ok": true} if _take_session(r["json"]) else fail("servidor")
+
+
+## Una petición con la sesión abierta a cualquier tabla o función del proyecto (la usa la
+## clasificación en línea). {ok, json} o el error con su mensaje.
+func api(method: int, path: String, body: Variant = null, extra: Array = []) -> Dictionary:
+	return await _send(method, path, body, true, extra)
 
 
 # --- Piezas de la partida ---
@@ -357,6 +366,12 @@ static func error_name(code: int, json: Variant) -> String:
 		return "correo"
 	if code == 401 or code == 403 or tag in ["bad_jwt", "session_not_found", "refresh_token_not_found", "refresh_token_already_used", "pgrst301"]:
 		return "sesion"
+	if tag == "23514" and msg.contains("marcas_posibles"):
+		return "marca"
+	if tag == "23514" and msg.contains("perfiles"):
+		return "nombre"
+	if tag == "23505" and msg.contains("perfiles"):
+		return "nombre_usado"
 	if code == 413 or tag == "23514" or tag == "p0001":
 		return "demasiado"
 	if code == 400 and String(d.get("error", "")) == "invalid_grant":
