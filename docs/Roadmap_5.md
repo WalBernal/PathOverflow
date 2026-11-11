@@ -1,0 +1,432 @@
+# Roadmap 5 — Path Overflow: El Último Commit (08-11-2026)
+
+Sigue a `docs/roadmap2.md`, terminado en la versión 4.4.0 con T231. Allí queda el registro de todo lo hecho hasta entonces; en `docs/roadmap.md`, las tareas **fuera de la cola** que necesitan a una persona (equilibrio con partidas reales, arte final, música compuesta, cooperativo).
+
+Las tareas van **en orden de prioridad**: se hacen de arriba abajo, una por vez. Cada una cabe en una sesión de trabajo (las grandes se parten en varias). Se numeran desde T232 y las fases desde la 47 para no chocar con los roadmaps anteriores.
+
+**Tamaño:** S ≈ 1 sesión · M mediana · L grande (partida en varias tareas).
+
+## De qué va este roadmap (10-11-2026)
+
+Path Overflow deja de ser un juego de un solo dispositivo y de un solo jugador. Tres frentes, en este orden:
+
+1. **Que parezca un solo juego en el celular**: actualizar sin salir de él (hecho, 4.5) y que ninguna ventana sea del sistema (4.6).
+2. **Tu cuenta, tu partida en todas partes**: entrar con tu correo y seguir en el celular lo que dejaste en el PC (5.0), y después sin tener que pensar en ello (5.1).
+3. **Jugar con alguien**: verse en el campamento (5.2), pelear juntos en la misma red (5.3), por internet con un código (5.4) y, al final, la historia entera en cooperativo (6.0).
+
+**Cada fase es una versión que se publica y se prueba** en el celular y en el PC. Dentro de una fase, cada tarea deja algo que se puede ver o tocar (una pantalla, un flujo completo, una demo con captura), no solo código por dentro. Las fases de cimientos (la 53) dicen a las claras que lo son y terminan en una demo.
+
+| Versión | Fase | Lo que el jugador nota |
+|---|---|---|
+| 4.5 ✔ | 47 | Actualizar desde el juego y panel «Nueva versión» |
+| 4.6 | 48 | Todas las ventanas con el estilo del juego y a la medida del dedo |
+| 5.0 | 49 | Cuenta: subir la partida desde el PC y traerla al celular |
+| 5.1 | 50 | Se sincroniza sola; conflictos resueltos con una pantalla clara; clasificación en línea |
+| 5.2 | 51–52 | Campamento compartido en la red local: te ves con tu amigo, emotes e inspeccionar |
+| 5.3 | 53–54 | Incidente cooperativo (oleadas) en la red local: pelear juntos |
+| 5.4 | 55 | Por internet con código de sala y lista de amigos |
+| 6.0 | 56 | Historia cooperativa: zonas, misiones y jefes de 2 a 4 |
+| 6.1 | 57 | Vida en común: comercio, chat rápido y reconexión |
+
+**Decisiones que son del usuario** (cada una es una tarea 🛑 con propuesta, prueba pequeña y recomendación; nada se construye encima hasta tener el visto bueno):
+- **Servicio de cuentas** (T236). Recomendación de partida: Supabase con código al correo (sin contraseñas), una fila por personaje. El usuario crea el proyecto en el servicio; Claude no crea cuentas ni maneja contraseñas.
+- **Cómo es el cooperativo** (T247): quién manda, de quién es el botín, qué pasa con las misiones, la muerte y la pausa. Recomendación de partida: manda el anfitrión, botín propio para cada uno, de 2 a 4 jugadores.
+- **Cómo se conectan por internet** (T262). Recomendación de partida: un repetidor pequeño por WebSocket con códigos de sala (funciona en datos móviles y sin tocar el router); necesita un alojamiento que el usuario contrata o crea.
+
+**Lo que dice el código hoy** (revisión del 10-11-2026, para no descubrirlo a mitad de camino):
+- Guardado: un JSON por personaje con id único, versión de formato y `last_played` (`character_saves.gd`, `character_data.gd:26`), alijo por espacio (`stash.gd`), tres espacios, clasificación global sin versión (`ladder.gd`). Buena base para la nube; falta un contador de revisión y saber en qué dispositivo se guardó.
+- Mundo: un único `player` repartido a mano a todos los gestores (276 accesos `player.` en `scripts/game/`, 141 en `skill_controller.gd`), pausa con `get_tree().paused` en 7 sitios, golpe congelado con `Engine.time_scale`, azar global mezclado con el propio. No hay nada de red salvo la búsqueda de actualizaciones. El cooperativo exige abrir todo eso primero (fase 53).
+- Ventanas: 11 `ConfirmationDialog`/`AcceptDialog` nativos (borrar personaje, salir, logros, crafteo, atlas, controles, clasificación, deuda técnica, registro, comparar y construcciones).
+
+**Pilares:**
+1. Cada build se siente distinta en las manos, no solo en los números.
+2. Leer el combate de un vistazo.
+3. El humor de programador en nombres, efectos, sonidos y textos.
+4. Pixel art coherente: lo nuevo se dibuja en la rejilla de píxeles del filtro del mundo.
+5. **Fluidez:** nada entra, sale ni cambia de golpe; todo lo que se mueve tiene anticipación, movimiento y asentamiento.
+
+---
+
+## Cómo se ejecuta (protocolo para Claude)
+
+Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (con el motivo en la línea siguiente) · 🛑 = punto de revisión: al terminarla, **parar y esperar el visto bueno del usuario** antes de seguir.
+
+1. **Elegir**: la primera tarea `[ ]` de la cola, de arriba abajo. Si hay una `[~]`, retomarla primero (quedó a medias).
+2. **Marcar** `[~]` antes de empezar.
+3. **Entender**: leer los archivos que cita la tarea, `README.md` y los docs relacionados (`docs/estilo.md`, `docs/estilo_visual.md`, `docs/lore.md`, `docs/habilidades_y_ram.md`, `docs/voces.md`). Seguir el estilo del código existente.
+4. **Hacer** lo que dice la tarea, sin ampliar el alcance. Si aparece trabajo extra, añadirlo como tarea nueva en la fase que toque, no hacerlo ahora.
+5. **Comprobar**: `powershell -File tools/run_checks.ps1 -Rapida` debe terminar con las tres en `[OK]`. Si la tarea cambia zonas, enemigos o jefes concretos, además `-Zonas id1,id2`. La integración completa de 30 min no se corre en cada tarea. Añadir pruebas en `tests/test_core.gd` para la lógica nueva. Para lo visual, una captura en `docs/capturas/` (antes/después cuando sirva).
+6. **Cerrar**: cambiar `[~]` por `[x]`, añadir una línea al **Registro** del final (fecha, ID, qué se hizo en una frase) y actualizar `README.md` si cambia algo visible para el jugador.
+7. **Commit** con mensaje en español al estilo del repositorio. Sin push. Una versión solo se sube a GitHub con el visto bueno del usuario para esa versión.
+   - Las tareas «Versión X» suben el número en `project.godot`, exportan con `tools/publicar_version.ps1` (mirar en el registro de la exportación que sale `REQUEST_INSTALL_PACKAGES`), rehacen Windows con `tools/build_release.ps1`, escriben `docs/prueba_celular_X.md` y la línea de la versión en `README.md`. Desde la 4.6, cada versión se instala **desde el propio juego**: eso también se prueba.
+   - Secretos: ninguna clave privada, contraseña ni token entra en el repositorio ni en el APK. Las claves públicas del servicio van en un archivo de configuración con su ejemplo (como `export_presets.example.cfg`).
+   - Lo que toca la red se prueba con un servidor de mentira dentro de `tests/` (respuestas lentas, cortes, errores): `run_checks` no depende de internet.
+8. **Bloqueo**: si algo impide terminarla, marcarla `[!]`, escribir el motivo debajo, revertir lo que quede roto y pasar a la siguiente.
+9. **Seguir** con la siguiente tarea, salvo que la recién hecha sea 🛑 o el usuario haya pedido solo una.
+
+---
+
+## Pendiente de la versión anterior
+
+- Revisión de la 4.4.0 en el teléfono (T231 🛑), sobre todo el toque real con el dedo en la pantalla de habilidades: `docs/prueba_celular_4.4.md`.
+- Revisión de la 4.5.0 (T232): `docs/prueba_celular_4.5.md`. La actualización desde el juego solo se puede probar de verdad al publicar la 4.6 encima.
+
+---
+
+## Cola
+
+## Fase 47 — Actualizar sin salir del juego (versión 4.5.0)
+
+### [x] T232 · Actualizar desde el juego y panel «Nueva versión» · M
+Origen: usuario
+- En Android el juego descarga el APK con barra de progreso y abre el aviso de instalación de Android; el permiso «instalar apps de esta fuente» se pide una sola vez, desde el juego.
+- Panel grande con el estilo de las ventanas en el título, en lugar del botón pequeño. En PC abre la página de la última versión.
+- Versión 4.5.0 publicada.
+
+## Fase 48 — Ventanas del juego, no del sistema (versión 4.6.0)
+
+Los avisos de «¿Borrar a Alf para siempre?» y «¿Salir del juego?» son ventanas nativas de Godot: grises, pequeñas y con otra letra, encima de una interfaz al 140 %. Lo mismo, en menor medida, las ventanas de la pausa.
+
+### [ ] T233 · Aviso propio para confirmar (borrar y salir) · M
+Origen: usuario
+- `UiModal`: tarjeta con `UiStyle.window_style` (raya del acento, grafo de tres nodos), título en turquesa, texto a 18-20, fondo oscurecido que tapa lo de detrás y entrada con `UiMotion`.
+- Botones grandes (56 px de alto como mínimo con el dedo, 44 en PC), uno al lado del otro y a todo el ancho en el celular. La acción que destruye, en rojo (`UiStyle.DANGER`) y nunca la que queda bajo el pulgar por defecto; la segura, dorada.
+- Sigue el tamaño de interfaz, respeta los márgenes seguros (muesca) y nunca se sale de la pantalla. Esc, Atrás de Android y tocar fuera = la opción segura. Mando y teclado: foco en la segura.
+- Sustituye «Borrar personaje» (`main_menu.gd:221`) y «¿Salir del juego?» (`game_data.gd:188`, título y menú). El borrado enseña la tarjeta del personaje (retrato, nivel, clase) para que se vea qué se borra.
+- Prueba: el aviso cabe a 100 %, 140 % y 200 % en 1600×900 y en 2400×1080; capturas antes/después en PC y celular.
+
+### [ ] T234 · Las ventanas de la pausa, con el mismo traje · M
+Origen: usuario
+- Logros, crafteo, atlas, controles, clasificación, deuda técnica, registro, comparar y construcciones dejan de ser `AcceptDialog`: pasan a ser ventanas del juego (`decorate_window`, `window_header` con su ✕ grande, desplazamiento con el dedo).
+- `GameUI.show_popup` se queda como la única puerta para abrirlas (tamaño, márgenes y que quepan), ya sin `Window`.
+- Prueba: no queda ningún `ConfirmationDialog` ni `AcceptDialog` en `scripts/`; cada ventana se abre y se cierra con el dedo, con Esc y con Atrás. Capturas de las nueve.
+
+### [ ] T235 · Versión 4.6.0 y primera actualización desde el juego · S 🛑
+Origen: usuario
+- Publicar la 4.6.0. Es la primera que llega por el camino nuevo: en el celular con la 4.5, el panel «Nueva versión» → descargar → permiso (una vez) → «Actualizar».
+- Si algo de ese camino falla en el teléfono, se arregla aquí antes de seguir: todo lo demás del roadmap se reparte por él.
+
+## Fase 49 — Tu cuenta, tu partida en todas partes (versión 5.0.0)
+
+Al acabar esta fase: creas tu cuenta en el PC con tu correo, subes la partida, entras en el celular y la traes. A mano y con un resumen claro de qué hay en cada lado; la sincronización sola llega en la fase 50.
+
+### [ ] T236 · Elegir el servicio de cuentas · S 🛑
+Origen: usuario
+- `docs/cuentas_propuesta.md`: Supabase, Firebase y un servidor propio, comparados en lo que importa aquí: precio y límites del plan gratuito, entrar sin contraseña (código al correo) o con Google, cómo se protegen los datos de cada jugador, qué pasa si el servicio cierra o se queda sin cuota, y cuánto código pide desde Godot (solo `HTTPRequest`, sin plugins ni build de Gradle).
+- Prueba pequeña con el recomendado: desde el juego en PC y en Android, entrar con un correo y escribir y leer una fila. Sin interfaz bonita todavía.
+- Lo que hace el usuario: crear el proyecto en el servicio y pegar la dirección y la clave pública en el archivo de configuración. Recomendación de partida: Supabase con código al correo.
+
+### [ ] T237 · El paquete de partida · M
+Origen: usuario
+- Formato 3 del guardado: cada personaje y el alijo llevan `revision` (sube en cada guardado), `updated_at`, el dispositivo que guardó (un id al azar por instalación, con nombre legible: «PC de casa», «Celular») y un resumen para enseñar sin abrirlo todo (nombre, clase, nivel, zona, tiempo jugado). Migración desde el 2 con copia.
+- `SavePackage`: empaqueta y desempaqueta un espacio (personajes, alijo, clasificación) con huella de cada pieza; al desempaquetar valida versión y huellas, y **siempre** deja una copia de lo que va a pisar (`user://copias/<fecha>/`).
+- La clasificación (`ladder.json`) gana versión.
+- Prueba: ida y vuelta sin perder un byte, un paquete roto o de una versión futura se rechaza con un mensaje claro, y la migración 2→3 conserva los personajes de prueba.
+
+### [ ] T238 · Cliente de la nube · M
+Origen: usuario
+- `CloudClient`: pedir el código al correo, entrar, mantener la sesión (renovarla sola), salir; subir y bajar piezas del paquete. Todo sin bloquear el juego, con tiempo límite y errores con nombre (sin red, código caducado, sesión vencida, cuota).
+- La sesión se guarda en `user://` cifrada con una clave del dispositivo; nunca en los guardados ni en la telemetría.
+- Servidor de mentira para las pruebas (lento, con cortes, con errores).
+- Prueba: cada error lleva a su mensaje; una sesión vencida se renueva sin que el jugador se entere.
+
+### [ ] T239 · Pantalla «Cuenta» · M
+Origen: usuario
+- En el menú de personajes, una tarjeta arriba a la derecha: «Sin cuenta · Entrar» o «leinh… · en la nube ✓». Con el estilo del juego y pensada para el dedo.
+- Entrar en dos pasos: correo → código de seis cifras (casillas grandes, pegar desde el portapapeles, teclado numérico en el celular, reenviar con cuenta atrás). Mensajes con el humor de siempre («401: no eres tú, o sí pero escribiste mal»).
+- Jugar sin cuenta sigue igual que hoy: nada obliga a entrar.
+- Capturas en PC y celular; el teclado del celular no tapa la casilla en la que se escribe.
+
+### [ ] T240 · Subir y traer la partida · M
+Origen: usuario
+- «Guardar en la nube» y «Traer de la nube», cada uno con una pantalla de dos columnas: **este dispositivo** y **la nube**, personaje por personaje (nivel, zona, tiempo jugado, cuándo y dónde se guardó), marcando cuál es más nuevo.
+- Nada se pisa sin confirmarlo con el aviso de T233, y lo pisado queda en `user://copias/`. «Deshacer» durante esa sesión.
+- Los tres espacios siguen siendo locales; la cuenta guarda uno (el activo) y se dice a las claras.
+- Prueba con el servidor de mentira: subir en un «dispositivo», traer en otro, seguir jugando, volver a subir.
+
+### [ ] T241 · Tus datos son tuyos · S
+Origen: usuario
+- Reglas en el servicio para que cada cuenta solo lea y escriba lo suyo, con límite de tamaño por pieza. Guardadas en `tools/nube/` para poder rehacer el proyecto desde cero.
+- Desde el juego: «Cerrar sesión» y «Borrar mi cuenta y mis datos de la nube» (con el aviso serio de T233). Los guardados locales no se tocan.
+- `docs/privacidad.md`, corto y claro: qué se guarda (correo y partidas), dónde y cómo borrarlo. Enlace desde la pantalla de cuenta.
+- Prueba: con la sesión de una cuenta no se puede leer la partida de otra.
+
+### [ ] T242 · Versión 5.0.0 · S 🛑
+Origen: usuario
+- Publicar. Prueba del usuario: crear la cuenta en el PC, subir, entrar en el celular, traer, jugar un rato, subir y traer de vuelta en el PC.
+
+## Fase 50 — Se sincroniza sola (versión 5.1.0)
+
+### [ ] T243 · Sincronizar sin pedirlo · M
+Origen: usuario
+- Al abrir el juego, al volver al menú y al pasar a segundo plano en Android: se compara la `revision` de cada personaje y del alijo y solo viaja lo que cambió. Durante la partida no se sube nada (sin tirones ni datos gastados).
+- Indicador pequeño y constante en el menú y en la pausa: nube ✓, subiendo, pendiente, sin conexión. Tocarlo dice cuándo fue la última vez.
+- Ajuste «Sincronizar solo con wifi» (por defecto, sí en el celular).
+- Prueba: dos «dispositivos» que juegan por turnos quedan iguales sin tocar ningún botón.
+
+### [ ] T244 · Cuando los dos dispositivos cambiaron · M
+Origen: usuario
+- Si un personaje avanzó en dos sitios sin sincronizar, pantalla «Dos versiones de Alf»: dos tarjetas con nivel, zona, tiempo jugado, última vez y dispositivo; se elige una y la otra queda como copia recuperable, nunca borrada.
+- El alijo se resuelve igual (entero, sin mezclar objetos: mezclar duplicaría o perdería).
+- «Copias» en la pantalla de cuenta: las últimas 10, con «Restaurar».
+- Prueba: ningún camino del conflicto pierde un personaje; restaurar una copia deja el juego como estaba.
+
+### [ ] T245 · Sin conexión y con mala conexión · S
+Origen: usuario
+- Lo que no pudo subir queda en cola y sale en cuanto hay red; un corte a mitad no deja nada a medias ni en la nube ni en el dispositivo.
+- Sin red el juego arranca igual de rápido que hoy (el aviso de actualización ya lo hace: mismo tiempo límite).
+- Prueba con el servidor de mentira: cortes en cada paso de una subida y de una bajada.
+
+### [ ] T246 · Clasificación en línea · M
+Origen: Claude
+- Las tablas de oleadas y de jefes (`ladder.gd`) con una pestaña «Mundo»: los mejores de todas las cuentas y tu puesto, por clase. Nombre público que eliges (con filtro de nombres) y que se puede cambiar.
+- Solo cuentan las marcas hechas desde esta versión; el servidor rechaza lo imposible (oleada 500 en dos minutos).
+- Es la primera vez que se ve a otros jugadores: tiene que lucir (podio, tu fila resaltada, entrada escalonada).
+
+### [ ] T247 · Cómo va a ser el cooperativo · S 🛑
+Origen: usuario
+- `docs/coop_propuesta.md`, con maquetas donde ayude. Decide, con una recomendación en cada punto:
+  - **Quién manda**: el juego del anfitrión es el mundo; los demás envían lo que hacen y reciben lo que pasa (recomendado, sin servidor de juego que pagar).
+  - **Cuántos**: de 2 a 4.
+  - **Botín**: propio de cada jugador, cada uno ve el suyo (recomendado) frente a compartido.
+  - **Historia**: se juega la del anfitrión; a los invitados les cuenta la misión si van por la misma.
+  - **Dificultad**: más vida y más enemigos por jugador; cuánto.
+  - **Muerte**: reanimar al compañero frente a volver al campamento.
+  - **Pausa**: en línea el mundo no se para (el menú sí se abre). El golpe congelado, solo en lo visual.
+  - **Primer modo**: el Incidente (oleadas) antes que la historia, porque es una sola arena sin misiones.
+  - **Trampas**: es entre amigos; no se persigue, pero la clasificación en línea no acepta marcas de partidas en grupo hasta tener cómo validarlas.
+- Esta tarea va en la 5.1 para que la revisión de la versión y la del diseño sean una sola parada.
+
+### [ ] T248 · Versión 5.1.0 · S 🛑
+Origen: usuario
+
+## Fase 51 — Dos juegos que se hablan
+
+### [ ] T249 · La sesión: anfitrión, invitados y la red local · M
+Origen: usuario
+- `NetSession`: crear partida, unirse, salir, quién está; versión del juego comprobada al entrar («tu amigo va en la 5.1, tú en la 5.2: actualiza», con el botón de actualizar). Un solo transporte para todo el roadmap (el que se pueda llevar luego a internet sin reescribir: WebSocket).
+- Encontrar partidas en la misma wifi sin escribir direcciones: el anfitrión se anuncia y aparece en una lista («Partida de Alf · campamento · 1/4»).
+- Herramienta de pruebas: `tools/dos_ventanas.ps1` abre dos juegos en el PC, uno anfitrión y otro invitado, y la integración aprende a hacer lo mismo sin ventanas.
+- Prueba: entrar, salir, anfitrión que se va, versión distinta, sala llena.
+
+### [ ] T250 · Verse en el campamento · M
+Origen: usuario
+- En el campamento (sin enemigos, por eso va primero) cada jugador ve a los demás con su aspecto real: clase, peinado, equipo y arma (`student_hero.gd`), su nombre y su nivel encima, caminando con suavidad aunque la red vaya a saltos.
+- Cada uno habla con los NPC, compra y usa su alijo por su cuenta; lo que hace uno no le abre ventanas al otro.
+- Captura de dos ventanas con dos personajes distintos en el mismo campamento.
+
+## Fase 52 — El campamento compartido (versión 5.2.0)
+
+### [ ] T251 · Pantalla «Jugar con alguien» · M
+Origen: usuario
+- Desde el menú de personajes y desde el campamento: «Crear partida» y «Unirse», la lista de partidas de la red, quién está dentro (retrato, clase, nivel) y «Salir del grupo». Grande y clara en el celular.
+- En el juego, los compañeros aparecen arriba a la izquierda (retrato y nombre; la vida llegará con el combate).
+- Avisos con humor en el registro: «Lain se ha unido (merge sin conflictos)».
+
+### [ ] T252 · Emotes, señales e inspeccionar · M
+Origen: Claude
+- Rueda de ocho emotes con humor de programador (👍 «LGTM», «funciona en mi máquina», café, facepalm…), con su animación y su sonido; con el dedo, mantener sobre el propio personaje.
+- Señal en el suelo («por aquí», «cuidado», «botín») que los demás ven en el mundo y en el minimapa.
+- Tocar a un compañero: ver su equipo, sus placas y sus RAM con los tooltips de siempre, y comparar con lo tuyo.
+
+### [ ] T253 · Versión 5.2.0 · S 🛑
+Origen: usuario
+- Prueba del usuario: PC y celular en la misma wifi, verse, saludarse, inspeccionarse. Primera vez que el juego deja de ser de uno solo.
+
+## Fase 53 — El mundo admite a más de uno (cimientos, sin versión)
+
+La fase más ingrata y la más importante: hoy todo el combate da por hecho que hay un solo `player`. Con un jugador el juego tiene que quedar **exactamente igual** (misma integración, mismos tiempos). Cada tarea termina con una demo de dos ventanas y su captura.
+
+### [ ] T254 · Azar con semilla y sin pausas globales · M
+Origen: usuario
+- La simulación (zona, enemigos, botín, eventos) usa generadores propios sembrados desde la semilla de la sesión; se acaban los `randi()`/`randf()` globales en `scripts/game/` y `scripts/items/` (lo visual puede seguir con el global).
+- En una sesión con invitados, `get_tree().paused` y `Engine.time_scale` no tocan el mundo: los menús se abren encima y el golpe congelado es solo de cámara y de efectos.
+- Prueba: la misma semilla da la misma zona, los mismos enemigos y el mismo botín dos veces; una prueba estática cuenta los `randi()` globales que quedan en simulación (cero).
+
+### [ ] T255 · Los enemigos conocen a todos los jugadores · L (1 de 3)
+Origen: usuario
+- Registro de jugadores de la partida; `EnemyManager`, `Zone`, `zone_events` y los acompañantes dejan de tener «el» jugador: eligen objetivo (el más cercano, con memoria de quién les pegó y sin cambiar a cada fotograma), y las áreas, auras y proyectiles afectan a todos.
+- Jefes: sus fases y frases apuntan a quien toca; los ataques dirigidos avisan a su objetivo.
+- Demo: un segundo jugador títere quieto en la zona; los enemigos se reparten entre los dos.
+
+### [ ] T256 · Cada jugador, sus habilidades · L (2 de 3)
+Origen: usuario
+- `SkillController` por jugador (hoy 141 accesos a `player.`): maná, enfriamientos, invocaciones, auras y estados son de quien lanza; las invocaciones saben de quién son y las auras alcanzan a los compañeros que estén dentro.
+- Demo: el títere lanza una rotación fija de habilidades y mata enemigos sin tocar los números del otro.
+
+### [ ] T257 · Lo que es de cada uno · L (3 de 3)
+Origen: usuario
+- Botín según lo decidido en T247 (propio por jugador: cada uno genera y ve el suyo con su filtro), experiencia repartida a los que están cerca, muertes y rachas por jugador, informe de zona por jugador.
+- El HUD, la cámara, el minimapa y el sonido son del jugador **local**; los demás se ven en el mundo con su barra de vida y su nombre.
+- Prueba: la integración completa de un jugador da los mismos resultados que antes de la fase (botín, experiencia, tiempos), y una nueva con dos títeres termina una zona sin errores.
+
+## Fase 54 — Pelear juntos (versión 5.3.0)
+
+### [ ] T258 · El combate viaja por la red · L (1 de 2)
+Origen: usuario
+- El anfitrión simula; viajan las posiciones y los estados de enemigos y jugadores, las habilidades lanzadas, el daño y las muertes. El invitado ve su propio personaje responder al instante (se mueve y lanza sin esperar al anfitrión) y lo demás suavizado.
+- Presupuesto: que funcione bien con 150 ms de retraso y un 2 % de pérdida, y que una oleada grande no pase de un ancho de banda razonable para datos móviles (medirlo y escribirlo).
+- `tools/dos_ventanas.ps1` gana «mala red» (retraso y pérdida simulados). Demo: dos ventanas limpiando una oleada.
+
+### [ ] T259 · Sentir al compañero · M (2 de 2)
+Origen: usuario
+- Vida y maná de los compañeros en sus retratos y sobre sus cabezas, sus efectos de habilidad completos (las 62 firmas se ven también en el otro), sus números de daño más discretos que los tuyos, flecha en el borde de la pantalla cuando están fuera.
+- Caer y levantar: quien cae queda «en core dump» y un compañero lo reanima manteniendo pulsado (o lo decidido en T247); si caen todos, se acaba el intento.
+- Dificultad por jugador según T247, a la vista («×2 jugadores: +80 % de vida enemiga»).
+
+### [ ] T260 · Incidente cooperativo · M
+Origen: usuario
+- El modo de oleadas, de 2 a 4: sala de espera con «Listo», cuenta atrás, oleadas que escalan con el grupo, informe final de equipo con forma de log de build (quién hizo más daño, quién reanimó más, «la muerte más tonta» del grupo) y tabla local de equipos.
+- Si se cae el anfitrión, la partida termina con su informe, sin perder lo ganado hasta ahí.
+
+### [ ] T261 · Versión 5.3.0 · S 🛑
+Origen: usuario
+- Prueba del usuario: PC y celular en la misma wifi, un Incidente entero. Lo que haya que ajustar del tacto del combate en red se apunta aquí como tareas antes de salir a internet.
+
+## Fase 55 — Por internet (versión 5.4.0)
+
+### [ ] T262 · Elegir cómo se conectan por internet · S 🛑
+Origen: usuario
+- `docs/internet_propuesta.md`: repetidor propio por WebSocket (recomendado: sin abrir puertos, funciona en datos móviles, un programa pequeño), conexión directa con ayuda para atravesar el router, o servicio de terceros. Precio, retraso añadido, qué pasa si se cae y cuánto cuesta mantenerlo.
+- Prueba pequeña: el Incidente de la 5.3 entre el PC por cable y el celular por datos móviles a través del recomendado.
+- Lo que hace el usuario: crear el alojamiento del repetidor.
+
+### [ ] T263 · Código de sala · M
+Origen: usuario
+- «Crear partida» da un código corto y fácil de dictar («KERNEL-42»); «Unirse» lo pide con casillas grandes. Botón de compartir el código por el sistema del celular.
+- El repetidor (`tools/repetidor/`, con su guía de despliegue) solo deja entrar a cuentas con sesión, limita salas y tráfico, y no guarda nada de las partidas.
+- Indicador de calidad de conexión por jugador (verde, ámbar, rojo) y aviso claro cuando la red no da para jugar.
+
+### [ ] T264 · Amigos · M
+Origen: Claude
+- Lista de amigos por cuenta: añadir con un código de amigo, ver quién está jugando y en qué («Lain · Incidente, oleada 12»), «Unirse» e «Invitar» con un toque, sin dictar códigos.
+- Bloquear y quitar; nadie que no sea tu amigo ve si estás conectado.
+
+### [ ] T265 · Versión 5.4.0 · S 🛑
+Origen: usuario
+- Prueba del usuario: una partida con alguien que está en otra casa.
+
+## Fase 56 — La historia, juntos (versión 6.0.0)
+
+### [ ] T266 · Zonas de la historia en grupo · L (1 de 3)
+Origen: usuario
+- Las zonas generadas, sus mecánicas al azar y sus eventos, en sesión: todos ven la misma zona (semilla de la sesión), viajar por waypoint lleva al grupo con un «¿Vamos?» que cada uno acepta, y cada uno conserva su mapa explorado.
+- Quien llega tarde entra a la zona en curso; quien se va no la rompe.
+
+### [ ] T267 · Misiones, escenas y diálogos en grupo · L (2 de 3)
+Origen: usuario
+- Según T247: avanza la historia del anfitrión y los invitados que van por la misma misión también la cumplen; a los demás no se les adelanta nada (sin destripes ni saltos).
+- Escenas con cámara y diálogos con voz: las ve el grupo a la vez, con «saltar» por votación; los NPC de tienda y de alijo siguen siendo de cada uno.
+- Niveles distintos: aviso al unirse si la diferencia es grande, y la experiencia se ajusta para que no se pueda «remolcar» sin jugar.
+
+### [ ] T268 · Jefes para un grupo · L (3 de 3)
+Origen: usuario
+- Los jefes de los cuatro actos con un grupo: vida y patrones por número de jugadores, ataques que obligan a repartirse o a juntarse, su barra y sus frases para todos, la entrada de jefe sincronizada.
+- Reanimar en plena pelea; si cae el grupo, la arena se reinicia para todos.
+- Botín de jefe propio de cada uno, y epílogo para todos.
+
+### [ ] T269 · Versión 6.0.0 · S 🛑
+Origen: usuario
+- Prueba del usuario: un acto entero con otra persona, de principio a jefe.
+
+## Fase 57 — Vida en común (versión 6.1.0)
+
+### [ ] T270 · Comercio entre jugadores · M
+Origen: Claude
+- En el campamento: ventana de intercambio con dos mitades, «Aceptar» de los dos y una cuenta atrás si algo cambia a última hora. El anfitrión valida que el objeto existe y pasa de un inventario al otro una sola vez.
+- Tirar un objeto al suelo para un compañero concreto, también en combate.
+
+### [ ] T271 · Hablar sin teclado · S
+Origen: Claude
+- Frases rápidas («voy», «espera», «necesito refrescos», «buen commit») en una rueda, con la voz del personaje donde haya toma; chat de texto opcional en PC, con filtro, silenciar y apagarlo del todo.
+
+### [ ] T272 · Reconectar · M
+Origen: Claude
+- Si a un invitado se le cae la red o cambia de wifi a datos, vuelve a la misma partida y a su sitio en menos de un minuto sin perder botín ni experiencia.
+- Si se cae el anfitrión en la historia, lo ganado por cada uno está guardado y se ofrece seguir con otro del grupo como anfitrión desde el último waypoint.
+
+### [ ] T273 · Versión 6.1.0 · S 🛑
+Origen: usuario
+
+## Después de la 6.1 (sin cola todavía)
+
+Ideas grandes que este roadmap deja preparadas y que se pasan a tareas cuando el usuario las elija:
+- **Incidente semanal en línea**: semilla fija para todos, clasificación de la semana por clase y por equipos.
+- **Clanes** («repositorios»): nombre, emblema, alijo de clan y su clasificación.
+- **Temporadas** con modificadores globales y cosméticos de recompensa.
+- **Servidor dedicado** para partidas sin anfitrión y para validar marcas en la clasificación.
+- **Publicar en Google Play**: actualizaciones sin ningún permiso y cuenta de Google como forma de entrar.
+
+---
+
+## Catálogo de habilidades sin hacer
+
+Las 16 que quedaron del catálogo de T207. Cada una trae algo que hoy no existe en el juego (la **novedad**).
+
+### Técnico de Soporte (cuerpo a cuerpo, físico)
+- **¿Probaste apagarlo y prenderlo?** · attack, melee, area. Un golpe seco que aturde y le **quita los buffs y auras** al enemigo. Novedad: disipar.
+- **Cable Ethernet** · attack, melee. Latigazo de alcance medio que engancha al enemigo y lo **atrae** hacia ti; con el botón mantenido, lo hace girar y lo lanza contra otros. Novedad: tirón.
+
+### Tester QA (cuerpo a cuerpo preciso)
+- **Caso Borde** · attack, melee. Estocada con **crítico seguro** contra enemigos con más del 90 % o menos del 10 % de vida. Novedad: crítico condicional.
+- **Regresión** · attack, melee, duration. El enemigo golpeado **repite el último daño recibido** 1 s después, como un eco. Novedad: eco de daño.
+
+### Desarrolladora Frontend (a distancia)
+- **Diseño Responsive** · attack, projectile. El proyectil se divide en más fragmentos **cuanto más lejos** está el objetivo. Novedad: escala con la distancia.
+- **Z-index 9999** · spell, movement. Saltas «por encima de la capa»: 1 s intocable y caes disparando una lluvia. Novedad: invulnerabilidad corta ofensiva.
+
+### Ingeniera de Prompts (caos y cadenas)
+- **Alucinación** · spell, duration. Crea dos copias falsas de ti que **atraen a los enemigos** y estallan en caos al romperse. Novedad: señuelo.
+- **Ventana de Contexto** · spell, area, duration. Mientras estás dentro del círculo, las últimas tres habilidades que lanzaste **se repiten solas** a mitad de daño. Novedad: repetición.
+
+### Científico de Datos (elemental)
+- **Overfitting** · spell, curse, duration. El enemigo recibe cada vez más daño del tipo que más le han hecho. Novedad: maldición que aprende.
+- **Clustering K-means** · spell, area. **Junta a los enemigos** en tres puntos y luego cae un rayo en cada uno. Novedad: agrupar.
+
+### Ingeniero DevOps (invocaciones)
+- **Kubernetes** · spell, minion, persistent. Un nodo orquestador que **reinicia las invocaciones caídas** a los 3 s y reparte entre ellas el daño que recibe una. Novedad: resurrección de esbirros.
+- **Cron Job** · spell, duration. Cada 2 s lanza sola la habilidad enlazada, aunque no estés atacando. Novedad: disparador por tiempo.
+
+### Full Stack y de cualquier clase
+- **Hotfix** · spell, buff. Cura al instante el 40 % de la vida, pero el 30 % vuelve como **daño diferido** en 4 s (se puede anular matando enemigos). Novedad: deuda; encaja con el árbol de deuda técnica.
+- **404 Not Found** · spell, movement, duration. Te vuelves invisible: los enemigos **pierden el objetivo** 2 s y el primer golpe al salir es crítico. Novedad: sigilo.
+- **Merge Conflict** · spell, projectile. Lanzas dos proyectiles que se curvan y, si **chocan entre sí**, explotan con daño doble. Novedad: proyectiles que interactúan.
+- **Garbage Collector** · spell, area. Aspira los restos de los enemigos muertos cerca y te da vida o una carga por cada uno. Novedad: usar cadáveres.
+
+---
+
+## Banco de ideas (sin cola)
+
+Ideas que no están en la cola. Se pasan a tareas cuando el usuario las elija.
+
+### Interfaz
+- Códice de enemigos: los vistos, sus debilidades, sus ataques y una animación.
+- Historial del botín recogido en la zona, con filtro por rareza.
+- Logros y subidas de nivel con una notificación más vistosa y con sonido propio.
+- Comparar un objeto del suelo al pasar por encima, sin recogerlo.
+- Tooltips de pasivas con «qué cambia en tu build» (antes/después con tus cifras).
+
+### Comodidad
+- Recoger oro y fragmentos sin pulsar (con radio ajustable).
+- Repetir el último crafteo con un botón.
+- Exportar e importar una build como código de texto (árbol, habilidades y RAM).
+- Ajustes de gráficos recomendados según el teléfono al primer arranque.
+
+### Juego
+- Nueva partida+ al acabar el acto IV, con modificadores y cosméticos.
+- Incidente semanal con semilla fija y su ladder local.
+- Jefes opcionales escondidos en zonas generadas (un «bug legendario» por acto).
+- Mascotas cosméticas que siguen al jugador (reutilizando el motor de T200).
+- Aspecto de armas y atuendos independiente de las cifras (transfiguración).
+
+### Técnica
+- Capturas automáticas de pantallas clave para detectar cambios visuales sin querer.
+- Medidor de FPS por pantalla en las pruebas del perfil de celular.
+
+---
+
+## Registro
+
+- 2026-11-08 · — · Creado este roadmap: protocolo, catálogo de habilidades sin hacer y banco de ideas heredados de `docs/roadmap2.md`. Cola vacía, a la espera de lo que elija el usuario.
+- 2026-11-10 · T232 · Actualizar desde el juego en Android (UpdatePanel: descarga con barra, permiso de una sola vez con OS.request_permission y aviso de instalación de Android abriendo el APK con OS.shell_open) y panel «Nueva versión» grande en el título; en PC abre la página de la última versión. El permiso va en `permissions/custom_permissions` del preset (Godot 4.7 no lo trae en su lista: la primera exportación salió sin él). Versión 4.5.0 publicada (código 36). Capturas docs/capturas/interfaz/232_*.png; pendiente la prueba en el teléfono (docs/prueba_celular_4.5.md).
+- 2026-11-10 · — · Llenada la cola a petición del usuario: fases 48-57 (T233-T273), de las ventanas con el estilo del juego (4.6) a las cuentas con partida en la nube (5.0-5.1) y el cooperativo en línea (5.2-6.1). Tres decisiones del usuario marcadas 🛑: servicio de cuentas (T236), diseño del cooperativo (T247) y conexión por internet (T262).
