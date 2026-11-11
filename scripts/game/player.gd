@@ -232,9 +232,9 @@ var _dust: Array[Dictionary] = []
 func _add_dodge_dust() -> void:
 	var feet := global_position + Vector2(0, RADIUS * 0.6)
 	for k in DUST_PUFFS:
-		var back := (-_dodge_dir).rotated(randf_range(-0.9, 0.9))
-		_dust.append({"pos": feet + Vector2(randf_range(-4, 4), randf_range(-2, 2)), "vel": back * randf_range(40.0, 90.0),
-			"t": DUST_TIME * randf_range(0.7, 1.0), "r": randf_range(3.0, 5.5)})
+		var back := (-_dodge_dir).rotated(Sim.fx.randf_range(-0.9, 0.9))
+		_dust.append({"pos": feet + Vector2(Sim.fx.randf_range(-4, 4), Sim.fx.randf_range(-2, 2)), "vel": back * Sim.fx.randf_range(40.0, 90.0),
+			"t": DUST_TIME * Sim.fx.randf_range(0.7, 1.0), "r": Sim.fx.randf_range(3.0, 5.5)})
 
 
 ## Devuelve cargas de esquiva (poción "Stash de emergencia"); `extra` puede pasar del máximo un rato.
@@ -691,7 +691,7 @@ func _physics_process(delta: float) -> void:
 		if int(before / PI) != int(_walk_phase / PI):
 			SoundMap.play_step()   # cada pisada, según el suelo (T77)
 			if character and Achievements.equipped(character, "steps") != "":
-				_step_marks.append({"pos": global_position + Vector2(randf_range(-5.0, 5.0), RADIUS * 0.6), "t": STEP_MARK_TIME})   # una pisada
+				_step_marks.append({"pos": global_position + Vector2(Sim.fx.randf_range(-5.0, 5.0), RADIUS * 0.6), "t": STEP_MARK_TIME})   # una pisada
 	else:
 		_walk_phase = -1.0
 	for m in _step_marks:
@@ -716,7 +716,7 @@ func _process(delta: float) -> void:
 	if cam:
 		if _shake_time > 0.0:
 			_shake_time -= delta
-			cam.offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake_amount * clampf(_shake_time * 4.0, 0.0, 1.0)
+			cam.offset = Vector2(Sim.fx.randf_range(-1.0, 1.0), Sim.fx.randf_range(-1.0, 1.0)) * _shake_amount * clampf(_shake_time * 4.0, 0.0, 1.0)
 			if _shake_time <= 0.0:
 				_shake_amount = 0.0
 				cam.offset = Vector2.ZERO
@@ -805,9 +805,9 @@ func take_damage(amount: float) -> void:
 	if not is_alive() or invulnerable or is_dodging():
 		return
 	var evasion := _stat(Stat.EVASION)
-	if randf() < minf(MAX_EVADE_CHANCE, evasion / (evasion + 600.0)):
+	if Sim.randf() < minf(MAX_EVADE_CHANCE, evasion / (evasion + 600.0)):
 		return
-	if randf() * 100.0 < minf(MAX_BLOCK_CHANCE, _stat(Stat.BLOCK_CHANCE)):
+	if Sim.randf() * 100.0 < minf(MAX_BLOCK_CHANCE, _stat(Stat.BLOCK_CHANCE)):
 		return
 	if _stat(Stat.RATE_LIMIT) > 0.0 and KeystoneRules.rate_limited(_since_hit):
 		return   # Rate Limiting: un golpe por ventana

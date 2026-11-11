@@ -322,6 +322,7 @@ func _run() -> void:
 	_check(not host.active() and host.my_id() == 0, "sin sesión: apagada")
 	_check(host.host() == "" and host.is_host() and host.my_id() == 1 and host.player_count() == 1 and host.players()[0]["host"] and host.players()[0]["me"],
 		"crear partida: soy el anfitrión y estoy solo")
+	_check(host.session_seed != 0 and not host.shared(), "la partida nace con su semilla; sola, el mundo sigue siendo mío (se puede parar)")
 	var second_host := _session("Otra")
 	_check(second_host.host() == NetSession.MESSAGES["port"] and not second_host.active(), "dos partidas en el mismo puerto: la segunda lo dice")
 	second_host.queue_free()
@@ -340,6 +341,7 @@ func _run() -> void:
 	_check(seen.size() == 2 and seen[0]["name"] == "Anfitriona" and seen[0]["host"] and not seen[0]["me"] and seen[1]["name"] == "Invitado" and seen[1]["me"],
 		"el invitado ve al anfitrión primero y se reconoce a sí mismo")
 	_check(host.players()[1]["name"] == "Invitado" and host.players()[1]["level"] == guest.me["level"], "el anfitrión ve el nombre y el nivel del invitado")
+	_check(guest.session_seed == host.session_seed and host.shared() and guest.shared(), "la semilla del anfitrión llega al invitado, y con dos el mundo es de todos (ni pausa ni tiempo frenado)")
 
 	await _test_presence(host, guest)
 	await _test_party(host, guest)
@@ -397,6 +399,7 @@ func _run() -> void:
 	host.leave()
 	ok = await _until(func() -> bool: return events["ended"] == "host_left" and not guest.active() and not finder.active())
 	_check(ok and guest.player_count() == 0 and NetSession.MESSAGES.has("host_left"), "el anfitrión se va: la partida termina para todos y se avisa")
+	_check(guest.session_seed == 0 and host.session_seed == 0 and not guest.shared(), "sin partida no hay semilla de sesión ni mundo compartido")
 	ok = await _until(func() -> bool: return finder.found_games().is_empty(), NetSession.GAME_TTL + 2.0)
 	_check(ok, "una partida cerrada desaparece de la lista")
 

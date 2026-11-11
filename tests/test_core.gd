@@ -39,6 +39,7 @@ func _initialize() -> void:
 	_test_data_integrity()
 	_test_experience()
 	_test_enemies()
+	_test_sim_seed()
 	_test_input_map()
 	_test_item_data()
 	_test_item_generation()
@@ -374,6 +375,102 @@ func _test_enemies() -> void:
 	em.clear_all()
 	_check(em.count() == 0 and em.names.size() == 0, "clear_all vacía todos los arrays")
 	em.free()
+
+
+## T254: lo que sale de una semilla de sesión (enemigos, botín, zona) para compararlo.
+func _sim_fingerprint(session_seed: int, zone_def: Dictionary) -> Dictionary:
+	Sim.seed_session(session_seed)
+	var out := {}
+	# La zona generada y dónde van sus grupos.
+	var zone := Zone.new()
+	zone.setup(zone_def, null, null, null, Sim.derive())
+	var pack_rng := RandomNumberGenerator.new()
+	pack_rng.seed = Sim.derive()
+	out["zona"] = [zone.rect, zone.key_points(), zone.obstacles.map(func(o: Dictionary) -> Array: return [o["pos"], o["radius"]]), zone.pack_centers(8, pack_rng)]
+	zone.free()
+	# Los enemigos: tipo, nombre, vida, velocidad y afijos de cada uno.
+	var em := EnemyManager.new()
+	for k in 40:
+		em.spawn(Vector2(k * 30.0, 0), [Rarity.Enemy.NORMAL, Rarity.Enemy.SPECIAL, Rarity.Enemy.ELITE, Rarity.Enemy.UNIQUE][k % 4] as Rarity.Enemy)
+	out["enemigos"] = [em.names.duplicate(), em.max_lives.duplicate(), em.speeds.duplicate(), em.cooldowns.duplicate(),
+		em.traits.map(func(t: Dictionary) -> String: return str(t.get("affixes", [])) + String(t.get("quote", "")))]
+	# Un golpe: el daño y si fue crítico salen también de la semilla.
+	var before := em.lives.duplicate()
+	em.hit_in_radius(Vector2(300, 0), 2000.0, 5.0, 40.0, 35.0, 150.0)
+	var dealt: Array = []
+	for k in mini(before.size(), em.lives.size()):
+		dealt.append(snappedf(float(before[k]) - float(em.lives[k]), 0.001))
+	out["golpe"] = [em.count(), dealt]
+	em.free()
+	# El botín.
+	var gen := ItemGenerator.new(_db, Sim.derive())
+	var chip_rng := RandomNumberGenerator.new()
+	chip_rng.seed = Sim.derive()
+	var loot: Array = []
+	for k in 30:
+		loot.append(str(gen.roll_drop(20, 0.2).to_dict()))
+		loot.append(str(ExpansionChip.roll(20, chip_rng).to_dict()))
+	out["botin"] = loot
+	return out
+
+
+## T254: la misma semilla da la misma zona, los mismos enemigos y el mismo botín; y en la
+## simulación no queda azar global.
+func _test_sim_seed() -> void:
+	var def := {}
+	for path in ["res://data/act1.json", "res://data/act2.json"]:
+		for z in DataLoader.load_json(path)["zones"]:
+			if def.is_empty() and z.get("enemies") is Dictionary:
+				var probe := Zone.new()
+				probe.setup(z, null, null, null, 5)
+				if probe.layout != null:
+					def = z
+				probe.free()
+	_check(not def.is_empty(), "hay una zona generada con la que probar la semilla")
+	var a := _sim_fingerprint(4242, def)
+	var b := _sim_fingerprint(4242, def)
+	var c := _sim_fingerprint(4243, def)
+	for part in a:
+		_check(str(a[part]) == str(b[part]), "la misma semilla da lo mismo dos veces: %s" % part)
+		_check(str(a[part]) != str(c[part]), "otra semilla da otra cosa: %s" % part)
+	# Lo visual no gasta números de la simulación.
+	Sim.seed_session(9)
+	var first := Sim.randi()
+	Sim.seed_session(9)
+	for k in 50:
+		Sim.fx.randf()
+	_check(Sim.randi() == first, "el azar de los efectos no mueve el de la simulación")
+	# `begin`: en una partida en red la semilla del anfitrión, una sola vez por sesión.
+	Sim.begin(777)
+	var seq := [Sim.randi(), Sim.randi()]
+	Sim.begin(777)
+	var next := Sim.randi()
+	Sim.seed_session(777)
+	_check(Sim.session_seed == 777 and [Sim.randi(), Sim.randi()] == seq and Sim.randi() == next, "la semilla de la sesión se siembra una vez, no en cada zona")
+	Sim.begin(0)
+	var solo := Sim.session_seed
+	Sim.begin(0)
+	_check(solo != 0 and solo != 777 and Sim.session_seed == solo, "jugando solo, una semilla al azar para toda la sesión")
+	var deck := range(20)
+	Sim.seed_session(3)
+	Sim.shuffle(deck)
+	var sorted_deck := deck.duplicate()
+	sorted_deck.sort()
+	_check(deck != range(20) and sorted_deck == range(20) and Sim.pick([]) == null and Sim.pick([8]) == 8, "barajar y elegir con la semilla")
+	# Estático: ni un `randf()`/`randi()`/`pick_random()`/`shuffle()` global en la simulación.
+	var global_rx := RegEx.new()
+	global_rx.compile("(?<![\\w.])(randf|randi|randf_range|randi_range|randfn|randomize)\\(|\\.pick_random\\(|(?<!Sim)\\.shuffle\\(|\\.randomize\\(")
+	var left: Array = []
+	for dir_path in ["res://scripts/game", "res://scripts/items"]:
+		for file in DirAccess.get_files_at(dir_path):
+			if not file.ends_with(".gd"):
+				continue
+			var n := 0
+			for line in FileAccess.get_file_as_string(dir_path + "/" + file).split("\n"):
+				n += 1
+				if not line.strip_edges().begins_with("#") and global_rx.search(line) != null:
+					left.append("%s:%d" % [file, n])
+	_check(left.is_empty(), "queda azar global en la simulación: %s" % str(left))
 
 
 func _test_input_map() -> void:

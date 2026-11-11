@@ -23,7 +23,7 @@ func _init(p_db: ItemDatabase, seed_value := -1) -> void:
 	if seed_value >= 0:
 		rng.seed = seed_value
 	else:
-		rng.randomize()
+		rng.seed = Sim.derive()   # (T254: sin semilla propia, de la de la sesión)
 
 
 ## Probabilidad de que un objeto de botín sea una placa base o un módulo RAM.

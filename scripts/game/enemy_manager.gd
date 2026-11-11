@@ -360,7 +360,7 @@ func _hit_feedback(i: int, damage: float, crit: bool) -> void:
 	if impact:
 		impact.hit(positions[i] - Vector2(0.0, radii[i] * 0.6), dtype, crit, damage / maxf(1.0, max_lives[i]))
 	if crit:
-		Sfx.play("crit_click", -6.0, randf_range(0.95, 1.1))
+		Sfx.play("crit_click", -6.0, Sim.fx.randf_range(0.95, 1.1))
 	else:
 		Sfx.play(MATERIAL_SFX[material_of(i)], -15.0, 1.15 - 0.08 * rarities[i])
 
@@ -386,13 +386,13 @@ func spawn(pos: Vector2, rarity: Rarity.Enemy, type_index := -1, custom_name := 
 	lives.append(life)
 	max_lives.append(life)
 	damages.append(BASE_DAMAGE * info.damage_mult * level_mult * t.get("damage_mult", 1.0))
-	speeds.append(SPEED_BY_RARITY[rarity] * t.get("speed_mult", 1.0) * randf_range(0.9, 1.1))
+	speeds.append(SPEED_BY_RARITY[rarity] * t.get("speed_mult", 1.0) * Sim.randf_range(0.9, 1.1))
 	radii.append(RADIUS_BY_RARITY[rarity] * float(t.get("radius_mult", 1.0)))
-	cooldowns.append(randf() * ATTACK_INTERVAL)
+	cooldowns.append(Sim.randf() * ATTACK_INTERVAL)
 	rarities.append(rarity)
 	types.append(type_index)
 	facings.append(0.0)
-	phases.append(randf() * ATLAS_FRAMES)
+	phases.append(Sim.fx.randf() * ATLAS_FRAMES)
 	flashes.append(0.0)
 	names.append(custom_name if custom_name != "" else _random_name(rarity))
 	stuns.append(0.0)
@@ -437,9 +437,9 @@ func spawn(pos: Vector2, rarity: Rarity.Enemy, type_index := -1, custom_name := 
 			names[i_new] = "%s %s" % [prefix, names[i_new]]
 	var i_last := traits.size() - 1
 	if rarity >= Rarity.Enemy.ELITE and String(t.get("attack", {}).get("kind", "melee")) == "melee" and speeds[i_last] > 0.0:
-		tr["heavy"] = HEAVY_COOLDOWN * randf_range(0.3, 0.8)
+		tr["heavy"] = HEAVY_COOLDOWN * Sim.randf_range(0.3, 0.8)
 	if rarity >= Rarity.Enemy.ELITE and custom_name == "":
-		tr["quote"] = RARE_QUOTES.pick_random()
+		tr["quote"] = Sim.pick(RARE_QUOTES)
 		tr["quote_t"] = -1.0   # aún no la ha dicho: al verte por primera vez
 	if not special_abilities.is_empty():
 		var list: Array = []
@@ -483,11 +483,11 @@ func restore(list: Array) -> void:
 		damages.append(float(e["damage"]))
 		speeds.append(float(e["speed"]))
 		radii.append(float(e["radius"]))
-		cooldowns.append(randf() * ATTACK_INTERVAL)
+		cooldowns.append(Sim.randf() * ATTACK_INTERVAL)
 		rarities.append(int(e["rarity"]))
 		types.append(int(e["type"]))
 		facings.append(0.0)
-		phases.append(randf() * ATLAS_FRAMES)
+		phases.append(Sim.fx.randf() * ATLAS_FRAMES)
 		flashes.append(0.0)
 		names.append(String(e["name"]))
 		stuns.append(0.0)
@@ -530,7 +530,7 @@ func set_role(id: int, role: String) -> void:
 	speeds[i] *= mult[1]
 	radii[i] *= mult[2]
 	traits[i]["role"] = role
-	traits[i]["role_t"] = randf() * 2.0   # que no actúen todos a la vez
+	traits[i]["role_t"] = Sim.randf() * 2.0   # que no actúen todos a la vez
 	if rarities[i] >= Rarity.Enemy.ELITE and not names[i].ends_with(")"):
 		names[i] = "%s (%s)" % [names[i], ROLE_NAMES[role]]
 
@@ -545,7 +545,7 @@ func _roll_affixes(rarity: int) -> Array:
 	var count := 0
 	if rarity == Rarity.Enemy.ELITE:
 		count = (2 if area_level >= 8 else 1) + int(Difficulty.EXTRA_AFFIXES[clampi(difficulty, 0, 2)])
-	elif rarity == Rarity.Enemy.SPECIAL and area_level >= 3 and randf() < 0.25 * (1 + difficulty):
+	elif rarity == Rarity.Enemy.SPECIAL and area_level >= 3 and Sim.randf() < 0.25 * (1 + difficulty):
 		count = 1
 	if count == 0:
 		return []
@@ -562,10 +562,10 @@ func _roll_affixes(rarity: int) -> Array:
 			pool.append(aid)
 	var picked: Array = []
 	# A veces, una élite con dos afijos sale directamente con una combinación.
-	if count >= 2 and not combos.is_empty() and randf() < COMBO_CHANCE:
-		picked.append_array(affix_defs()[combos[randi() % combos.size()]]["combo"])
+	if count >= 2 and not combos.is_empty() and Sim.randf() < COMBO_CHANCE:
+		picked.append_array(affix_defs()[combos[Sim.randi() % combos.size()]]["combo"])
 	else:
-		pool.shuffle()
+		Sim.shuffle(pool)
 		for aid in pool:
 			if picked.size() >= count:
 				break
@@ -812,7 +812,7 @@ func _update_affixes(delta: float) -> void:
 				_affix_timers[tkey] = float(_affix_timers.get(tkey, float(tp.get("cooldown", 6.0)))) - delta
 				if _affix_timers[tkey] <= 0.0 and positions[i].distance_to(player.global_position) > 170.0:
 					_affix_timers[tkey] = float(tp.get("cooldown", 6.0))
-					var dest := player.global_position + Vector2.from_angle(randf() * TAU) * float(tp.get("range", 230.0))
+					var dest := player.global_position + Vector2.from_angle(Sim.randf() * TAU) * float(tp.get("range", 230.0))
 					if walk_clamp.is_valid():
 						dest = walk_clamp.call(dest, radii[i])
 					_flashes_fx.append({"type": "circle", "pos": positions[i], "radius": radii[i] + 12.0, "time": 0.0, "color": Color(def.get("color", "c08aff"))})
@@ -829,7 +829,7 @@ func _update_affixes(delta: float) -> void:
 					if count_type(String(sm.get("type", "bug"))) < int(sm.get("max_alive", 6)):
 						var type_i := type_index_of(String(sm.get("type", "bug")))
 						for k in int(sm.get("count", 2)):
-							var sp := positions[i] + Vector2.from_angle(TAU * k / maxf(1.0, float(sm.get("count", 2))) + randf()) * (radii[i] + 30.0)
+							var sp := positions[i] + Vector2.from_angle(TAU * k / maxf(1.0, float(sm.get("count", 2))) + Sim.randf()) * (radii[i] + 30.0)
 							if walk_clamp.is_valid():
 								sp = walk_clamp.call(sp, 12.0)
 							var saved := roll_affixes
@@ -880,7 +880,7 @@ func _react(i: int, tr_i: Dictionary, delta: float, to_target: Vector2, dist: fl
 	if burn_time[i] > 0.0:
 		if not tr_i.has("burn_seen"):
 			tr_i["burn_seen"] = true
-			if randf() < PANIC_CHANCE:
+			if Sim.randf() < PANIC_CHANCE:
 				tr_i["panic"] = PANIC_TIME
 	else:
 		tr_i.erase("burn_seen")
@@ -978,7 +978,7 @@ func _status_of(i: int) -> Dictionary:
 func apply_status_to_player(st: Dictionary) -> void:
 	if st.is_empty() or player == null:
 		return
-	if randf() * 100.0 < float(st.get("chance", 30.0)):
+	if Sim.randf() * 100.0 < float(st.get("chance", 30.0)):
 		if player.apply_status(String(st["id"]), float(st.get("duration", 2.0))):
 			_state_sfx(String(st["id"]), true)
 
@@ -1025,7 +1025,7 @@ func random_type(boss := false) -> int:
 			continue   # solo aparecen invocados
 		if bool(enemy_types()[i].get("boss_only", false)) == boss:
 			options.append(i)
-	return options.pick_random() if not options.is_empty() else 0
+	return Sim.pick(options) if not options.is_empty() else 0
 
 
 func clear_all() -> void:
@@ -1269,9 +1269,9 @@ func _damage(i: int, min_damage: float, max_damage: float, crit_chance: float, c
 	if not phase_shield.is_empty() and phase_shield.has(ids[i]):
 		flashes[i] = FLASH_TIME * 0.5   # entre fases, el jefe es invulnerable
 		return
-	var damage := randf_range(min_damage, max_damage)
+	var damage := Sim.randf_range(min_damage, max_damage)
 	var crit := false
-	if randf() * 100.0 < crit_chance:
+	if Sim.randf() * 100.0 < crit_chance:
 		damage *= crit_multiplier / 100.0
 		crit = true
 		crit_dealt.emit()
@@ -1387,7 +1387,7 @@ func _roll_ailments(i: int, damage: float) -> void:
 	var effect := float(hit_ailments.get("effect", 1.0))
 	var dur := float(hit_ailments.get("duration", 1.0))
 	for id in chances:
-		if randf() * 100.0 >= float(chances[id]):
+		if Sim.randf() * 100.0 >= float(chances[id]):
 			continue
 		apply_ailment(i, id, damage, effect, dur)
 
@@ -1560,7 +1560,7 @@ func _physics_process(delta: float) -> void:
 			if cast["time"] <= 0.0:
 				casting.erase(ids[i])
 				if hunting:
-					_resolve_ability(i, cast["def"], cast["target"], float(cast.get("offset", randf() * TAU)))
+					_resolve_ability(i, cast["def"], cast["target"], float(cast.get("offset", Sim.randf() * TAU)))
 		elif hunting and tdist < aggro_range:
 			facings[i] = 1.0 if to_target.x < 0.0 else 0.0
 			if tr_i.has("quote_t") and float(tr_i["quote_t"]) < 0.0 and dist < aggro_range * 0.7:
@@ -1748,7 +1748,7 @@ func _decide(i: int, atk: Dictionary, kind: String, to_player: Vector2, dist: fl
 		"blink":
 			# Se teletransporta cerca del jugador cada poco (telegrafiado en el destino).
 			if cooldowns[i] <= 0.0 and dist < float(atk.get("range", 600.0)):
-				var dest := positions[i] + Vector2.from_angle(randf() * TAU) * randf_range(150.0, float(atk.get("jump", 380.0)))
+				var dest := positions[i] + Vector2.from_angle(Sim.randf() * TAU) * Sim.randf_range(150.0, float(atk.get("jump", 380.0)))
 				if walk_clamp.is_valid():
 					dest = walk_clamp.call(dest, radii[i])
 				attack_dirs[i] = dest
@@ -1904,7 +1904,7 @@ func _resolve_attack(i: int, atk: Dictionary, player_pos: Vector2) -> void:
 		"summon":
 			var t_index := type_index_of(String(atk.get("type", "proceso_fantasma")))
 			for k in int(atk.get("count", 2)):
-				var sp := pos + Vector2.from_angle(TAU * k / maxf(1.0, float(atk.get("count", 2))) + randf()) * (radii[i] + 40.0)
+				var sp := pos + Vector2.from_angle(TAU * k / maxf(1.0, float(atk.get("count", 2))) + Sim.randf()) * (radii[i] + 40.0)
 				if walk_clamp.is_valid():
 					sp = walk_clamp.call(sp, 12.0)
 				spawn(sp, Rarity.Enemy.NORMAL, t_index)
@@ -1969,7 +1969,7 @@ func _try_ability(i: int, delta: float, dist: float, player_pos: Vector2) -> boo
 		if a["timer"] <= 0.0 and dist < float(d.get("range", 700.0)):
 			a["timer"] = float(a["def"].get("cooldown", 6.0))
 			var windup := float(a["def"].get("windup", 0.8))
-			casting[ids[i]] = {"def": a["def"], "time": windup, "total": windup, "target": player_pos, "offset": randf() * TAU}
+			casting[ids[i]] = {"def": a["def"], "time": windup, "total": windup, "target": player_pos, "offset": Sim.randf() * TAU}
 			return true
 	return false
 
@@ -1990,21 +1990,21 @@ func _resolve_ability(i: int, def: Dictionary, target: Vector2, offset := 0.0) -
 			var count := int(def.get("count", 4))
 			var spread := float(def.get("spread", 150.0))
 			for k in count:
-				var p := target if k == 0 else target + Vector2.from_angle(randf() * TAU) * randf_range(spread * 0.4, spread)
+				var p := target if k == 0 else target + Vector2.from_angle(Sim.randf() * TAU) * Sim.randf_range(spread * 0.4, spread)
 				hazards.append({"pos": p, "radius": float(def.get("radius", 90.0)), "time": 0.0,
 					"delay": float(def.get("delay", 1.0)) + k * 0.12, "damage": damage, "color": Color(def.get("color", "ff8c2a"))})
 		"summon":
 			var type_index := type_index_of(def.get("type", "bug"))
 			var count := int(def.get("count", 3))
 			for k in count:
-				var p := pos + Vector2.from_angle(TAU * k / maxf(1.0, count) + randf()) * (radii[i] + 60.0)
+				var p := pos + Vector2.from_angle(TAU * k / maxf(1.0, count) + Sim.randf()) * (radii[i] + 60.0)
 				if walk_clamp.is_valid():
 					p = walk_clamp.call(p, 12.0)
 				spawn(p, Rarity.Enemy.NORMAL, type_index, def.get("summon_name", ""), float(def.get("summon_life", 1.0)))
 		"seeker_nova":
 			# Orbes lentos en todas direcciones que luego persiguen al jugador.
 			var n := int(def.get("count", 6))
-			var off := randf() * TAU
+			var off := Sim.randf() * TAU
 			for k in n:
 				projectiles.append(_seeker_orb(pos, Vector2.from_angle(off + TAU * k / n), damage, def))
 		"pool_marks":
@@ -2012,7 +2012,7 @@ func _resolve_ability(i: int, def: Dictionary, target: Vector2, offset := 0.0) -
 			var n := int(def.get("count", 4))
 			var spread := float(def.get("spread", 180.0))
 			for k in n:
-				var mp := target if k == 0 else target + Vector2.from_angle(randf() * TAU) * randf_range(spread * 0.3, spread)
+				var mp := target if k == 0 else target + Vector2.from_angle(Sim.randf() * TAU) * Sim.randf_range(spread * 0.3, spread)
 				hazards.append({"pos": mp, "radius": float(def.get("radius", 80.0)), "time": 0.0,
 					"delay": float(def.get("delay", 0.9)) + k * 0.15, "damage": damage, "color": Color(def.get("color", "6fd36b")),
 					"pool": {"dps": damages[i] * float(def.get("dps_mult", 0.5)), "time": float(def.get("pool_time", 5.0)),
@@ -2023,12 +2023,12 @@ func _resolve_ability(i: int, def: Dictionary, target: Vector2, offset := 0.0) -
 			var n := int(def.get("count", 5))
 			var spread := float(def.get("spread", 260.0))
 			for k in n:
-				var bp := target if k == 0 else target + Vector2.from_angle(randf() * TAU) * randf_range(spread * 0.35, spread)
+				var bp := target if k == 0 else target + Vector2.from_angle(Sim.randf() * TAU) * Sim.randf_range(spread * 0.35, spread)
 				if walk_clamp.is_valid():
 					bp = walk_clamp.call(bp, 20.0)
 				hazards.append({"kind": "break", "pos": bp, "radius": float(def.get("radius", 85.0)), "time": 0.0,
 					"delay": float(def.get("delay", 1.6)) + k * 0.12, "damage": damage, "color": Color(def.get("color", "c8a070")),
-					"hole_time": float(def.get("hole_time", 6.0)), "hole_dps": damages[i] * float(def.get("hole_dps_mult", 0.6)), "seed": randi() % 997})
+					"hole_time": float(def.get("hole_time", 6.0)), "hole_dps": damages[i] * float(def.get("hole_dps_mult", 0.6)), "seed": Sim.fx.randi() % 997})
 		"safe_zones":
 			# Mecánica de arena: toda la arena se marca salvo unos círculos seguros que
 			# giran alrededor del centro; al acabar el aviso, daña a quien siga fuera.
@@ -2037,18 +2037,18 @@ func _resolve_ability(i: int, def: Dictionary, target: Vector2, offset := 0.0) -
 				center = Vector2(def["center"][0], def["center"][1])
 			var safe: Array = []
 			var n := int(def.get("safe_count", 2))
-			var start := randf() * TAU
+			var start := Sim.randf() * TAU
 			for k in n:
 				safe.append({"angle": start + TAU * k / n, "dist": float(def.get("safe_distance", 260.0)), "radius": float(def.get("safe_radius", 110.0))})
 			hazards.append({"kind": "safe_zones", "pos": center, "radius": float(def.get("radius", 900.0)), "time": 0.0,
 				"delay": float(def.get("delay", 3.2)), "damage": damage, "color": Color(def.get("color", "ff4040")),
-				"safe": safe, "spin": float(def.get("spin", 0.6)) * (1.0 if randf() < 0.5 else -1.0)})
+				"safe": safe, "spin": float(def.get("spin", 0.6)) * (1.0 if Sim.randf() < 0.5 else -1.0)})
 		"channel_adds":
 			# Mecánica de arena: adds que canalizan hacia el jefe; si no se matan a
 			# tiempo, el jefe se cura, gana un escudo o suelta una nova (y vuelven a empezar).
 			var type_index := type_index_of(def.get("type", "bug"))
 			var n := int(def.get("count", 2))
-			var start := randf() * TAU
+			var start := Sim.randf() * TAU
 			for k in n:
 				var ap := pos + Vector2.from_angle(start + TAU * k / maxf(1.0, n)) * float(def.get("distance", 320.0))
 				if walk_clamp.is_valid():
@@ -2098,7 +2098,7 @@ func _update_projectiles(delta: float) -> void:
 			if pr.has("status"):
 				apply_status_to_player(pr["status"])
 			if pr.has("dot_dps"):
-				player.apply_dot("golpe_%d" % (randi() % 3), pr["dot_dps"], pr["dot_time"], pr.get("dot_kind", "fire"))
+				player.apply_dot("golpe_%d" % (Sim.randi() % 3), pr["dot_dps"], pr["dot_time"], pr.get("dot_kind", "fire"))
 			_flashes_fx.append({"type": "circle", "pos": p, "radius": 16.0, "time": 0.0, "color": pr["color"]})
 			gone = true
 		if not gone and not allies.is_empty() and _damage_allies_near(p, pr["radius"], pr["damage"], true):
@@ -3368,10 +3368,10 @@ func _cell_of(p: Vector2) -> Vector2i:
 
 ## Nombre generado de un raro: "<fallo> <dueño>" o "<fallo> <epíteto>" (con su género).
 static func rare_name() -> String:
-	var bug: Array = RARE_BUGS.pick_random()
-	if randf() < 0.5:
-		return "%s %s" % [bug[0], RARE_OWNERS.pick_random()]
-	return "%s %s" % [bug[0], RARE_EPITHETS.pick_random()[0 if bug[1] == "m" else 1]]
+	var bug: Array = Sim.pick(RARE_BUGS)
+	if Sim.randf() < 0.5:
+		return "%s %s" % [bug[0], Sim.pick(RARE_OWNERS)]
+	return "%s %s" % [bug[0], Sim.pick(RARE_EPITHETS)[0 if bug[1] == "m" else 1]]
 
 
 func _random_name(rarity: Rarity.Enemy) -> String:
@@ -3379,5 +3379,5 @@ func _random_name(rarity: Rarity.Enemy) -> String:
 		Rarity.Enemy.ELITE:
 			return rare_name()
 		Rarity.Enemy.UNIQUE:
-			return UNIQUE_NAMES.pick_random()
+			return Sim.pick(UNIQUE_NAMES)
 	return ""

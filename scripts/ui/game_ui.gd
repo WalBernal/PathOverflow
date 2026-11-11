@@ -551,6 +551,7 @@ func _build_pause_menu() -> Control:
 	var hint := UiStyle.label("La partida se guarda sola. Pero por si acaso.", 14, UiStyle.MUTED)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(hint)
+	_pause_hint = hint
 	box.add_child(UiStyle.ornament())
 	_pause_scroll = ScrollContainer.new()
 	_pause_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -1009,7 +1010,7 @@ func show_skill_choice(title: String, defs: Array, on_pick: Callable) -> void:
 		var pick := UiStyle.button("Elegir", func() -> void: pass, 280)
 		pick.pressed.connect(_on_choice_picked.bind(String(def["id"]), on_pick))
 		col.add_child(pick)
-	get_tree().paused = true
+	_pause_world(true)
 
 
 ## Que las columnas de la pausa quepan en la pantalla: si no, se desplazan (rueda o barra).
@@ -1023,16 +1024,47 @@ func _on_choice_picked(skill_id: String, on_pick: Callable) -> void:
 	if is_choosing():
 		_choice_panel.queue_free()
 	_choice_panel = null
-	get_tree().paused = false
+	_pause_world(false)
 	on_pick.call(skill_id)
+
+
+## Parar el mundo mientras hay un menú abierto… salvo en grupo (T254): con alguien más en
+## la partida el mundo es de todos y sigue; el menú se abre encima.
+func _pause_world(on: bool) -> void:
+	var shared := GameData.net().shared()
+	if on and shared and not get_tree().paused and not _told_no_pause:
+		_told_no_pause = true
+		hud.flash("En grupo el mundo no se para: los menús se abren encima.", UiStyle.MUTED, 3.0)
+	get_tree().paused = on and not shared
+
+
+var _told_no_pause := false
+var _pause_hint: Label
+const PAUSE_HINT := "La partida se guarda sola. Pero por si acaso."
+const PAUSE_HINT_SHARED := "En grupo el mundo no se para: tus compañeros siguen jugando."
+
+
+func _refresh_pause_hint() -> void:
+	if _pause_hint != null:
+		var shared := GameData.net().shared()
+		_pause_hint.text = PAUSE_HINT_SHARED if shared else PAUSE_HINT
+		_pause_hint.add_theme_color_override("font_color", UiStyle.GOLD if shared else UiStyle.MUTED)
+
+
+## Entró alguien con el mundo parado por un menú mío: deja de estarlo.
+func _on_roster_for_pause() -> void:
+	_refresh_pause_hint()
+	if get_tree().paused and GameData.net().shared():
+		get_tree().paused = false
 
 
 func toggle_pause_menu() -> void:
 	_pause_panel.visible = not _pause_panel.visible
 	if _pause_panel.visible:
+		_refresh_pause_hint()
 		_fit_pause_menu()
 	item_tooltip.hide()
-	get_tree().paused = _pause_panel.visible
+	_pause_world(_pause_panel.visible)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1261,7 +1293,10 @@ func _add_emotes() -> void:
 		var line := PartyPanel.player_line(info, class_cards())
 		_root.add_child(InspectPanel.new(String(info.get("name", "?")), data, GameData.items, GameData.current_character, line))
 	session.presence.inspected.connect(shown)
+	session.roster_changed.connect(_on_roster_for_pause)
 	tree_exiting.connect(func() -> void:
+		if session.roster_changed.is_connected(_on_roster_for_pause):
+			session.roster_changed.disconnect(_on_roster_for_pause)
 		if session.presence.inspected.is_connected(shown):
 			session.presence.inspected.disconnect(shown))
 
@@ -1310,7 +1345,7 @@ func toggle_catalog() -> void:
 	else:
 		item_tooltip.hide()
 		catalog.open()
-	get_tree().paused = catalog.visible or tree_screen.visible or _pause_panel.visible
+	_pause_world(catalog.visible or tree_screen.visible or _pause_panel.visible)
 
 
 ## Filtro de botín: ventana propia (también desde Pausa e inventario).
@@ -1321,7 +1356,7 @@ func toggle_loot_filter() -> void:
 		item_tooltip.hide()
 		_pause_panel.visible = false   # desde Pausa: la ventana del filtro la sustituye
 		loot_filter_panel.open()
-	get_tree().paused = loot_filter_panel.visible or catalog.visible or tree_screen.visible or _pause_panel.visible
+	_pause_world(loot_filter_panel.visible or catalog.visible or tree_screen.visible or _pause_panel.visible)
 
 
 ## El minimapa comparte esquina con el inventario: se oculta mientras está abierto.
@@ -1479,7 +1514,7 @@ func toggle_passive_tree() -> void:
 		dialogue_box.close()
 		item_tooltip.hide()
 	_update_minimap()
-	get_tree().paused = tree_screen.visible
+	_pause_world(tree_screen.visible)
 
 
 func show_death() -> void:

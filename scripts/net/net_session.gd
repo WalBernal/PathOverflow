@@ -51,6 +51,9 @@ var me: Dictionary = {}
 var version := ""
 ## Jugadores de la sesión: {id de par (1 = anfitrión): {name, class_id, level, zone}}.
 var roster: Dictionary = {}
+## La semilla del azar de la partida (T254): la elige el anfitriÃ³n al abrirla y llega a
+## cada invitado con la lista de jugadores. 0 sin partida.
+var session_seed := 0
 ## Partidas encontradas en la red local: {"ip:puerto": {name, players, max, zone, version, address, port, seen}}.
 var games: Dictionary = {}
 var port := PORT
@@ -113,6 +116,11 @@ func player_count() -> int:
 	return roster.size()
 
 
+## Hay alguien mÃ¡s en la partida: el mundo ya no es solo mÃ­o (no se para ni se frena, T254).
+func shared() -> bool:
+	return active() and roster.size() > 1
+
+
 ## Los jugadores en orden (el anfitrión primero): [{id, name, class_id, level, zone, me, host}].
 func players() -> Array:
 	var ids := roster.keys()
@@ -138,6 +146,9 @@ func host() -> String:
 	_api.multiplayer_peer = peer
 	state = State.HOSTING
 	roster = {1: _clean(me)}
+	var fresh := RandomNumberGenerator.new()
+	fresh.randomize()
+	session_seed = int(fresh.randi() & 0x7ffffffe) + 1   # nunca 0
 	_known = [1]
 	_names = {1: String(roster[1]["name"])}
 	_start_beacon()
@@ -197,7 +208,7 @@ func _update_me(info: Dictionary) -> void:
 
 
 func _send_roster() -> void:
-	_roster.rpc(roster)
+	_roster.rpc(roster, session_seed)
 	_announce(_known)
 	roster_changed.emit()
 
@@ -275,7 +286,8 @@ func _on_connected() -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _roster(all: Dictionary) -> void:
+func _roster(all: Dictionary, p_seed: int) -> void:
+	session_seed = p_seed
 	var before := roster.keys()
 	roster = {}
 	for id in all:
@@ -335,6 +347,7 @@ func _close() -> void:
 	if _api != null:
 		_api.multiplayer_peer = OfflineMultiplayerPeer.new()
 	state = State.OFF
+	session_seed = 0
 	roster = {}
 	_known = []
 	_names = {}

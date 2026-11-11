@@ -71,7 +71,11 @@ static func roll(item_level: int, rng: RandomNumberGenerator) -> ExpansionChip:
 		return chip
 	var count := rng.randi_range(1, 2) if rarity == Rarity.Item.MAGIC else rng.randi_range(3, 4)
 	var picks := range(POOL.size())
-	picks.shuffle()
+	for i in range(picks.size() - 1, 0, -1):   # barajar con el generador que nos dan (T254)
+		var j := rng.randi_range(0, i)
+		var tmp: int = picks[i]
+		picks[i] = picks[j]
+		picks[j] = tmp
 	var scale := 1.0 + minf(1.0, item_level / 40.0)   # los chips de zonas altas tiran más alto
 	for k in count:
 		var e: Array = POOL[picks[k]]

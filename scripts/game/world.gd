@@ -57,6 +57,8 @@ var _shop_stock: Array[Item] = []
 var _shop_refreshes := 0
 var _shop_level := 0
 var _rng := RandomNumberGenerator.new()
+## En grupo el golpe no congela el tiempo: sacude la cámara estos píxeles.
+const HITSTOP_SHARED_SHAKE := 2.5
 ## Hitstop: hasta cuándo no puede repetirse (ms) y la pausa mínima entre dos.
 var _hitstop_ready_at := 0
 const HITSTOP_GAP_MS := 250
@@ -73,8 +75,11 @@ func _ready() -> void:
 	character = GameData.current_character
 	if character == null:
 		character = GameData.create_character("Desarrollador", DEV_CLASS, CharacterAppearance.default(), false)
-	item_generator = ItemGenerator.new(GameData.items)
-	_rng.randomize()
+	# T254: todo el azar de la partida sale de la semilla de la sesión (la del anfitrión en
+	# una partida en red; una al azar jugando solo).
+	Sim.begin(GameData.net().session_seed if GameData.net().active() else 0)
+	item_generator = ItemGenerator.new(GameData.items, Sim.derive())
+	_rng.seed = Sim.derive()
 	stash = Stash.load_from(CharacterSaves.stash_path(), GameData.items)   # cada espacio de guardado tiene el suyo
 	ItemTransfer.stash = stash
 	tree_exiting.connect(func() -> void: ItemTransfer.stash = null)
@@ -471,7 +476,7 @@ func travel_to(zone_id: String, entry := "") -> void:
 	# La instancia de la zona (T118): la misma si volvemos antes de que caduque.
 	var saved := instances.peek(zone_id, _now())
 	zone = Zone.new()
-	zone.setup(def, player, character, quests, int(saved["seed"]) if saved.has("seed") else randi() & 0x7fffffff)
+	zone.setup(def, player, character, quests, int(saved["seed"]) if saved.has("seed") else Sim.randi() & 0x7fffffff)
 	add_child(zone)
 	move_child(zone, 0)  # debajo de todo lo demás
 	# T250: en los campamentos (sin enemigos) se ve a los compañeros de la sesión, dentro
@@ -848,7 +853,7 @@ func _on_key_item_picked(k: Dictionary) -> void:
 func _spawn_zone_enemies() -> void:
 	var cfg: Dictionary = zone.def.get("enemies", {}) if zone.def.get("enemies") is Dictionary else {}
 	var rng := RandomNumberGenerator.new()
-	rng.randomize()
+	rng.seed = Sim.derive()   # (T254: de la semilla de la sesión, no del azar global)
 	if not cfg.is_empty():
 		var type_ids: Array = cfg.get("types", [])
 		var size_range: Array = cfg.get("pack_size", [3, 6])
@@ -988,7 +993,7 @@ func _update_twins(delta: float) -> void:
 		character.flags[_twins["flag"]] = true
 		var p: Vector2 = _twins["pos"]
 		for r in [Rarity.Item.UNIQUE, Rarity.Item.RARE, Rarity.Item.RARE]:
-			loot.drop_item(item_generator.generate(enemies.area_level, r), zone.free_spot_near(p + Vector2(randf_range(-80, 80), randf_range(-60, 60))))
+			loot.drop_item(item_generator.generate(enemies.area_level, r), zone.free_spot_near(p + Vector2(Sim.randf_range(-80, 80), Sim.randf_range(-60, 60))))
 		ui.hud.flash("Carrera Crítica resuelta: ya no hay condición de carrera. La compuerta se abre.", UiStyle.ACCENT)
 		_twins = {}
 		quests.refresh()
@@ -1084,10 +1089,10 @@ func _spawn_wave(c: Dictionary, wave: int, total: int) -> void:
 		var rarity := Rarity.Enemy.NORMAL
 		if wave == total and k < 2:
 			rarity = Rarity.Enemy.ELITE
-		elif randf() < 0.1 + 0.06 * wave:
+		elif Sim.randf() < 0.1 + 0.06 * wave:
 			rarity = Rarity.Enemy.SPECIAL
-		var p := zone.free_spot_near(center + Vector2.from_angle(TAU * k / count + randf() * 0.3) * randf_range(280.0, 460.0))
-		_challenge["ids"].append(enemies.spawn(p, rarity, enemies.type_index_of(types[randi() % types.size()])))
+		var p := zone.free_spot_near(center + Vector2.from_angle(TAU * k / count + Sim.randf() * 0.3) * Sim.randf_range(280.0, 460.0))
+		_challenge["ids"].append(enemies.spawn(p, rarity, enemies.type_index_of(types[Sim.randi() % types.size()])))
 	ui.hud.flash("Oleada %d de %d" % [wave, total], Color("ff9a4a"))
 	Sfx.play("wave")
 
@@ -1098,10 +1103,10 @@ func _complete_challenge() -> void:
 	character.flags["challenge_done_" + String(c["id"])] = true
 	character.flags["challenge_any_done"] = true
 	for item: Item in _challenge["rewards"]:
-		loot.drop_item(item, zone.free_spot_near(center + Vector2(randf_range(-60, 60), randf_range(40, 90))))
+		loot.drop_item(item, zone.free_spot_near(center + Vector2(Sim.randf_range(-60, 60), Sim.randf_range(40, 90))))
 	# Botín adicional: más cuantas más oleadas.
 	for k in 3 + int(_challenge["total"]):
-		loot.drop_item(item_generator.roll_drop(enemies.area_level, 0.4), zone.free_spot_near(center + Vector2(randf_range(-120, 120), randf_range(-60, 120))))
+		loot.drop_item(item_generator.roll_drop(enemies.area_level, 0.4), zone.free_spot_near(center + Vector2(Sim.randf_range(-120, 120), Sim.randf_range(-60, 120))))
 	ui.hud.flash("¡Prueba de estrés superada! El servidor aguantó. Y tú también.", Color("6fd36b"))
 	_challenge = {}
 	_challenge_previews.erase(c["id"])
@@ -1311,7 +1316,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 	if event.is_action_pressed(&"debug_spawn_wave"):
 		for k in 30:
-			enemies.spawn(zone.free_spot_near(player.global_position + Vector2.from_angle(randf() * TAU) * randf_range(300, 600)),
+			enemies.spawn(zone.free_spot_near(player.global_position + Vector2.from_angle(Sim.randf() * TAU) * Sim.randf_range(300, 600)),
 				Rarity.Enemy.NORMAL)
 	elif event.is_action_pressed(&"debug_clear_enemies"):
 		enemies.clear_all()
@@ -1377,7 +1382,7 @@ func _on_zone_event(e: Dictionary) -> void:
 			var cfg: Dictionary = zone.def.get("enemies", {})
 			var types: Array = cfg.get("types", [])
 			for k in 2:
-				var t := enemies.type_index_of(types[randi() % types.size()]) if not types.is_empty() else -1
+				var t := enemies.type_index_of(types[Sim.randi() % types.size()]) if not types.is_empty() else -1
 				ids.append(enemies.spawn(zone.free_spot_near(p + Vector2.from_angle(PI * k) * 90.0), Rarity.Enemy.ELITE, t))
 			_event_fights.append({"event": e, "ids": ids, "waves_left": 0, "reward": 3})
 		"bombs":
@@ -1538,12 +1543,12 @@ func _spawn_event_wave(center: Vector2, count: int, magic_chance: float, rare_ch
 	var ids: Array[int] = []
 	for k in count:
 		var rarity := Rarity.Enemy.NORMAL
-		if randf() < rare_chance:
+		if Sim.randf() < rare_chance:
 			rarity = Rarity.Enemy.ELITE
-		elif randf() < magic_chance:
+		elif Sim.randf() < magic_chance:
 			rarity = Rarity.Enemy.SPECIAL
-		var t := enemies.type_index_of(types[randi() % types.size()]) if not types.is_empty() else -1
-		var q := center + Vector2.from_angle(TAU * k / count + randf() * 0.4) * ring * randf_range(0.8, 1.2)
+		var t := enemies.type_index_of(types[Sim.randi() % types.size()]) if not types.is_empty() else -1
+		var q := center + Vector2.from_angle(TAU * k / count + Sim.randf() * 0.4) * ring * Sim.randf_range(0.8, 1.2)
 		ids.append(enemies.spawn(zone.free_spot_near(q), rarity, t))
 	return ids
 
@@ -1582,6 +1587,12 @@ func hitstop(seconds: float) -> void:
 	if now < _hitstop_ready_at:
 		return
 	_hitstop_ready_at = now + HITSTOP_GAP_MS + int(seconds * 1000.0)
+	if GameData.net().shared():
+		# T254: con alguien más en la partida el tiempo es de todos y no se frena; el peso
+		# del golpe queda en mi cámara (y en los efectos, que ya van aparte).
+		if is_instance_valid(player):
+			player.camera_shake(HITSTOP_SHARED_SHAKE, seconds + 0.05)
+		return
 	Engine.time_scale = 0.05
 	await get_tree().create_timer(seconds, true, false, true).timeout
 	Engine.time_scale = 1.0
@@ -1632,16 +1643,16 @@ func _on_enemy_killed(rarity: int, experience: int, pos: Vector2, type_id: Strin
 	quests.notify_kill(zone.id, rarity, type_id)
 	var coins := Economy.drop_amount(enemies.area_level, rarity, _rng)
 	if coins > 0:
-		loot.drop_tokens(coins, zone.free_spot_near(pos + Vector2(randf_range(-24.0, 24.0), randf_range(-16.0, 16.0))))
+		loot.drop_tokens(coins, zone.free_spot_near(pos + Vector2(Sim.randf_range(-24.0, 24.0), Sim.randf_range(-16.0, 16.0))))
 	var info: Dictionary = Rarity.ENEMY_INFO[rarity]
 	var drop_mult := float(zone.def.get("drop_multiplier", 1.0)) * (1.0 + float(Difficulty.LOOT[Difficulty.current(character)]))
 	for k in int(info["drop_count"]):
-		if randf() < float(info["drop_chance"]) * drop_mult:
+		if Sim.randf() < float(info["drop_chance"]) * drop_mult:
 			var item := item_generator.roll_drop(enemies.area_level, info["item_rarity_bonus"])
-			loot.drop_item(item, zone.free_spot_near(pos + Vector2(randf_range(-30.0, 30.0), randf_range(-20.0, 20.0))))
+			loot.drop_item(item, zone.free_spot_near(pos + Vector2(Sim.randf_range(-30.0, 30.0), Sim.randf_range(-20.0, 20.0))))
 	# Chips de expansión (para las ranuras del árbol pasivo): raros, más de los enemigos fuertes.
-	if randf() < [0.004, 0.015, 0.06, 0.25][clampi(rarity, 0, 3)] * drop_mult:
-		loot.drop_item(ExpansionChip.roll(enemies.area_level, _rng), zone.free_spot_near(pos + Vector2(randf_range(-30.0, 30.0), 20.0)))
+	if Sim.randf() < [0.004, 0.015, 0.06, 0.25][clampi(rarity, 0, 3)] * drop_mult:
+		loot.drop_item(ExpansionChip.roll(enemies.area_level, _rng), zone.free_spot_near(pos + Vector2(Sim.randf_range(-30.0, 30.0), 20.0)))
 	# Enemigos raros con kill_flag (p. ej. el Centinela del Cargador): que no reaparezcan.
 	if rarity == Rarity.Enemy.UNIQUE:
 		for r in zone.def.get("rare_spawns", []):
@@ -1676,7 +1687,7 @@ func _update_streak() -> void:
 	ui.hud.streak = 0
 	var tokens := KillStreak.reward_tokens(n)
 	if tokens > 0 and zone:
-		loot.drop_tokens(tokens, zone.free_spot_near(player.global_position + Vector2(randf_range(-30.0, 30.0), 24.0)))
+		loot.drop_tokens(tokens, zone.free_spot_near(player.global_position + Vector2(Sim.randf_range(-30.0, 30.0), 24.0)))
 		ui.hud.flash("Racha de %d: +%d tokens" % [n, tokens], UiStyle.ACCENT)
 
 
@@ -1699,7 +1710,7 @@ func _on_boss_defeated(pos: Vector2) -> void:
 	enemies.clear_all.call_deferred()
 	# Botín de jefe: algo bueno seguro.
 	for r in [Rarity.Item.UNIQUE, Rarity.Item.RARE, Rarity.Item.RARE, Rarity.Item.ULTRA_RARE]:
-		loot.drop_item(item_generator.generate(enemies.area_level, r), zone.free_spot_near(pos + Vector2(randf_range(-80, 80), randf_range(-60, 60))))
+		loot.drop_item(item_generator.generate(enemies.area_level, r), zone.free_spot_near(pos + Vector2(Sim.randf_range(-80, 80), Sim.randf_range(-60, 60))))
 	loot.drop_item(item_generator.generate_motherboard(enemies.area_level, "", 6), zone.free_spot_near(pos + Vector2(0, 70)))
 	quests.refresh()
 	save_now()
@@ -1804,11 +1815,11 @@ var _talking_npc := ""
 func _on_container_opened(c: Dictionary) -> void:
 	var at: Vector2 = c["pos"]
 	var rich: bool = c.get("rich", false)   # la del rincón apartado (T117): más y mejor
-	var count := (3 + randi() % 3) if rich else (1 + randi() % 3)
+	var count := (3 + Sim.randi() % 3) if rich else (1 + Sim.randi() % 3)
 	for k in count:
 		var spot := zone.free_spot_near(at + Vector2.from_angle(-PI / 2.0 + (k - (count - 1) / 2.0) * 0.9 + PI) * -90.0)
 		loot.drop_item(item_generator.roll_drop(enemies.area_level, 2.4 if rich else 1.6), spot, at + Vector2(0, -24))
-	loot.drop_tokens(randi_range(3, 8) * maxi(1, enemies.area_level / 4) * (3 if rich else 1), zone.free_spot_near(at + Vector2(0, 50)))
+	loot.drop_tokens(Sim.randi_range(3, 8) * maxi(1, enemies.area_level / 4) * (3 if rich else 1), zone.free_spot_near(at + Vector2(0, 50)))
 
 
 ## Nacho saca otra caja: mercancía nueva, pagando.
@@ -1945,7 +1956,7 @@ func _matching_ram() -> RamModule:
 		var ram := item_generator.generate_ram(character.level, id)
 		if board.slots.has(ram.generation()) and ram.supports(board.skill_def):
 			options.append(ram)
-	return options.pick_random() if not options.is_empty() else item_generator.generate_ram(character.level)
+	return Sim.pick(options) if not options.is_empty() else item_generator.generate_ram(character.level)
 
 
 ## El Recolector: cada 3 piezas de equipo normal (blancas) de la bolsa, un objeto mejor.
@@ -1964,14 +1975,14 @@ func _recycle_normals() -> void:
 		inv.bag[indices[k]] = null
 	inv.changed.emit()
 	for k in batches:
-		var roll := randf()
+		var roll := Sim.randf()
 		var reward: Item
 		if roll < 0.35:
 			reward = item_generator.generate_ram(enemies.area_level)
 		elif roll < 0.55:
 			reward = item_generator.generate_flask(enemies.area_level)
 		else:
-			reward = item_generator.generate(enemies.area_level, Rarity.Item.MAGIC if randf() < 0.6 else Rarity.Item.RARE)
+			reward = item_generator.generate(enemies.area_level, Rarity.Item.MAGIC if Sim.randf() < 0.6 else Rarity.Item.RARE)
 		if reward:
 			_give(reward)
 	ui.hud.flash("El Recolector se lleva %d piezas y te da %d objetos a cambio." % [batches * 3, batches], UiStyle.ACCENT)

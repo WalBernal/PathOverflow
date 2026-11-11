@@ -70,36 +70,36 @@ func hit(pos: Vector2, damage_type: String, crit := false, strength := 0.1) -> v
 		return
 	var palette: Array = colors_for(t)
 	if motifs() and (crit or strength > 0.12):
-		_glyph(pos + Vector2(randf_range(-6, 6), -4), BRACKETS[randi() % BRACKETS.size()], palette[0],
-			Vector2(randf_range(-40, 40), -randf_range(50, 90)), 0.4, 120.0)
+		_glyph(pos + Vector2(Sim.fx.randf_range(-6, 6), -4), BRACKETS[Sim.fx.randi() % BRACKETS.size()], palette[0],
+			Vector2(Sim.fx.randf_range(-40, 40), -Sim.fx.randf_range(50, 90)), 0.4, 120.0)
 	for k in n:
-		var dir := Vector2.from_angle(randf() * TAU)
-		var p := {"pos": pos + dir * randf_range(2.0, 8.0), "life": randf_range(0.25, 0.5), "color": palette[randi() % palette.size()],
-			"size": 2.0 if randf() < 0.7 else 4.0, "kind": "sq", "grav": 0.0}
+		var dir := Vector2.from_angle(Sim.fx.randf() * TAU)
+		var p := {"pos": pos + dir * Sim.fx.randf_range(2.0, 8.0), "life": Sim.fx.randf_range(0.25, 0.5), "color": palette[Sim.fx.randi() % palette.size()],
+			"size": 2.0 if Sim.fx.randf() < 0.7 else 4.0, "kind": "sq", "grav": 0.0}
 		match t:
 			"fire":
-				p["vel"] = Vector2(dir.x * 40.0, -randf_range(40.0, 120.0))
+				p["vel"] = Vector2(dir.x * 40.0, -Sim.fx.randf_range(40.0, 120.0))
 				p["grav"] = -60.0
 			"cold":
-				p["vel"] = dir * randf_range(80.0, 180.0)
+				p["vel"] = dir * Sim.fx.randf_range(80.0, 180.0)
 				p["kind"] = "shard"
 				p["grav"] = 260.0
 			"lightning":
-				p["vel"] = dir * randf_range(180.0, 320.0)
+				p["vel"] = dir * Sim.fx.randf_range(180.0, 320.0)
 				p["kind"] = "spark"
-				p["life"] = randf_range(0.1, 0.22)
+				p["life"] = Sim.fx.randf_range(0.1, 0.22)
 			"chaos":
-				p["vel"] = Vector2(dir.x * 50.0, randf_range(-60.0, 10.0))
+				p["vel"] = Vector2(dir.x * 50.0, Sim.fx.randf_range(-60.0, 10.0))
 				p["grav"] = 320.0
 			_:
-				p["vel"] = dir * randf_range(60.0, 160.0)
+				p["vel"] = dir * Sim.fx.randf_range(60.0, 160.0)
 				p["grav"] = 200.0
-				if randf() < 0.3:
+				if Sim.fx.randf() < 0.3:
 					p["kind"] = "bit"
-					p["text"] = "0" if randf() < 0.5 else "1"
+					p["text"] = "0" if Sim.fx.randf() < 0.5 else "1"
 		p["max"] = p["life"]
 		_parts.append(p)
-	if LIGHT_COLORS.has(t) and (crit or strength > 0.15 or randf() < 0.25):
+	if LIGHT_COLORS.has(t) and (crit or strength > 0.15 or Sim.fx.randf() < 0.25):
 		_flash(pos, LIGHT_COLORS[t], 90.0 + (60.0 if crit else 0.0), 0.15)
 
 
@@ -124,30 +124,30 @@ func death(pos: Vector2, damage_type: String, radius: float, tint: Color, materi
 	if motifs() and _parts.size() + n + DEATH_NODES + 2 <= MAX_PARTICLES:
 		_death_motifs(pos, radius, palette, material)
 	for k in n:
-		var dir := Vector2.from_angle(randf() * TAU)
-		var start := pos + Vector2(randf_range(-radius, radius), randf_range(-radius * 1.4, radius * 0.3))
-		var p := {"pos": start, "life": randf_range(0.5, 1.0), "size": 2.0 if randf() < 0.5 else 4.0, "kind": "sq", "grav": 0.0,
-			"color": palette[randi() % palette.size()]}
+		var dir := Vector2.from_angle(Sim.fx.randf() * TAU)
+		var start := pos + Vector2(Sim.fx.randf_range(-radius, radius), Sim.fx.randf_range(-radius * 1.4, radius * 0.3))
+		var p := {"pos": start, "life": Sim.fx.randf_range(0.5, 1.0), "size": 2.0 if Sim.fx.randf() < 0.5 else 4.0, "kind": "sq", "grav": 0.0,
+			"color": palette[Sim.fx.randi() % palette.size()]}
 		match t:
 			"fire":
 				# Ceniza: gris que sube despacio, con brasas.
-				p["color"] = Color("4a4448") if k % 3 != 0 else palette[randi() % 2]
-				p["vel"] = Vector2(randf_range(-20.0, 20.0), -randf_range(20.0, 70.0))
+				p["color"] = Color("4a4448") if k % 3 != 0 else palette[Sim.fx.randi() % 2]
+				p["vel"] = Vector2(Sim.fx.randf_range(-20.0, 20.0), -Sim.fx.randf_range(20.0, 70.0))
 				p["grav"] = -20.0
-				p["life"] = randf_range(0.8, 1.4)
+				p["life"] = Sim.fx.randf_range(0.8, 1.4)
 			"cold":
 				# Se rompe en pedazos de hielo que caen.
-				p["vel"] = dir * randf_range(90.0, 240.0) + Vector2(0, -60.0)
+				p["vel"] = dir * Sim.fx.randf_range(90.0, 240.0) + Vector2(0, -60.0)
 				p["kind"] = "shard"
 				p["grav"] = 420.0
-				p["size"] = randf_range(3.0, 6.0)
+				p["size"] = Sim.fx.randf_range(3.0, 6.0)
 			"lightning":
-				p["vel"] = dir * randf_range(200.0, 420.0)
+				p["vel"] = dir * Sim.fx.randf_range(200.0, 420.0)
 				p["kind"] = "spark"
-				p["life"] = randf_range(0.15, 0.35)
+				p["life"] = Sim.fx.randf_range(0.15, 0.35)
 			"chaos":
 				# Se disuelve: gotas que escurren hacia abajo.
-				p["vel"] = Vector2(randf_range(-15.0, 15.0), randf_range(10.0, 50.0))
+				p["vel"] = Vector2(Sim.fx.randf_range(-15.0, 15.0), Sim.fx.randf_range(10.0, 50.0))
 				p["grav"] = 160.0
 			_ when MATERIAL_DEBRIS.has(material):
 				var debris: Array = MATERIAL_DEBRIS[material]
@@ -155,32 +155,32 @@ func death(pos: Vector2, damage_type: String, radius: float, tint: Color, materi
 				match material:
 					"metal":
 						# Chatarra que salta y cae pesada; alguna chispa.
-						p["vel"] = dir * randf_range(80.0, 200.0) + Vector2(0, -80.0)
+						p["vel"] = dir * Sim.fx.randf_range(80.0, 200.0) + Vector2(0, -80.0)
 						p["grav"] = 520.0
 						p["kind"] = "shard" if k % 2 == 0 else "sq"
 						if k % 6 == 0:
 							p["kind"] = "spark"
 							p["color"] = debris[2]
-							p["life"] = randf_range(0.15, 0.3)
+							p["life"] = Sim.fx.randf_range(0.15, 0.3)
 					"crystal":
-						p["vel"] = dir * randf_range(120.0, 260.0)
+						p["vel"] = dir * Sim.fx.randf_range(120.0, 260.0)
 						p["kind"] = "shard"
 						p["grav"] = 300.0
-						p["size"] = randf_range(2.0, 5.0)
+						p["size"] = Sim.fx.randf_range(2.0, 5.0)
 						if k % 4 == 0:
 							p["color"] = debris[2]
 					_:
 						# Carne: gotas que salpican y caen al suelo.
-						p["vel"] = Vector2(dir.x * randf_range(40.0, 120.0), -randf_range(30.0, 110.0))
+						p["vel"] = Vector2(dir.x * Sim.fx.randf_range(40.0, 120.0), -Sim.fx.randf_range(30.0, 110.0))
 						p["grav"] = 380.0
 			_:
 				# Se "descompila": píxeles de su color y bits que se dispersan.
-				p["color"] = tint.lerp(Color.WHITE, randf() * 0.3) if k % 4 != 0 else palette[2]
-				p["vel"] = dir * randf_range(40.0, 140.0) + Vector2(0, -40.0)
+				p["color"] = tint.lerp(Color.WHITE, Sim.fx.randf() * 0.3) if k % 4 != 0 else palette[2]
+				p["vel"] = dir * Sim.fx.randf_range(40.0, 140.0) + Vector2(0, -40.0)
 				p["grav"] = 180.0
 				if k % 5 == 0:
 					p["kind"] = "bit"
-					p["text"] = "0" if randf() < 0.5 else "1"
+					p["text"] = "0" if Sim.fx.randf() < 0.5 else "1"
 					p["color"] = palette[2]
 		p["max"] = p["life"]
 		_parts.append(p)
@@ -192,16 +192,16 @@ func death(pos: Vector2, damage_type: String, radius: float, tint: Color, materi
 ## glifo de la familia del enemigo, que sube y se desvanece.
 func _death_motifs(pos: Vector2, radius: float, palette: Array, material: String) -> void:
 	var r := maxf(10.0, radius * 0.9)
-	var turn := randf() * TAU
+	var turn := Sim.fx.randf() * TAU
 	var ring: Array[Vector2] = []
 	for k in DEATH_NODES:
 		ring.append(pos + Vector2.from_angle(turn + TAU * k / DEATH_NODES) * Vector2(r, r * 0.6))
 	for k in DEATH_NODES:
-		var life := randf_range(0.55, 0.8)
+		var life := Sim.fx.randf_range(0.55, 0.8)
 		_parts.append({"pos": ring[k], "vel": (ring[k] - pos).normalized() * 18.0, "life": life, "max": life, "color": palette[k % 2],
 			"size": 3.0, "kind": "node", "grav": 0.0, "link": ring[(k + 1) % DEATH_NODES] - ring[k]})
 	var glyphs: Array = MATERIAL_GLYPHS.get(material, MATERIAL_GLYPHS["digital"])
-	_glyph(pos + Vector2(-4, -radius * 0.4), glyphs[randi() % glyphs.size()], palette[0], Vector2(0, -45.0), 0.9)
+	_glyph(pos + Vector2(-4, -radius * 0.4), glyphs[Sim.fx.randi() % glyphs.size()], palette[0], Vector2(0, -45.0), 0.9)
 
 
 ## Botín bueno (T172): bits que suben del suelo entre corchetes del color de la rareza.
@@ -211,8 +211,8 @@ func loot(pos: Vector2, color: Color) -> void:
 	_glyph(pos + Vector2(-16, -4), "[", color, Vector2(0, -20), 0.7)
 	_glyph(pos + Vector2(12, -4), "]", color, Vector2(0, -20), 0.7)
 	for k in 5:
-		_glyph(pos + Vector2(randf_range(-10, 8), randf_range(-2, 6)), "0" if randi() % 2 == 0 else "1", color.lightened(0.3),
-			Vector2(randf_range(-8, 8), -randf_range(40, 80)), randf_range(0.5, 0.8))
+		_glyph(pos + Vector2(Sim.fx.randf_range(-10, 8), Sim.fx.randf_range(-2, 6)), "0" if Sim.fx.randi() % 2 == 0 else "1", color.lightened(0.3),
+			Vector2(Sim.fx.randf_range(-8, 8), -Sim.fx.randf_range(40, 80)), Sim.fx.randf_range(0.5, 0.8))
 
 
 ## Destello al lanzar una habilidad (T74, ver SkillFx): `kind` "flare" (brasas en
@@ -240,12 +240,12 @@ func cast(pos: Vector2, kind: String, color: Color, dir := Vector2.RIGHT) -> voi
 				p["kind"] = "spark"
 				p["life"] = 0.12
 			"glitch":
-				p["pos"] = pos + Vector2(randf_range(-8, 8), randf_range(-8, 8)).snapped(Vector2(GRID, GRID))
+				p["pos"] = pos + Vector2(Sim.fx.randf_range(-8, 8), Sim.fx.randf_range(-8, 8)).snapped(Vector2(GRID, GRID))
 				p["vel"] = Vector2.ZERO
 				p["size"] = 4.0
 				p["color"] = Color("6fd36b") if k % 2 == 0 else color
 			_:
-				p["vel"] = dir.rotated(randf_range(-0.4, 0.4)) * randf_range(80.0, 150.0)
+				p["vel"] = dir.rotated(Sim.fx.randf_range(-0.4, 0.4)) * Sim.fx.randf_range(80.0, 150.0)
 				p["life"] = 0.15
 		p["max"] = p["life"]
 		_parts.append(p)
@@ -258,19 +258,19 @@ func cast(pos: Vector2, kind: String, color: Color, dir := Vector2.RIGHT) -> voi
 func trail(pos: Vector2, kind: String, color: Color, dir := Vector2.RIGHT) -> void:
 	if _parts.size() > MAX_PARTICLES * 0.5:
 		return
-	var p := {"pos": pos - dir * 6.0 + Vector2(randf_range(-2, 2), randf_range(-2, 2)), "life": 0.3, "size": 2.0, "kind": "sq", "grav": 0.0,
+	var p := {"pos": pos - dir * 6.0 + Vector2(Sim.fx.randf_range(-2, 2), Sim.fx.randf_range(-2, 2)), "life": 0.3, "size": 2.0, "kind": "sq", "grav": 0.0,
 		"color": color, "vel": -dir * 20.0}
 	match kind:
 		"embers":
-			p["vel"] = Vector2(randf_range(-15, 15), -randf_range(30, 60))
-			p["color"] = Color("ffd060") if randf() < 0.5 else Color("e0452f")
+			p["vel"] = Vector2(Sim.fx.randf_range(-15, 15), -Sim.fx.randf_range(30, 60))
+			p["color"] = Color("ffd060") if Sim.fx.randf() < 0.5 else Color("e0452f")
 		"frost":
-			p["vel"] = Vector2(randf_range(-10, 10), randf_range(10, 30))
+			p["vel"] = Vector2(Sim.fx.randf_range(-10, 10), Sim.fx.randf_range(10, 30))
 			p["grav"] = 60.0
 			p["color"] = Color("e8f8ff")
 			p["life"] = 0.4
 		"sparks":
-			p["vel"] = dir.orthogonal() * randf_range(-120, 120)
+			p["vel"] = dir.orthogonal() * Sim.fx.randf_range(-120, 120)
 			p["kind"] = "spark"
 			p["life"] = 0.08
 		"drips":
@@ -280,9 +280,9 @@ func trail(pos: Vector2, kind: String, color: Color, dir := Vector2.RIGHT) -> vo
 			p["life"] = 0.5
 			p["vel"] = Vector2.ZERO
 		_:
-			if randf() < 0.35:
+			if Sim.fx.randf() < 0.35:
 				p["kind"] = "bit"
-				p["text"] = "0" if randf() < 0.5 else "1"
+				p["text"] = "0" if Sim.fx.randf() < 0.5 else "1"
 	p["max"] = p["life"]
 	_parts.append(p)
 
@@ -294,9 +294,9 @@ func skill_impact(pos: Vector2, kind: String, color: Color, dir := Vector2.RIGHT
 		return
 	var n := 5 if Accessibility.reduce_flashes else 9
 	for k in n:
-		var a := TAU * k / n + randf() * 0.3
-		var p := {"pos": pos, "life": randf_range(0.2, 0.35), "size": 2.0 if k % 3 else 4.0, "kind": "sq", "grav": 0.0, "color": color,
-			"vel": Vector2.from_angle(a) * randf_range(60.0, 140.0)}
+		var a := TAU * k / n + Sim.fx.randf() * 0.3
+		var p := {"pos": pos, "life": Sim.fx.randf_range(0.2, 0.35), "size": 2.0 if k % 3 else 4.0, "kind": "sq", "grav": 0.0, "color": color,
+			"vel": Vector2.from_angle(a) * Sim.fx.randf_range(60.0, 140.0)}
 		match kind:
 			"splash":
 				p["grav"] = -40.0
@@ -304,21 +304,21 @@ func skill_impact(pos: Vector2, kind: String, color: Color, dir := Vector2.RIGHT
 			"shatter":
 				p["kind"] = "shard"
 				p["grav"] = 300.0
-				p["size"] = randf_range(3.0, 5.0)
+				p["size"] = Sim.fx.randf_range(3.0, 5.0)
 				p["color"] = Color("e8f8ff") if k % 2 == 0 else color
 			"zapburst":
 				p["kind"] = "spark"
-				p["vel"] = Vector2.from_angle(a) * randf_range(180.0, 300.0)
-				p["life"] = randf_range(0.08, 0.16)
+				p["vel"] = Vector2.from_angle(a) * Sim.fx.randf_range(180.0, 300.0)
+				p["life"] = Sim.fx.randf_range(0.08, 0.16)
 			"splat":
-				p["vel"] = Vector2.from_angle(a) * randf_range(40.0, 90.0) + Vector2(0, -40.0)
+				p["vel"] = Vector2.from_angle(a) * Sim.fx.randf_range(40.0, 90.0) + Vector2(0, -40.0)
 				p["grav"] = 320.0
 			_:
-				p["vel"] = dir.rotated(randf_range(-1.0, 1.0)) * randf_range(60.0, 160.0)
+				p["vel"] = dir.rotated(Sim.fx.randf_range(-1.0, 1.0)) * Sim.fx.randf_range(60.0, 160.0)
 				p["grav"] = 220.0
 				if k % 4 == 0:
 					p["kind"] = "bit"
-					p["text"] = "0" if randf() < 0.5 else "1"
+					p["text"] = "0" if Sim.fx.randf() < 0.5 else "1"
 		p["max"] = p["life"]
 		_parts.append(p)
 	if LIGHT_COLORS.has(String({"splash": "fire", "zapburst": "lightning"}.get(kind, ""))):

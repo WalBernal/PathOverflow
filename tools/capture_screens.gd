@@ -149,6 +149,10 @@ func _run() -> void:
 		get_window().size = Vector2i(1600, 900)
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("sin_pausa"):
+		await _capture_no_pause()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("gestos"):
 		await _capture_emotes()
 		get_tree().quit()
@@ -3799,6 +3803,89 @@ func _capture_safe_area() -> void:
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 	world.queue_free()
+
+
+## En grupo el mundo no se para (T254): solo, el menú de pausa para el árbol; con una
+## invitada dentro, se abre encima y el mundo sigue (ella se sigue moviendo detrás); si
+## entra alguien con el menú abierto, el mundo se suelta; y el golpe no frena el tiempo.
+func _capture_no_pause() -> void:
+	var gd: Node = get_node("/root/GameData")
+	var ids: Array = (gd.classes as Array).map(func(cd: Dictionary) -> StringName: return StringName(cd["id"]))
+	var c: CharacterData = gd.create_character("Maven", ids[0], CharacterAppearance.default(), false)
+	c.set_level(9)
+	c.flags["zone"] = "campamento"
+	c.flags["tutorial_step"] = 99
+	c.flags["tutorial_seen_done"] = true
+	c.flags["llegada_campamento_vista"] = true
+	gd.current_character = c
+	var session: NetSession = gd.net()
+	session.me = gd.net_identity()
+	if session.host() != "":
+		print("sin pausa: no se pudo abrir la partida")
+		return
+	var world: Node = load("res://scenes/game/world.tscn").instantiate()
+	_swap(world)
+	await _wait(1.5)
+	var ui: GameUI = world.get("ui")
+	var player: Node2D = world.get("player")
+	var bad := 0
+	# Sola en mi partida: la pausa para el mundo, como siempre.
+	ui.toggle_pause_menu()
+	var ok: bool = get_tree().paused and Sim.session_seed == session.session_seed
+	bad += 0 if ok else 1
+	print("sin pausa · sola: %s" % ("el menú para el mundo, y el azar sale de la semilla de la partida" if ok else "FALLA"))
+	# Entra alguien con el menú abierto: el mundo se suelta.
+	var friend := NetSession.new()
+	friend.name = "Amiga"
+	friend.me = {"name": "Lain", "class_id": String(ids[3 % ids.size()]), "level": 22, "zone": "campamento"}
+	add_child(friend)
+	friend.join("127.0.0.1")
+	var deadline := Time.get_ticks_msec() + 6000
+	while session.player_count() < 2 and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	await get_tree().process_frame
+	ok = session.shared() and not get_tree().paused
+	bad += 0 if ok else 1
+	print("sin pausa · entra alguien con el menú abierto: %s" % ("el mundo se suelta" if ok else "FALLA"))
+	ui.toggle_pause_menu()
+	# En grupo: el menú se abre encima y ella sigue caminando detrás.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	friend.presence.set_look(CharacterAppearance.random(rng), {"weapon": "espada_oxidada"}, String(gd.get_class_def(StringName(friend.me["class_id"])).get("color", "2dd4bf")))
+	ui.toggle_pause_menu()
+	var from: Vector2 = player.global_position + Vector2(-260, 60)
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 1500:
+		var k := float(Time.get_ticks_msec() - t0) / 1000.0
+		friend.presence.set_local("campamento", from + Vector2(60.0 * k, 0), Vector2.RIGHT, {"state": "walk", "phase": fmod(k * 1.8, 1.0)})
+		await get_tree().process_frame
+	var peers: PeerAvatars = world.get("peers")
+	ok = not get_tree().paused and peers.visible_count() == 1
+	bad += 0 if ok else 1
+	print("sin pausa · en grupo: %s" % ("el menú abierto y el mundo en marcha" if ok else "FALLA"))
+	_save("254_pausa_en_grupo")
+	ui.toggle_pause_menu()
+	# El golpe congelado no toca el tiempo de todos.
+	world.call("hitstop", 0.1)
+	ok = is_equal_approx(Engine.time_scale, 1.0)
+	bad += 0 if ok else 1
+	print("sin pausa · golpe: %s" % ("el tiempo no se frena (sacude mi cámara)" if ok else "FALLA"))
+	# Se va: vuelve a ser mi mundo.
+	friend.leave()
+	deadline = Time.get_ticks_msec() + 4000
+	while session.player_count() > 1 and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	ui.toggle_pause_menu()
+	ok = get_tree().paused
+	bad += 0 if ok else 1
+	print("sin pausa · se va: %s" % ("la pausa vuelve a parar el mundo" if ok else "FALLA"))
+	ui.toggle_pause_menu()
+	friend.queue_free()
+	session.leave()
+	world.queue_free()
+	_current = null
+	await _wait(0.4)
+	print("sin pausa: %d con problemas" % bad)
 
 
 ## Gestos, señales e inspeccionar (T252): en el campamento con una compañera, un bocadillo

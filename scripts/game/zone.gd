@@ -315,7 +315,7 @@ func setup(p_def: Dictionary, p_player: Player, p_character: CharacterData, p_qu
 	if layout:
 		event_rng.seed = _seed_base + 53   # la instancia decide (T118 la puede repetir)
 	else:
-		event_rng.randomize()
+		event_rng.seed = Sim.derive()   # (T254: de la semilla de la sesión)
 	# Mecánicas (T120): una principal siempre y como mucho un evento menor.
 	mechanic = ZoneMechanics.plan(def, event_rng, character.flags if character else {}, String(def.get("act", "")))
 	events.setup(self, event_rng, mechanic)
@@ -2032,7 +2032,7 @@ var stains: Array[Dictionary] = []   # {pos, kind, seed, size}
 func add_stain(pos: Vector2, material: String) -> void:
 	if safe:
 		return
-	stains.append({"pos": pos, "kind": STAIN_KINDS.get(material, "goo"), "seed": randi() % 10007, "size": randf_range(0.7, 1.3)})
+	stains.append({"pos": pos, "kind": STAIN_KINDS.get(material, "goo"), "seed": Sim.fx.randi() % 10007, "size": Sim.fx.randf_range(0.7, 1.3)})
 	if stains.size() > STAIN_MAX:
 		stains.pop_front()
 

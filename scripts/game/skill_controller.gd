@@ -747,7 +747,7 @@ func _fire_signature(stat: StringName) -> void:
 			for k in enemies.positions.size():
 				if enemies.positions[k].distance_to(pos) <= s["range"]:
 					near.append(k)
-			var at: Vector2 = enemies.positions[near.pick_random()]
+			var at: Vector2 = enemies.positions[Sim.pick(near)]
 			enemies.hit_in_radius(at, 60.0, dmg * 0.9, dmg * 1.1, 5.0, 150.0)
 			_proc("pager", at, 60.0, c)
 			Sfx.play("arc", -8.0)
@@ -846,7 +846,7 @@ func _draw_fire_walls() -> void:
 
 ## Probabilidad de ganar una carga: la base del tipo más la de los stats.
 func _roll_charge(t: String) -> void:
-	if randf() * 100.0 < Charges.BASE_CHANCE[t] + character.stats.get_value(Charges.chance_stat(t)):
+	if Sim.randf() * 100.0 < Charges.BASE_CHANCE[t] + character.stats.get_value(Charges.chance_stat(t)):
 		if character.gain_charge(t):
 			_effects.append({"type": "ring", "pos": player.global_position, "radius": 34.0, "time": 0.0, "duration": 0.3, "color": Charges.color(t)})
 
@@ -1073,7 +1073,7 @@ func on_enemy_killed(pos: Vector2) -> void:
 		# Recolector de Basura: el maná vuelve al matar (no se regenera solo).
 		player.mana = minf(player.max_mana(), player.mana + player.unreserved_mana_max() * gc / 100.0)
 	var chance := character.stats.get_value(Stat.KILL_EXPLOSION)
-	if chance > 0.0 and randf() * 100.0 < chance and _pending_explosions.size() < 8:
+	if chance > 0.0 and Sim.randf() * 100.0 < chance and _pending_explosions.size() < 8:
 		_pending_explosions.append(pos)
 
 
@@ -1083,7 +1083,7 @@ func on_player_hit() -> void:
 	queue_trigger("on_hit")
 	_buff_fx_hit()
 	var chance := character.stats.get_value(Stat.RETALIATION_NOVA)
-	if chance <= 0.0 or _nova_cooldown > 0.0 or randf() * 100.0 >= chance:
+	if chance <= 0.0 or _nova_cooldown > 0.0 or Sim.randf() * 100.0 >= chance:
 		return
 	_nova_cooldown = NOVA_COOLDOWN
 	var dmg := 3.0 * character.level + 10.0
@@ -1138,7 +1138,7 @@ func _update_stash_pops(delta: float) -> void:
 		var dmg := player.max_life() * character.stats.get_value(Stat.DODGE_BLAST) / 100.0
 		enemies.hit_ailments = {}
 		enemies.hit_in_radius(s["pos"], STASH_POP_RADIUS, dmg * 0.9, dmg * 1.1, 5.0, 150.0)
-		Sfx.play("mine", -6.0, randf_range(0.95, 1.05))
+		Sfx.play("mine", -6.0, Sim.fx.randf_range(0.95, 1.05))
 		_effects.append({"type": "burst", "pos": s["pos"], "radius": STASH_POP_RADIUS, "time": 0.0, "duration": 0.35, "color": Color("ff9a3a"), "hidden": true})
 		_proc("stash", s["pos"], STASH_POP_RADIUS, Color("ffd060"))
 	_stash_pops = still
@@ -1154,7 +1154,7 @@ func _update_ascendancy_procs(delta: float) -> void:
 	for pos in explosions:
 		var dmg := 4.0 * character.level + 12.0
 		enemies.hit_in_radius(pos, EXPLOSION_RADIUS, dmg * 0.9, dmg * 1.1, 5.0, 150.0)
-		Sfx.play("mine", -8.0, randf_range(0.9, 1.1))
+		Sfx.play("mine", -8.0, Sim.fx.randf_range(0.9, 1.1))
 		_effects.append({"type": "burst", "pos": pos, "radius": EXPLOSION_RADIUS, "time": 0.0, "duration": 0.35, "color": Color("ff9a3a"), "hidden": true})
 		_proc("kill", pos, EXPLOSION_RADIUS, Color("ffd060"))
 	var pulse := character.stats.get_value(Stat.STATIC_PULSE)
@@ -1591,7 +1591,7 @@ func _execute(p: Dictionary, target: Vector2, from := Vector2.INF) -> void:
 		"minion":
 			for k in maxi(1, p["count"]):
 				_minions.append({"pos": origin + Vector2.from_angle(TAU * k / maxf(1.0, p["count"])) * 30.0,
-					"life": p["duration"], "total": p["duration"], "cd": 0.3, "profile": p, "color": color, "phase": randf() * TAU})
+					"life": p["duration"], "total": p["duration"], "cd": 0.3, "profile": p, "color": color, "phase": Sim.fx.randf() * TAU})
 			while _minions.size() > maxi(1, p["max_active"]) + int(p.get("count", 0)):
 				_minions.pop_front()
 			_effects.append({"type": "ring", "pos": origin, "radius": 50.0, "time": 0.0, "duration": 0.3, "color": color})
@@ -1632,7 +1632,7 @@ func _execute(p: Dictionary, target: Vector2, from := Vector2.INF) -> void:
 		"degen_area":
 			var offset := (target - origin).limit_length(p["range"])
 			# Con su firma (T194), la gota que cae y un charco de celdas de memoria que crece.
-			_clouds.append({"pos": origin + offset, "life": p["duration"], "next": 0.0, "profile": p, "color": color, "seed": randi(),
+			_clouds.append({"pos": origin + offset, "life": p["duration"], "next": 0.0, "profile": p, "color": color, "seed": Sim.fx.randi(),
 				"leak": firma, "mb": PackedVector2Array(), "mb_age": 0.5})
 			if firma:
 				_move_fx(p, origin, origin + offset, dir, color)
@@ -1687,7 +1687,7 @@ func _execute(p: Dictionary, target: Vector2, from := Vector2.INF) -> void:
 			# Terreno: aceite, estática o refrigerante en el suelo (ver _update_terrains).
 			var offset := (target - origin).limit_length(p["range"])
 			_terrains.append({"pos": origin + offset, "radius": float(p["radius"]), "terrain": String(p["def"].get("terrain", "oil")),
-				"life": float(p["duration"]), "next": 0.0, "profile": p, "color": color, "seed": randi()})
+				"life": float(p["duration"]), "next": 0.0, "profile": p, "color": color, "seed": Sim.fx.randi()})
 			while _terrains.size() > MAX_TERRAINS:
 				_terrains.pop_front()
 			_effects.append({"type": "ring", "pos": origin + offset, "radius": p["radius"], "time": 0.0, "duration": 0.3, "color": color})
@@ -1734,7 +1734,7 @@ func _execute(p: Dictionary, target: Vector2, from := Vector2.INF) -> void:
 			if device:
 				return
 			# Con su firma (T193), la zona es un diff con el fantasma de donde estabas.
-			_clouds.append({"pos": origin, "life": p["duration"], "next": 0.0, "profile": p, "color": color, "seed": randi(),
+			_clouds.append({"pos": origin, "life": p["duration"], "next": 0.0, "profile": p, "color": color, "seed": Sim.fx.randi(),
 				"revert": firma, "err": Accessibility.aura_color("fire", Color("d9534f"))})
 			player.move_and_collide(-dir * float(p["range"]))
 			player.stop_auto_move()
@@ -1852,7 +1852,7 @@ func _fire_volley(p: Dictionary, origin: Vector2, dir: Vector2, color: Color, ex
 			"homing": bool(p.get("homing", false)),
 			# Código Espagueti: rebotes al azar tras golpear (sin gastar perforación).
 			"ricochets_left": int(character.stats.get_value(Stat.SPAGHETTI_CODE)) if character else 0,
-			"fx": SkillFx.signature(p), "trail_t": 0.0, "phase": randf() * 10.0,
+			"fx": SkillFx.signature(p), "trail_t": 0.0, "phase": Sim.fx.randf() * 10.0,
 		}
 		pr.merge(extra, true)
 		_projectiles.append(pr)
@@ -1910,7 +1910,7 @@ func _place_lazies(p: Dictionary, origin: Vector2, target: Vector2, dir: Vector2
 	var n := maxi(1, int(p["projectiles"]))
 	for k in n:
 		var off := dir.orthogonal() * (k - (n - 1) / 2.0) * 28.0 - dir * absf(k - (n - 1) / 2.0) * 8.0
-		_lazies.append({"pos": center + off, "dir": dir, "life": float(p["duration"]), "profile": p, "color": color, "phase": randf() * TAU})
+		_lazies.append({"pos": center + off, "dir": dir, "life": float(p["duration"]), "profile": p, "color": color, "phase": Sim.fx.randf() * TAU})
 	while _lazies.size() > maxi(n, int(p.get("max_active", 9))):
 		_lazies.pop_front()
 
@@ -1996,7 +1996,7 @@ func _charm(p: Dictionary, origin: Vector2, target: Vector2, color: Color) -> vo
 	var info := enemies.take_for_charm(best)
 	var life := float(p["duration"])
 	_charmed.append({"pos": pos, "life": life, "total": life, "profile": p, "color": color, "info": info, "cd": 0.4,
-		"dir": Vector2.DOWN, "phase": randf() * 10.0})
+		"dir": Vector2.DOWN, "phase": Sim.fx.randf() * 10.0})
 	_effects.append({"type": "tag", "pos": pos + Vector2(-40, -70), "text": "ignora tus instrucciones", "time": 0.0, "duration": 0.8, "color": color})
 
 
@@ -2077,7 +2077,7 @@ func _promote_canary(c: Dictionary) -> void:
 	var n := int(skill_value(p, "count", 3.0))
 	for k in n:
 		_minions.append({"pos": c["pos"] + Vector2.from_angle(TAU * k / n) * 24.0, "life": float(p["duration"]), "total": float(p["duration"]),
-			"cd": 0.3, "profile": p, "color": c["color"], "phase": randf() * TAU})
+			"cd": 0.3, "profile": p, "color": c["color"], "phase": Sim.fx.randf() * TAU})
 	var mine := _minions.filter(func(m: Dictionary) -> bool: return m["profile"]["id"] == p["id"])
 	var cap := maxi(n, int(p.get("max_active", 6)))
 	while mine.size() > cap:
@@ -2464,16 +2464,16 @@ func _summon_unit(p: Dictionary, origin: Vector2, color: Color) -> void:
 		worst["life"] = worst["max_life"]
 		if worst["behavior"] != "orbit":
 			# Se desvanece en bits donde está y reaparece compilándose junto al jugador.
-			_unit_warp(worst, origin + Vector2.from_angle(randf() * TAU) * 40.0)
+			_unit_warp(worst, origin + Vector2.from_angle(Sim.randf() * TAU) * 40.0)
 		else:
 			worst["spawn"] = UnitArt.SPAWN_TIME
 		return
 	var life: float = maxf(1.0, p["unit_life"])
 	var u := {"skill_id": p["id"], "profile": p, "behavior": String(unit.get("behavior", "melee")),
-		"pos": origin + Vector2.from_angle(randf() * TAU) * 45.0, "life": life, "max_life": life,
+		"pos": origin + Vector2.from_angle(Sim.randf() * TAU) * 45.0, "life": life, "max_life": life,
 		"radius": float(unit.get("radius", 12.0)), "taunt": unit_taunt(unit, p), "reduction": float(p["unit_reduction"]), "base_reduction": float(p["unit_reduction"]),
 		"ab_cd": float(p["unit_ability"].get("cooldown", p["unit_interval"])) * 0.5,
-		"cd": 0.5, "phase": randf() * TAU, "hurt": 0.0, "angle": TAU * mine.size() / maxf(1.0, p["max_units"]),
+		"cd": 0.5, "phase": Sim.fx.randf() * TAU, "hurt": 0.0, "angle": TAU * mine.size() / maxf(1.0, p["max_units"]),
 		"slot": mine.size(), "color": color,
 		# Animación (UnitArt): fase de caminar, mezcla quieta/caminando, hacia dónde mira y apunta, escala.
 		"walk": 0.0, "move": 0.0, "facing": 1.0 if origin.x >= player.global_position.x else -1.0, "aim": Vector2.RIGHT,
@@ -2587,7 +2587,7 @@ func _update_units(delta: float) -> void:
 			still.append(u)
 			continue
 		if (u["pos"] as Vector2).distance_to(player.global_position) > UNIT_LEASH:
-			_unit_warp(u, player.global_position + Vector2.from_angle(randf() * TAU) * 60.0)   # se ha quedado atrás
+			_unit_warp(u, player.global_position + Vector2.from_angle(Sim.randf() * TAU) * 60.0)   # se ha quedado atrás
 		_unit_ability(u, p, delta)
 		if u.has("leap_to"):
 			UnitArt.tick(u, delta, Vector2.ZERO)   # acaba de despegar: este fotograma no camina
@@ -2738,7 +2738,7 @@ func _one_unit_ability(u: Dictionary, p: Dictionary, ab: Dictionary, delta: floa
 			cloud["min_damage"] = p["min_damage"] * 1.1
 			cloud["max_damage"] = p["max_damage"] * 1.1
 			cloud["crit_chance"] = 0.0
-			_clouds.append({"pos": enemies.positions[t], "life": cloud["duration"], "next": 0.0, "profile": cloud, "color": u["color"], "seed": randi()})
+			_clouds.append({"pos": enemies.positions[t], "life": cloud["duration"], "next": 0.0, "profile": cloud, "color": u["color"], "seed": Sim.fx.randi()})
 		"quake":
 			# Terremoto: golpe enorme alrededor que aturde (si hay enemigos cerca).
 			var quake_radius := float(ab.get("radius", 150.0)) * float(p.get("area_scale", 1.0))
@@ -2825,7 +2825,7 @@ func _unit_leap_step(u: Dictionary, p: Dictionary, delta: float) -> void:
 		p["max_damage"] * leap_mult, p["crit_chance"], p["crit_multiplier"])
 	_effects.append({"type": "quake", "pos": land, "radius": leap_radius, "time": 0.0, "duration": 0.4, "color": u["color"]})
 	if String(p["id"]) == "bot_pruebas":   # al caer, el resultado del test (T216): bip agudo PASS, grave FAIL
-		var verdict := test_verdict(randf())
+		var verdict := test_verdict(Sim.randf())
 		var ok := verdict == "PASS"
 		Sfx.play(SoundMap.signature("bot_pruebas"), SoundMap.SIGNATURE_DB, 1.0 if ok else 0.25)
 		_effects.append({"type": "tag", "pos": land + Vector2(-14, -40), "text": verdict, "time": 0.0, "duration": 0.6,
@@ -2884,7 +2884,7 @@ func _update_rains(delta: float) -> void:
 			rain["next"] += rain["interval"]
 			rain["left"] -= 1
 			var p: Dictionary = rain["profile"]
-			var spot: Vector2 = rain["pos"] + Vector2.from_angle(randf() * TAU) * sqrt(randf()) * p["radius"]
+			var spot: Vector2 = rain["pos"] + Vector2.from_angle(Sim.randf() * TAU) * sqrt(Sim.randf()) * p["radius"]
 			_pending.append({"type": "blast", "time": 0.16, "pos": spot, "profile": p, "color": rain["color"], "radius": p["impact_radius"]})
 			_effects.append({"type": "streak", "pos": spot, "radius": p["impact_radius"], "time": 0.0, "duration": 0.16, "color": rain["color"]})
 		if rain["left"] > 0:
@@ -3294,19 +3294,19 @@ func _update_projectiles(delta: float) -> void:
 			elif int(pr.get("ricochets_left", 0)) > 0 and not pr.get("boomerang", false):
 				# Código Espagueti: sale disparado en una dirección cualquiera.
 				pr["ricochets_left"] -= 1
-				pr["vel"] = (pr["vel"] as Vector2).rotated(randf_range(PI * 0.35, PI * 1.65))
+				pr["vel"] = (pr["vel"] as Vector2).rotated(Sim.randf_range(PI * 0.35, PI * 1.65))
 				pr["distance_left"] = maxf(pr["distance_left"], 260.0)
 			else:
 				pr["pierce_left"] -= 1
 			_effects.append({"type": "burst", "pos": pr["pos"], "radius": 14.0, "time": 0.0, "duration": 0.15, "color": pr["color"]})
 			if pr.has("fx") and enemies.impact and not light:
 				enemies.impact.skill_impact(pr["pos"], pr["fx"]["impact"], pr["color"], (pr["vel"] as Vector2).normalized())
-			Sfx.play(SoundMap.impact(String(p.get("damage_type", "physical"))), -12.0, randf_range(0.9, 1.1))   # T77
+			Sfx.play(SoundMap.impact(String(p.get("damage_type", "physical"))), -12.0, Sim.fx.randf_range(0.9, 1.1))   # T77
 		var keep: bool = pr.get("boomerang", false) or (pr["distance_left"] > 0.0 and pr["pierce_left"] >= 0)
 		if hit != -1 and pr.has("fx") and pr["fx"].has("hit_fx") and not light:
 			# Golpe con firma (Ping Letal, T194): su tiempo de respuesta y, si ya no sigue, el eco.
 			_move_fx(p, pr["pos"], pr["pos"], (pr["vel"] as Vector2).normalized(), pr["color"], PackedVector2Array(),
-				{"firma": pr["fx"]["hit_fx"], "ms": randi_range(1, 99), "echo": not keep})
+				{"firma": pr["fx"]["hit_fx"], "ms": Sim.fx.randi_range(1, 99), "echo": not keep})
 		if keep:
 			still.append(pr)
 	_projectiles = still
@@ -3482,7 +3482,7 @@ func _draw() -> void:
 				var pts := PackedVector2Array([a])
 				var side := (b - a).orthogonal().normalized()
 				for k in range(1, 6):
-					pts.append(a.lerp(b, k / 6.0) + side * randf_range(-10.0, 10.0))
+					pts.append(a.lerp(b, k / 6.0) + side * Sim.fx.randf_range(-10.0, 10.0))
 				pts.append(b)
 				draw_polyline(pts, Color(c, 1.0 - t), 3.0, true)
 				draw_circle(b, 8.0 * (1.0 - t), Color(c, 0.6 * (1.0 - t)))

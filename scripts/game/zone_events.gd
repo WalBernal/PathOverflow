@@ -493,7 +493,7 @@ func _update_friday(e: Dictionary, pp: Vector2, delta: float) -> void:
 		e["timer"] = FRIDAY_INTERVAL
 		e["waves"] = int(e["waves"]) + 1
 		var exits := zone.exits.filter(func(x: Dictionary) -> bool: return zone.exit_visible(x))
-		var at: Vector2 = exits[randi() % exits.size()]["pos"] if not exits.is_empty() else zone.entry_point("")
+		var at: Vector2 = exits[Sim.randi() % exits.size()]["pos"] if not exits.is_empty() else zone.entry_point("")
 		friday_wave.emit(e, zone.free_spot_near(at.lerp(zone.rect.get_center(), 0.08), 40.0))
 
 
@@ -514,7 +514,7 @@ func _update_hot_cache(e: Dictionary, pp: Vector2, delta: float) -> void:
 			t["cold"] = HOT_CACHE_COOLDOWN
 			e["used"] = int(e["used"]) + 1
 			hot_cache_hit.emit(e, String(t["buff"]))
-			t["buff"] = HOT_CACHE_BUFFS.keys().pick_random()
+			t["buff"] = Sim.pick(HOT_CACHE_BUFFS.keys())
 			if int(e["used"]) >= HOT_CACHE_USES:
 				e["state"] = "done"
 				resolved.emit(e, true)
@@ -525,8 +525,8 @@ func _update_hot_cache(e: Dictionary, pp: Vector2, delta: float) -> void:
 func _hot_spot(rng: RandomNumberGenerator, keys: Array[Vector2], tiles: Array) -> Vector2:
 	var best := zone.free_spot_near(zone.rect.get_center(), 40.0)
 	for k in 60:
-		var x := rng.randf_range(zone.rect.position.x + 200, zone.rect.end.x - 200) if rng else randf_range(zone.rect.position.x + 200, zone.rect.end.x - 200)
-		var y := rng.randf_range(zone.rect.position.y + 200, zone.rect.end.y - 200) if rng else randf_range(zone.rect.position.y + 200, zone.rect.end.y - 200)
+		var x := rng.randf_range(zone.rect.position.x + 200, zone.rect.end.x - 200) if rng else Sim.randf_range(zone.rect.position.x + 200, zone.rect.end.x - 200)
+		var y := rng.randf_range(zone.rect.position.y + 200, zone.rect.end.y - 200) if rng else Sim.randf_range(zone.rect.position.y + 200, zone.rect.end.y - 200)
 		var p := zone.free_spot_near(Vector2(x, y), 40.0)
 		if not zone.is_walkable(p, 40.0) or keys.any(func(q: Vector2) -> bool: return q.distance_to(p) < 260.0) \
 				or tiles.any(func(t: Dictionary) -> bool: return Vector2(t["pos"]).distance_to(p) < 500.0):
