@@ -42,6 +42,7 @@ func _initialize() -> void:
 	_test_sim_seed()
 	_test_many_players()
 	_test_skills_per_player()
+	_test_party_member()
 	_test_input_map()
 	_test_item_data()
 	_test_item_generation()
@@ -562,6 +563,50 @@ func _test_skills_per_player() -> void:
 	_check(em.allies.is_empty(), "al irse un jugador, sus invocaciones dejan de ser objetivo")
 	for sc in ctrl:
 		sc.queue_free()
+	for p in made:
+		p.queue_free()
+	em.queue_free()
+
+
+## T257: de quién es cada cosa. La experiencia en grupo (entera, con recorte si vas muy por
+## debajo de la zona), a quién le toca una baja y de quién es el daño.
+func _test_party_member() -> void:
+	_check(PartyMember.shared_experience(100, 10, 10) == 100 and PartyMember.shared_experience(100, 30, 10) == 100
+		and PartyMember.shared_experience(100, 10, 10 + PartyMember.XP_GAP) == 100, "experiencia en grupo: entera si vas al nivel de la zona (o por encima)")
+	_check(PartyMember.shared_experience(100, 10, 10 + PartyMember.XP_GAP + 2) == 70 and PartyMember.shared_experience(100, 1, 60) == 10
+		and PartyMember.shared_experience(3, 1, 60) == 1, "muy por debajo de la zona se recorta, con un mínimo")
+	var em := EnemyManager.new()
+	root.add_child(em)
+	var made: Array[Player] = []
+	for k in 2:
+		var p: Player = load("res://scenes/game/player.tscn").instantiate()
+		root.add_child(p)
+		p.setup(_new_character(), em)
+		p.global_position = Vector2(50000 + k * 3000, 50000)
+		made.append(p)
+	em.player = made[0]
+	em.add_player(made[1])
+	var near := PartyMember.new()
+	near.player = made[0]
+	var far := PartyMember.new()
+	far.player = made[1]
+	var at := Vector2(50100, 50000)
+	_check(near.shares(at, null) and not far.shares(at, null) and far.shares(at, made[1]), "una baja es de quien está cerca y de quien la hizo, aunque esté lejos")
+	made[0].life = 0.0
+	_check(not near.shares(at, null) and near.shares(at, made[0]), "caído no cobra las bajas de los demás")
+	made[0].refill()
+	# El daño, de quien lo hace.
+	var bug := em.spawn(at, Rarity.Enemy.NORMAL, em.type_index_of("bug"))
+	em.lives[em.index_of(bug)] = 1.0e6
+	em.max_lives[em.index_of(bug)] = 1.0e6
+	em.hit_in_radius(at, 30.0, 10.0, 10.0, 0.0, 150.0)
+	em.attacker = made[1]
+	em.hit_in_radius(at, 30.0, 30.0, 30.0, 0.0, 150.0)
+	em.attacker = null
+	_check(is_equal_approx(em.damage_of(made[0]), 10.0) and is_equal_approx(em.damage_of(made[1]), 30.0) and is_equal_approx(em.damage_total, 40.0),
+		"en grupo el daño se apunta a quien lo hace (%.0f y %.0f)" % [em.damage_of(made[0]), em.damage_of(made[1])])
+	far.drops = [{"kind": "item"}, {"kind": "tokens", "amount": 7}, {"kind": "tokens", "amount": 5}, {"kind": "patch"}]
+	_check(far.loot_summary() == {"items": 1, "tokens": 12, "patches": 1}, "resumen del botín de un compañero")
 	for p in made:
 		p.queue_free()
 	em.queue_free()

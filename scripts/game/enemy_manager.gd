@@ -1440,6 +1440,18 @@ func hit_index(i: int, min_damage: float, max_damage: float, crit_chance: float,
 func _count_damage(amount: float) -> void:
 	damage_total += amount
 	_hurt_recently = 2.0
+	if players.size() > 1:   # T257: en grupo, además, de quién es cada golpe
+		var who: Player = attacker if attacker != null and is_instance_valid(attacker) else player
+		if who != null:
+			damage_by[who.get_instance_id()] = float(damage_by.get(who.get_instance_id(), 0.0)) + amount
+
+
+## Daño hecho por cada jugador mientras hay más de uno: {id de instancia del jugador: total}.
+var damage_by := {}
+
+
+func damage_of(who: Player) -> float:
+	return float(damage_by.get(who.get_instance_id(), 0.0)) if who != null else 0.0
 
 
 ## Segundos en combate (con daño en los últimos 2 s): los cuenta _physics_process.

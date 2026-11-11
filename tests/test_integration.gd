@@ -84,6 +84,10 @@ func _run() -> void:
 		if runs > 0 and not _incident_played and (zone_filter.is_empty() or zone_filter.has("incidente")):
 			_incident_played = true
 			runs += await _play_incident(class_def)
+		# Una vez: una zona de combate con dos compañeros títere (T257).
+		if not _group_played and (zone_filter.is_empty() or zone_filter.has("grupo")):
+			_group_played = true
+			runs += await _play_group(class_def)
 	_counter.take()   # lo que salga al cerrar no cuenta
 	print("")
 	print("Integración: %d zonas × clase de %.0f s en %.1f s reales" % [runs, _seconds, (Time.get_ticks_msec() - started) / 1000.0])
@@ -159,6 +163,128 @@ func _note_leftovers(label: String) -> void:
 
 
 var _incident_played := false
+var _group_played := false
+
+
+## Una zona de combate con tres jugadores (T257): el de la prueba y dos títeres de otras
+## clases, cada uno con su piloto (ir a por el enemigo más cercano y lanzar su barra).
+## Cada uno gana su experiencia y su botín, nadie toca lo del otro, y no hay errores.
+func _play_group(class_def: Dictionary) -> int:
+	var gd: Node = get_node("/root/GameData")
+	var classes: Array = gd.get("classes")
+	var label := "%s · grupo" % class_def["id"]
+	var c: CharacterData = gd.create_character("Integración", StringName(class_def["id"]), CharacterAppearance.default(), false)
+	c.flags["zone"] = "zona1"
+	c.flags["tutorial_step"] = 99
+	c.flags["tutorial_seen_done"] = true
+	c.level = 6
+	gd.set("current_character", c)
+	var world: Node = load(WORLD_SCENE).instantiate()
+	add_child(world)
+	world.set("_since_save", -9999.0)
+	await _frames(2)
+	var player: Player = world.get("player")
+	var skills: SkillController = world.get("skills")
+	var enemies: EnemyManager = world.get("enemies")
+	var ui: GameUI = world.get("ui")
+	var zone: Zone = world.get("zone")
+	var puppets: Array[Player] = []
+	for k in 2:
+		var other_def: Dictionary = classes[(classes.find(class_def) + 1 + k) % classes.size()]
+		var pc: CharacterData = gd.create_character("Compañero %d" % (k + 1), StringName(other_def["id"]), CharacterAppearance.default(), false)
+		pc.level = 6
+		puppets.append(world.call("add_puppet", pc, zone.free_spot_near(player.global_position + Vector2(70 * (k + 1), 40))))
+	gd.set("current_character", c)
+	var members: Array = world.get("members")
+	if members.size() != 3 or enemies.players.size() != 3:
+		_failures.append("%s: deberían ser tres jugadores (%d miembros, %d en los enemigos)" % [label, members.size(), enemies.players.size()])
+	var level0 := c.level
+	var xp0 := c.experience
+	var kills := [0]
+	var on_kill := func(_rarity: int, _xp: int, _pos: Vector2, _type: String) -> void: kills[0] += 1
+	enemies.enemy_killed.connect(on_kill)
+	var others_cast := 0
+	var revived := 0
+	Gamepad.active = true
+	var frames := int(_seconds * FPS)
+	for f in frames:
+		await get_tree().process_frame
+		world.set("_since_save", -9999.0)
+		if ui.cutscene.visible:
+			ui.cutscene.call("_finish")
+		if ui.dialogue_box.visible:
+			ui.dialogue_box.close()
+		if ui.is_choosing():
+			_press_first_button(ui.get("_choice_panel"))
+		get_tree().paused = false
+		if not player.is_alive():
+			player.refill()
+			ui.hide_death()
+		if player.mana < player.unreserved_mana_max() * 0.2:
+			player.mana = player.unreserved_mana_max()
+		var in_range := enemies.nearest_index(player.global_position, CAST_RANGE) != -1
+		if f % FPS == 0 or (not in_range and not player.has_auto_target()):
+			player.move_to(_move_target(zone, enemies, player.global_position))
+		if in_range and f % 12 == 6:
+			skills.try_use((f / 12) % Inventory.HOTBAR_SIZE)
+		for k in puppets.size():
+			var other := puppets[k]
+			if not other.is_alive():
+				if f % FPS == 30:   # (se queda caído un rato: los enemigos lo dejan en paz)
+					other.refill()
+					revived += 1
+				continue
+			if other.mana < other.unreserved_mana_max() * 0.2:
+				other.mana = other.unreserved_mana_max()
+			var near := enemies.nearest_index(other.global_position, 4000.0)
+			if near == -1:
+				continue
+			var at := enemies.positions[near]
+			if other.global_position.distance_to(at) > CAST_RANGE * 0.7:
+				if f % 20 == k:
+					other.move_to(zone.free_spot_near(_next_step(zone.layout, other.global_position, at)))
+			elif f % 12 == 3 + k:
+				var theirs: SkillController = world.call("skills_of", other)
+				if theirs.cast((f / 12) % Inventory.HOTBAR_SIZE, at):
+					others_cast += 1
+			if not other.global_position.is_finite() or not zone.rect.grow(OUT_OF_BOUNDS_MARGIN).has_point(other.global_position):
+				_failures.append("%s: el compañero %d salió de la zona" % [label, k + 1])
+	Gamepad.active = false
+	enemies.enemy_killed.disconnect(on_kill)
+	var lines: PackedStringArray = []
+	var others_kills := 0
+	for m in members:
+		var member: PartyMember = m
+		if member.local:
+			continue
+		var report: Dictionary = world.call("member_report", member)
+		others_kills += member.kills
+		lines.append("%s nv %d: %d bajas, %d exp, %d objetos, %d tokens, %d caídas" % [report["name"], report["level"], report["kills"], report["experience"], report["items"], report["tokens"], report["deaths"]])
+		if member.kills > 0 and member.experience <= 0:
+			_failures.append("%s: %s tuvo bajas cerca y no ganó experiencia" % [label, report["name"]])
+		if member.kills >= 15 and member.drops.is_empty():
+			_failures.append("%s: %s no recibió botín propio en %d bajas" % [label, report["name"], member.kills])
+	if _seconds >= 20.0 and kills[0] > 0 and others_cast == 0:
+		_failures.append("%s: los compañeros no lanzaron ninguna habilidad" % label)
+	if _seconds >= 20.0 and kills[0] >= 10 and others_kills == 0:
+		_failures.append("%s: %d bajas y ninguna contó para los compañeros" % [label, kills[0]])
+	_collect(label)
+	print("%-34s %3d derrotados; yo: nv %d → %d (+%d exp); %s; %d habilidades de compañeros, %d reanimados" % [
+		label, kills[0], level0, c.level, c.experience - xp0 if c.level == level0 else -1, " | ".join(lines), others_cast, revived])
+	# Se van: vuelve a ser cosa de uno.
+	for other in puppets:
+		world.call("remove_puppet", other)
+	await _frames(3)
+	if (world.get("members") as Array).size() != 1 or enemies.players.size() != 1:
+		_failures.append("%s: al irse los compañeros no volvió a ser de uno" % label)
+	world.set("_since_save", -9999.0)
+	remove_child(world)
+	world.queue_free()
+	get_tree().paused = false
+	await _frames(2)
+	gd.set("current_character", null)
+	_collect("%s · al cerrar" % label)
+	return 1
 
 
 ## Un incidente (Incidents) desde el campamento del acto I, con el atlas abierto y cerrado antes.

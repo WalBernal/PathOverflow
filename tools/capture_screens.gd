@@ -3974,6 +3974,12 @@ func _capture_puppet() -> void:
 	bad += 0 if ok else 1
 	print("títere · objetivos: %s" % ("%d cambios de objetivo en 3,5 s entre %d enemigos (no bailan)" % [changes, em.count()] if ok else "FALLA (%d cambios)" % changes))
 	_save("255_pelea")
+	# T257: sobre el compañero, su nombre y su barra de vida; y sale en el minimapa.
+	var markers: Array = (world.get("_markers") as PartyMarkers).entries()
+	ok = markers.size() == 1 and String(markers[0]["text"]).begins_with("Lain") and float(markers[0]["fraction"]) < 1.0 and (world.call("party_marks") as Array).size() == 1
+	bad += 0 if ok else 1
+	print("títere · a la vista: %s" % ("«%s» con su barra al %d %% y su punto en el minimapa" % [markers[0]["text"], float(markers[0]["fraction"]) * 100.0] if ok else "FALLA"))
+	_save("257_companero")
 	# Se va el títere: todos vuelven a por mí.
 	world.call("remove_puppet", puppet)
 	await _wait(0.3)

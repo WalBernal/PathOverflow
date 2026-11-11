@@ -85,7 +85,19 @@ func add_puppet(p_character: CharacterData, at: Vector2) -> Player:
 	theirs.setup(other, enemies, p_character)
 	theirs.spot_fixer = skills.spot_fixer
 	_controllers[other] = theirs
+	# Y lo demás que es suyo (T257): su racha, su informe, su botín.
+	var member := PartyMember.new()
+	member.player = other
+	member.character = p_character
+	member.skills = theirs
+	member.rng.seed = Sim.derive()
+	member.generator = ItemGenerator.new(GameData.items, Sim.derive())
+	_begin_member_visit(member)
+	members.append(member)
+	other.died.connect(_on_other_died.bind(member))
+	_ensure_markers()
 	other.tree_exiting.connect(func() -> void:
+		members.erase(member)
 		players.erase(other)
 		enemies.remove_player(other)
 		_controllers.erase(other)
@@ -97,6 +109,115 @@ func add_puppet(p_character: CharacterData, at: Vector2) -> Player:
 
 ## Las habilidades de cada jugador que no es el local: {Player: SkillController}.
 var _controllers := {}
+## Lo que es de cada jugador (T257): el local primero. Jugando solo, solo él.
+var members: Array[PartyMember] = []
+## A un jugador que no es el local le tocó botín (el anfitrión se lo entrega; con la red, T258).
+signal loot_granted(member: PartyMember, drops: Array)
+var _markers: PartyMarkers
+
+
+func member_of(who: Player) -> PartyMember:
+	for m in members:
+		if m.player == who:
+			return m
+	return null
+
+
+func _add_local_member() -> void:
+	var me := PartyMember.new()
+	me.player = player
+	me.character = character
+	me.skills = skills
+	me.local = true
+	me.streak = _streak
+	me.rng = _rng
+	me.generator = item_generator
+	members = [me]
+
+
+## Los nombres y las barras de vida de los compañeros, sobre el mundo.
+func _ensure_markers() -> void:
+	if _markers == null:
+		_markers = PartyMarkers.new()
+		_markers.world = self
+		_markers.z_index = 60
+		add_child(_markers)
+
+
+## Los compañeros en el minimapa (los del campamento los pone `peers`).
+func party_marks() -> Array:
+	var out: Array = []
+	for m in members:
+		if not m.local and is_instance_valid(m.player):
+			out.append({"pos": m.player.global_position, "kind": "peer",
+				"color": String(m.character.class_def.get("color", "2dd4bf")) if m.player.is_alive() else "6b7280"})
+	return out
+
+
+func _begin_member_visit(m: PartyMember) -> void:
+	m.kills = 0
+	m.deaths = 0
+	m.experience = 0
+	m.visit = {}
+	if zone != null:
+		m.visit = Telemetry.begin(m.character, enemies, zone.id, enemies.area_level)
+		m.visit["start"] = character.play_time   # (el reloj de la partida es el del anfitrión)
+		m.visit["own_damage"] = enemies.damage_of(m.player)
+
+
+## El informe de la zona de un jugador (T257): lo suyo, no lo del grupo.
+## {name, level, seconds, kills, deaths, experience, damage, dps, items, tokens}.
+func member_report(m: PartyMember) -> Dictionary:
+	var seconds := character.play_time - float(m.visit.get("start", character.play_time))
+	var damage := enemies.damage_of(m.player) - float(m.visit.get("own_damage", 0.0))
+	var combat := enemies.combat_time - float(m.visit.get("combat", enemies.combat_time))
+	var got := m.loot_summary()
+	return {"name": m.character.character_name, "level": m.character.level, "seconds": snappedf(seconds, 0.1),
+		"kills": m.kills, "deaths": m.deaths, "experience": m.experience, "damage": roundi(damage),
+		"dps": roundi(damage / combat) if combat > 1.0 else 0, "items": got["items"], "tokens": got["tokens"]}
+
+
+## Cayó un compañero: es su muerte, no la mía (ni pantalla de muerte ni némesis).
+func _on_other_died(m: PartyMember) -> void:
+	m.deaths += 1
+	m.character.flags["stat_deaths"] = int(m.character.flags.get("stat_deaths", 0)) + 1
+	if is_instance_valid(m.skills):
+		m.skills.clear_auras()
+	ui.log_event("%s ha caído (core dump)." % m.character.character_name, Color("e0503a"))
+
+
+## La parte de una baja que es de un jugador que no es el local: su experiencia, sus
+## cargas, su racha y **su** botín, tirado con sus dados (no cae en mi suelo).
+func _kill_for_other(m: PartyMember, rarity: int, experience: int, pos: Vector2) -> void:
+	var xp := PartyMember.shared_experience(experience, m.character.level, enemies.area_level)
+	m.character.add_experience(xp)
+	m.experience += xp
+	m.kills += 1
+	m.character.flags["stat_kills"] = int(m.character.flags.get("stat_kills", 0)) + 1
+	m.player.add_flask_charges(rarity)
+	m.player.notify_kill()
+	var n := m.streak.add_kill(character.play_time)
+	var bonus := KillStreak.speed_bonus(n)
+	if bonus > 0.0:
+		m.character.add_timed_effect("racha", [Modifier.new(Stat.MOVEMENT_SPEED, Modifier.Type.INCREASED, bonus, [], "racha")] as Array[Modifier],
+			KillStreak.WINDOW + 0.3)
+	var got: Array = []
+	var patch := Crafting.roll_drop(rarity, m.rng)
+	if patch != "":
+		got.append({"kind": "patch", "id": patch, "pos": pos})
+	var coins := Economy.drop_amount(enemies.area_level, rarity, m.rng)
+	if coins > 0:
+		got.append({"kind": "tokens", "amount": coins, "pos": pos})
+	var info: Dictionary = Rarity.ENEMY_INFO[rarity]
+	var drop_mult := float(zone.def.get("drop_multiplier", 1.0)) * (1.0 + float(Difficulty.LOOT[Difficulty.current(m.character)]))
+	for k in int(info["drop_count"]):
+		if m.rng.randf() < float(info["drop_chance"]) * drop_mult:
+			got.append({"kind": "item", "item": m.generator.roll_drop(enemies.area_level, info["item_rarity_bonus"]), "pos": pos})
+	if m.rng.randf() < [0.004, 0.015, 0.06, 0.25][clampi(rarity, 0, 3)] * drop_mult:
+		got.append({"kind": "item", "item": ExpansionChip.roll(enemies.area_level, m.rng), "pos": pos})
+	if not got.is_empty():
+		m.drops.append_array(got)
+		loot_granted.emit(m, got)
 
 
 ## El controlador de habilidades de un jugador (el del local, `skills`).
@@ -177,6 +298,7 @@ func _ready() -> void:
 	add_child(skills)
 	skills.setup(player, enemies, character)
 	skills.spot_fixer = func(p: Vector2) -> Vector2: return p if zone == null else zone.free_spot_near(p, 18.0)
+	_add_local_member()
 	# Después del jugador: reciben los clicks antes que él (recoger, hablar).
 	loot = LootManager.new()
 	loot.player = player
@@ -221,7 +343,7 @@ func _ready() -> void:
 	ui.setup(player, enemies, character, loot, skills, quests)
 	# T252: tocar a un compañero enseña su equipo; él y las señales salen en el minimapa.
 	peers.peer_clicked.connect(ui.inspect_peer)
-	ui.minimap.net_marks = peers.map_marks
+	ui.minimap.net_marks = func() -> Array: return peers.map_marks() + party_marks()
 	ui.hud.use_target = touch_use_target   # botón táctil de usar (T134)
 	ui.touch_controls.use_action = touch_use
 	ui.respawn_requested.connect(func() -> void:
@@ -489,6 +611,12 @@ func _quit_game() -> void:
 func _close_visit(report := false) -> void:
 	if zone and not _visit.is_empty():
 		var record := Telemetry.finish(_visit, character, enemies)
+		if members.size() > 1 and not record.is_empty():
+			# En grupo, mi informe cuenta mi daño, no el de todos (T257).
+			var mine := enemies.damage_of(player) - float(_visit.get("own_damage", 0.0))
+			var combat := float(record.get("combat_seconds", 0.0))
+			record["damage"] = roundi(mine)
+			record["dps"] = roundi(mine / combat) if combat > 1.0 else 0
 		Telemetry.write(record, character)
 		if report and ui and ui.zone_report and ZoneReport.worth_showing(record, zone.safe):
 			ui.zone_report.show_report(ZoneReport.lines(record, _visit, zone.zone_name, character.experience, character.level))
@@ -607,7 +735,14 @@ func travel_to(zone_id: String, entry := "") -> void:
 	_place_training_dummy()
 	_visit = Telemetry.begin(character, enemies, zone.id, enemies.area_level)
 	ZoneReport.begin(_visit, character)   # y lo que necesita el informe al salir (T214)
+	_visit["own_damage"] = enemies.damage_of(player)
 	skills.on_zone_changed()
+	for m in members:   # T257: los compañeros llegan conmigo, con su visita nueva
+		if not m.local and is_instance_valid(m.player):
+			m.player.global_position = zone.free_spot_near(player.global_position + Vector2(60, 30))
+			m.skills.on_zone_changed()
+			m.drops.clear()
+			_begin_member_visit(m)
 
 	character.flags["zone"] = zone.id
 	var visited: Array = character.flags.get("visited", [])   # para los nombres del mapa de waypoints (T126)
@@ -1675,37 +1810,53 @@ func _on_enemy_killed(rarity: int, experience: int, pos: Vector2, type_id: Strin
 	if rarity == Rarity.Enemy.UNIQUE and _boss_phase > 0 and not _boss_alive and enemies.boss_info().is_empty():
 		_boss_phase = 0   # cayó el subjefe con fases: vuelve la música de la zona
 		MusicPlayer.set_intensity(0)
-	character.add_experience(experience)
-	character.flags["stat_kills"] = int(character.flags.get("stat_kills", 0)) + 1
-	_check_achievements()
-	var patch := Crafting.roll_drop(rarity, _rng)
-	if patch != "":
-		Crafting.add(character, patch)
-		ui.hud.flash("+1 %s (mesa de crafteo de Mario)." % Crafting.NAMES[patch].to_lower(), Crafting.COLORS[patch])
+	# T257: la experiencia y el botín de una baja son de cada jugador que esté cerca (y de
+	# quien la hizo): entera para cada uno, su botín con sus dados. Jugando solo, todo mío.
+	var mine := true
+	var group := members.size() > 1
+	if group:
+		mine = false
+		for m in members:
+			if not m.shares(pos, enemies.last_killer):
+				continue
+			if m.local:
+				mine = true
+			else:
+				_kill_for_other(m, rarity, experience, pos)
+	if mine:
+		character.add_experience(PartyMember.shared_experience(experience, character.level, enemies.area_level) if group else experience)
+		character.flags["stat_kills"] = int(character.flags.get("stat_kills", 0)) + 1
+		_check_achievements()
+		var patch := Crafting.roll_drop(rarity, _rng)
+		if patch != "":
+			Crafting.add(character, patch)
+			ui.hud.flash("+1 %s (mesa de crafteo de Mario)." % Crafting.NAMES[patch].to_lower(), Crafting.COLORS[patch])
 	if zone.id == Incidents.ZONE_ID:
-		if rarity == Rarity.Enemy.ELITE and _rng.randf() < Atlas.ELITE_MAP_CHANCE:
+		if mine and rarity == Rarity.Enemy.ELITE and _rng.randf() < Atlas.ELITE_MAP_CHANCE:
 			var m := Atlas.roll_map(GameData.zones, character.level, Atlas.tier(character), _rng)
 			if not m.is_empty() and Atlas.add_map(character, m):
 				ui.hud.flash("El élite soltó un %s (atlas)." % m["name"], Color("ff8a5a"))
 		_check_incident_done.call_deferred()
-	player.add_flask_charges(rarity)
-	player.notify_kill()
-	_on_streak_kill()
+	if mine:
+		player.add_flask_charges(rarity)
+		player.notify_kill()
+		_on_streak_kill()
 	skills_of(enemies.last_killer).on_enemy_killed(pos)   # (T256: la baja es de quien la hizo)
 	ui.tutorial.notify("kill")
-	quests.notify_kill(zone.id, rarity, type_id)
-	var coins := Economy.drop_amount(enemies.area_level, rarity, _rng)
-	if coins > 0:
-		loot.drop_tokens(coins, zone.free_spot_near(pos + Vector2(Sim.randf_range(-24.0, 24.0), Sim.randf_range(-16.0, 16.0))))
-	var info: Dictionary = Rarity.ENEMY_INFO[rarity]
-	var drop_mult := float(zone.def.get("drop_multiplier", 1.0)) * (1.0 + float(Difficulty.LOOT[Difficulty.current(character)]))
-	for k in int(info["drop_count"]):
-		if Sim.randf() < float(info["drop_chance"]) * drop_mult:
-			var item := item_generator.roll_drop(enemies.area_level, info["item_rarity_bonus"])
-			loot.drop_item(item, zone.free_spot_near(pos + Vector2(Sim.randf_range(-30.0, 30.0), Sim.randf_range(-20.0, 20.0))))
-	# Chips de expansión (para las ranuras del árbol pasivo): raros, más de los enemigos fuertes.
-	if Sim.randf() < [0.004, 0.015, 0.06, 0.25][clampi(rarity, 0, 3)] * drop_mult:
-		loot.drop_item(ExpansionChip.roll(enemies.area_level, _rng), zone.free_spot_near(pos + Vector2(Sim.randf_range(-30.0, 30.0), 20.0)))
+	quests.notify_kill(zone.id, rarity, type_id)   # (la historia es la del anfitrión: cuenta siempre)
+	if mine:
+		var coins := Economy.drop_amount(enemies.area_level, rarity, _rng)
+		if coins > 0:
+			loot.drop_tokens(coins, zone.free_spot_near(pos + Vector2(Sim.randf_range(-24.0, 24.0), Sim.randf_range(-16.0, 16.0))))
+		var info: Dictionary = Rarity.ENEMY_INFO[rarity]
+		var drop_mult := float(zone.def.get("drop_multiplier", 1.0)) * (1.0 + float(Difficulty.LOOT[Difficulty.current(character)]))
+		for k in int(info["drop_count"]):
+			if Sim.randf() < float(info["drop_chance"]) * drop_mult:
+				var item := item_generator.roll_drop(enemies.area_level, info["item_rarity_bonus"])
+				loot.drop_item(item, zone.free_spot_near(pos + Vector2(Sim.randf_range(-30.0, 30.0), Sim.randf_range(-20.0, 20.0))))
+		# Chips de expansión (para las ranuras del árbol pasivo): raros, más de los enemigos fuertes.
+		if Sim.randf() < [0.004, 0.015, 0.06, 0.25][clampi(rarity, 0, 3)] * drop_mult:
+			loot.drop_item(ExpansionChip.roll(enemies.area_level, _rng), zone.free_spot_near(pos + Vector2(Sim.randf_range(-30.0, 30.0), 20.0)))
 	# Enemigos raros con kill_flag (p. ej. el Centinela del Cargador): que no reaparezcan.
 	if rarity == Rarity.Enemy.UNIQUE:
 		for r in zone.def.get("rare_spawns", []):
@@ -1733,6 +1884,13 @@ func _on_streak_kill() -> void:
 
 
 func _update_streak() -> void:
+	for m in members:   # las de los compañeros: su premio va a su botín
+		if not m.local and m.streak.expired(character.play_time):
+			var theirs := KillStreak.reward_tokens(m.streak.end())
+			if theirs > 0 and is_instance_valid(m.player):
+				var got := [{"kind": "tokens", "amount": theirs, "pos": m.player.global_position}]
+				m.drops.append_array(got)
+				loot_granted.emit(m, got)
 	ui.hud.streak_left = _streak.time_left(character.play_time)
 	if not _streak.expired(character.play_time):
 		return
