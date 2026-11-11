@@ -1,4 +1,5 @@
-# Corre las comprobaciones del proyecto: scripts, pruebas de lógica y prueba de integración.
+# Corre las comprobaciones del proyecto: scripts, pruebas de lógica, sesión de red (un anfitrión
+# y sus invitados en el mismo proceso, por 127.0.0.1) y prueba de integración.
 # Uso:  powershell -File tools/run_checks.ps1 [-Rapida] [-Zonas id1,id2] [-Clases id1,id2]
 #   -Rapida: integración de 5 s por zona en vez de 30 (~5 min en total; la estándar de cada tarea).
 #   -Zonas / -Clases: la integración solo en esas zonas o clases (30 s, o 5 con -Rapida), para
@@ -24,6 +25,7 @@ if ($Clases -ne "") { $integration += "clases=$Clases" }
 $checks = @(
 	@{ Name = "scripts"; Args = @("--headless", "--path", $root, "-s", "res://tools/check_scripts.gd") },
 	@{ Name = "logica"; Args = @("--headless", "--path", $root, "-s", "res://tests/test_core.gd") },
+	@{ Name = "red"; Args = @("--headless", "--path", $root, "-s", "res://tests/test_net.gd") },
 	@{ Name = "integracion"; Args = $integration }
 )
 $failed = $false

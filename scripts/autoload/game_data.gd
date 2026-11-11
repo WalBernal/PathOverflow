@@ -54,6 +54,7 @@ func _ready() -> void:
 			Zone.scale_def(z)   # zonas agrandadas ("scale" en el act*.json)
 			zones[z["id"]] = z
 	act = acts[0] if not acts.is_empty() else {}
+	_dev_net.call_deferred()
 	var cutscene_data = DataLoader.load_json(CUTSCENES_PATH)
 	if cutscene_data is Dictionary:
 		cutscenes = cutscene_data.get("cutscenes", {})
@@ -148,6 +149,60 @@ func cloud() -> CloudClient:
 		_cloud = CloudClient.new(self)
 		_cloud.load_session()
 	return _cloud
+
+
+var _net: NetSession
+
+
+## La sesión de juego en red (T249), una para todo el juego: crear partida, unirse y
+## quién está. Cuelga de aquí con nombre fijo para que anfitrión e invitado coincidan.
+func net() -> NetSession:
+	if _net == null:
+		_net = NetSession.new()
+		_net.name = "NetSession"
+		_net.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(_net)
+	return _net
+
+
+## Quién soy para los demás: el personaje con el que estoy (o, sin él, uno genérico).
+func net_identity() -> Dictionary:
+	var c := current_character
+	if c == null:
+		return {"name": "Egresado", "class_id": "", "level": 1, "zone": ""}
+	return {"name": c.character_name, "class_id": String(c.class_def.get("id", "")), "level": c.level, "zone": String(c.flags.get("zone", ""))}
+
+
+## Solo para tools/dos_ventanas.ps1: `-- red=anfitrion` abre una partida al arrancar y
+## `-- red=invitado` se une a la primera que encuentre en este equipo. El estado de la
+## sesión se ve en el título de la ventana (la pantalla «Jugar con alguien» es T251).
+func _dev_net() -> void:
+	var mode := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("red="):
+			mode = arg.trim_prefix("red=")
+	if mode == "":
+		return
+	AutoSync.suspended = true   # dos juegos en el mismo equipo comparten guardados: nada de nube
+	var session := net()
+	session.me = {"name": "Anfitrión" if mode == "anfitrion" else "Invitado", "class_id": "", "level": 1, "zone": "campamento"}
+	var retitle := func() -> void:
+		var who: PackedStringArray = []
+		for p in session.players():
+			who.append(String(p["name"]) + (" (yo)" if p["me"] else ""))
+		var line := "Path Overflow · %s · %s" % [mode, ", ".join(who) if not who.is_empty() else "sin sesión"]
+		DisplayServer.window_set_title(line)
+		print(line)
+	session.roster_changed.connect(retitle)
+	session.failed.connect(func(_reason: String, detail: String) -> void: DisplayServer.window_set_title("Path Overflow · %s · %s" % [mode, detail]))
+	session.ended.connect(func(reason: String) -> void: DisplayServer.window_set_title("Path Overflow · %s · %s" % [mode, NetSession.MESSAGES.get(reason, reason)]))
+	if mode == "anfitrion":
+		var problem := session.host()
+		if problem != "":
+			DisplayServer.window_set_title("Path Overflow · anfitrion · " + problem)
+	else:
+		session.join("127.0.0.1")
+	retitle.call()
 
 
 var _auto_sync: AutoSync
