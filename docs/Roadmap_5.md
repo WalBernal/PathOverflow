@@ -71,6 +71,8 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (co
 - Revisión de la 4.4.0 en el teléfono (T231 🛑), sobre todo el toque real con el dedo en la pantalla de habilidades: `docs/prueba_celular_4.4.md`.
 - Revisión de la 4.5.0 (T232): `docs/prueba_celular_4.5.md`. La actualización desde el juego solo se puede probar de verdad al publicar la 4.6 encima.
 - Revisión de la 4.6.0 (T235 🛑): `docs/prueba_celular_4.6.md`. Lo primero, actualizar de la 4.5 a la 4.6 desde el propio juego.
+- Revisión de la 5.0.0 (T242 🛑): `docs/prueba_celular_5.0.md`. Actualizar de la 4.6.1 a la 5.0 desde el juego y traer al celular la partida guardada desde el PC.
+- Del usuario, fuera del juego: cambiar la clave secreta de Supabase que pegó en el chat y la contraseña de su cuenta; variables `NUBE_URL` y `NUBE_CLAVE_PUBLICA` en GitHub y el flujo en la rama principal (`tools/nube/README.md`); borrar la tabla `prueba`.
 
 ---
 
@@ -152,7 +154,7 @@ Origen: usuario
 - `docs/privacidad.md`, corto y claro: qué se guarda (correo y partidas), dónde y cómo borrarlo. Enlace desde la pantalla de cuenta.
 - Prueba: con la sesión de una cuenta no se puede leer la partida de otra.
 
-### [ ] T242 · Versión 5.0.0 · S 🛑
+### [x] T242 · Versión 5.0.0 · S 🛑
 Origen: usuario
 - Publicar. Prueba del usuario: crear la cuenta en el PC, subir, entrar en el celular, traer, jugar un rato, subir y traer de vuelta en el PC.
 
@@ -444,4 +446,5 @@ Ideas que no están en la cola. Se pasan a tareas cuando el usuario las elija.
 - 2026-11-11 · — · **Primera prueba contra Supabase de verdad**, hecha por el usuario en el PC con el ejecutable rehecho (`Jugar.bat` abría el de la 4.6.1, sin cuenta): entró con su cuenta desde «Cuenta · Entrar» y guardó sus personajes en la nube con «GUARDAR EN LA NUBE». Falta la vuelta (traer en otro dispositivo), que se prueba con la 5.0 en el celular.
 - 2026-11-11 · T241 · Tus datos son tuyos. «Borrar mi cuenta…» en la ventana de cuenta (aviso en rojo con UiModal) llama a la función `borrar_mi_cuenta()` del esquema, que borra solo la cuenta de quien la pide y, en cascada, sus piezas; los guardados locales no se tocan. «Qué se guarda» abre el texto de privacidad dentro del juego (el mismo de `docs/privacidad.md`). `tools/nube/README.md` explica cómo rehacer el proyecto desde cero. `.github/workflows/mantener_nube.yml` hace una consulta mínima lunes y jueves contra la pausa por inactividad. Pruebas con el servidor de mentira (borrar se lleva lo de esa cuenta y no lo de otra; sin red no borra nada) y del contenido del esquema. **Pendiente del usuario**: volver a ejecutar `esquema.sql` en el proyecto (añade `borrar_mi_cuenta`; hasta entonces el botón dará error), crear las variables `NUBE_URL` y `NUBE_CLAVE_PUBLICA` en GitHub y llevar el flujo a la rama principal, borrar la tabla `prueba`, cambiar la clave secreta que pegó en el chat y la contraseña de su cuenta de prueba. Sin comprobar con dos cuentas reales que una no lee lo de la otra (sí sin sesión).
 - 2026-11-11 · — · Función `borrar_mi_cuenta()` creada en el proyecto `Path-Overflow` con el visto bueno del usuario («Success»). Comprobado desde fuera: sin sesión se rechaza («permission denied for function», 401) y las piezas siguen sin verse sin cuenta. No se ha probado a borrar una cuenta real desde el juego.
+- 2026-11-11 · T242 · Versión 5.0.0 publicada con el visto bueno del usuario: APK (código 39, 78 MB; con `REQUEST_INSTALL_PACKAGES` y `assets/nube.cfg` solo con la clave pública, sin las pruebas dentro) y latest.json en la release `v5.0.0`; Windows e instalador rehechos (207 MB). Lista docs/prueba_celular_5.0.md: actualizar desde el juego (primera prueba real del arreglo de la 4.6.1) y traer al celular lo guardado desde el PC. Pendiente de la revisión del usuario 🛑.
 - 2026-11-10 · — · Llenada la cola a petición del usuario: fases 48-57 (T233-T273), de las ventanas con el estilo del juego (4.6) a las cuentas con partida en la nube (5.0-5.1) y el cooperativo en línea (5.2-6.1). Tres decisiones del usuario marcadas 🛑: servicio de cuentas (T236), diseño del cooperativo (T247) y conexión por internet (T262).
