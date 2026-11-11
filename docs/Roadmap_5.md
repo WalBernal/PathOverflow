@@ -70,6 +70,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (co
 
 - Revisión de la 4.4.0 en el teléfono (T231 🛑), sobre todo el toque real con el dedo en la pantalla de habilidades: `docs/prueba_celular_4.4.md`.
 - Revisión de la 4.5.0 (T232): `docs/prueba_celular_4.5.md`. La actualización desde el juego solo se puede probar de verdad al publicar la 4.6 encima.
+- Revisión de la 4.6.0 (T235 🛑): `docs/prueba_celular_4.6.md`. Lo primero, actualizar de la 4.5 a la 4.6 desde el propio juego.
 
 ---
 
@@ -101,7 +102,7 @@ Origen: usuario
 - `GameUI.show_popup` se queda como la única puerta para abrirlas (tamaño, márgenes y que quepan), ya sin `Window`.
 - Prueba: no queda ningún `ConfirmationDialog` ni `AcceptDialog` en `scripts/`; cada ventana se abre y se cierra con el dedo, con Esc y con Atrás. Capturas de las nueve.
 
-### [ ] T235 · Versión 4.6.0 y primera actualización desde el juego · S 🛑
+### [x] T235 · Versión 4.6.0 y primera actualización desde el juego · S 🛑
 Origen: usuario
 - Publicar la 4.6.0. Es la primera que llega por el camino nuevo: en el celular con la 4.5, el panel «Nueva versión» → descargar → permiso (una vez) → «Actualizar».
 - Si algo de ese camino falla en el teléfono, se arregla aquí antes de seguir: todo lo demás del roadmap se reparte por él.
@@ -431,4 +432,5 @@ Ideas que no están en la cola. Se pasan a tareas cuando el usuario las elija.
 - 2026-11-10 · T232 · Actualizar desde el juego en Android (UpdatePanel: descarga con barra, permiso de una sola vez con OS.request_permission y aviso de instalación de Android abriendo el APK con OS.shell_open) y panel «Nueva versión» grande en el título; en PC abre la página de la última versión. El permiso va en `permissions/custom_permissions` del preset (Godot 4.7 no lo trae en su lista: la primera exportación salió sin él). Versión 4.5.0 publicada (código 36). Capturas docs/capturas/interfaz/232_*.png; pendiente la prueba en el teléfono (docs/prueba_celular_4.5.md).
 - 2026-11-10 · T233 · Aviso de confirmación propio (`UiModal`, una capa encima de todo): tarjeta con el estilo de las ventanas, fondo oscurecido, la opción segura dorada y con el foco y la que destruye en rojo; botones de 56 px con el dedo y 44 en PC; sigue el tamaño de interfaz, respeta la muesca y se encoge hasta caber (`fit_scale`). Esc, Atrás de Android y tocar fuera = la opción segura. Sustituye «Borrar personaje» (con la tarjeta de a quién se borra) y «¿Salir del juego?» en el título y el menú. Modo `-- avisos` de capture_screens: 12 combinaciones (PC y celular, 100/140/160 %), todas caben. Capturas docs/capturas/interfaz/233_*.png.
 - 2026-11-10 · T234 · Ventana emergente propia (`UiWindow`, capa por debajo de los avisos): tarjeta con cabecera y ✕ grande, fondo oscurecido, «Cerrar» a la medida del dedo y contenido que se desplaza si no cabe; a la escala de interfaz, bajando hasta el 100 % si hace falta. La heredan logros, récords, controles (sigue reasignando teclas por `window_input`), deuda técnica, archivos, atlas y crafteo, y la usan comparar y construcciones de Habilidades. `GameUI.show_popup` sigue siendo la puerta. Prueba: no queda `AcceptDialog` ni `ConfirmationDialog` en `scripts/`. Modo `-- ventanas` de capture_screens: las siete en PC y celular al 140 %, todas caben y se cierran (docs/capturas/interfaz/234_*.png). Comparar y construcciones no tienen captura; el toque real con el dedo queda para la revisión de la 4.6.
+- 2026-11-10 · T235 · Versión 4.6.0 publicada con el visto bueno del usuario: APK (código 37, 78 MB, con `REQUEST_INSTALL_PACKAGES` en el registro de la exportación) y latest.json en la release `v4.6.0`; Windows e instalador rehechos (205 MB, sin subir, como siempre). Lista docs/prueba_celular_4.6.md, con la actualización desde el juego como lo primero a probar. Pendiente de la revisión del usuario en el teléfono 🛑.
 - 2026-11-10 · — · Llenada la cola a petición del usuario: fases 48-57 (T233-T273), de las ventanas con el estilo del juego (4.6) a las cuentas con partida en la nube (5.0-5.1) y el cooperativo en línea (5.2-6.1). Tres decisiones del usuario marcadas 🛑: servicio de cuentas (T236), diseño del cooperativo (T247) y conexión por internet (T262).
