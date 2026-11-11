@@ -4,6 +4,11 @@ Cómo va a ser jugar con alguien. Cada punto trae lo que hace hoy el juego, las 
 cuesta. Al final están las ocho decisiones juntas para responder de un tirón. Nada de las fases 51 a 57 se construye
 hasta tener tu visto bueno; lo que decidas aquí cambia tareas concretas del roadmap, y lo digo en cada punto.
 
+> **Decidido por el usuario (11-11-2026): todo lo recomendado.** Manda el anfitrión · de 2 a 4 jugadores · botín propio
+> de cada uno · la historia del anfitrión, sin adelantar a quien va más atrás · +70 % de vida y +25 % de enemigos por
+> jugador extra, con el mismo daño · caer y que te levanten · en grupo el mundo no se para · primero las oleadas y la
+> historia al final. Las cifras de dificultad se ajustan con partidas reales en la revisión de la 5.3.
+
 ## En una frase
 
 De 2 a 4 jugadores, entre amigos. El juego de uno de ellos (el anfitrión) es el mundo; los demás se unen. Cada uno ve
