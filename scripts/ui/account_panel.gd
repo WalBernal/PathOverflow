@@ -12,6 +12,9 @@ const WIDTH := 460.0
 var cloud: CloudClient
 ## Abre «Partida en la nube» (T240); si no se da, el botón no sale.
 var open_sync := Callable()
+## La sincronización automática (T243); sin ella no salen su estado ni sus botones.
+var auto: AutoSync
+var _sync_line: Label
 var _create := false
 var _busy := false
 var _box: VBoxContainer
@@ -22,10 +25,11 @@ var _submit_button: Button
 var _device: LineEdit
 
 
-func _init(p_cloud: CloudClient = null, p_open_sync := Callable()) -> void:
+func _init(p_cloud: CloudClient = null, p_open_sync := Callable(), p_auto: AutoSync = null) -> void:
 	super()
 	cloud = p_cloud
 	open_sync = p_open_sync
+	auto = p_auto
 	title = "Cuenta"
 	_box = VBoxContainer.new()
 	_box.add_theme_constant_override("separation", 12)
@@ -37,13 +41,16 @@ func _init(p_cloud: CloudClient = null, p_open_sync := Callable()) -> void:
 
 ## Texto de la tarjeta del menú: «Cuenta · Entrar» o «ana@ejemplo.com · en la nube ✓»
 ## (el correo, recortado si es largo).
-static func account_label(p_cloud: CloudClient) -> String:
+## Con la sincronización automática (T243), lo segundo es su estado: «Nube ✓»,
+## «Sincronizando…», «Sin conexión», «Nube: 1 conflicto».
+static func account_label(p_cloud: CloudClient, auto: AutoSync = null) -> String:
 	if not p_cloud.signed_in():
 		return "Cuenta · Entrar"
 	var mail := p_cloud.email()
 	if mail.length() > 20:
 		mail = mail.left(18) + "…"
-	return "%s · en la nube ✓" % mail
+	var state := auto.label() if auto != null else ""
+	return "%s · %s" % [mail, state if state != "" else "en la nube ✓"]
 
 
 ## Reconstruye la ventana según haya sesión o no.
@@ -55,6 +62,7 @@ func refresh() -> void:
 	_password = null
 	_device = null
 	_submit_button = null
+	_sync_line = null
 	if cloud == null or not cloud.configured():
 		subtitle = "Sin nube en esta versión"
 		_box.add_child(_note(CloudClient.ERRORS["config"]))
@@ -139,6 +147,29 @@ func _build_signed_in() -> void:
 		TouchPointer.gold(sync_button)
 		_box.add_child(sync_button)
 		_box.add_child(_note("Guarda tu partida en la nube o tráela a este dispositivo. Nada se pisa sin preguntar."))
+	if auto != null:
+		# Sincronización automática (T243): su estado, apagarla o encenderla y pasarla ahora.
+		_sync_line = _note(auto.detail())
+		_box.add_child(_sync_line)
+		var sync_row := HBoxContainer.new()
+		sync_row.add_theme_constant_override("separation", 8)
+		_box.add_child(sync_row)
+		var toggle := UiStyle.button("", func() -> void: pass, 0)
+		toggle.custom_minimum_size.y = 46
+		toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var paint := func() -> void: toggle.text = "Sincronizar sola: " + ("sí" if AutoSync.enabled() else "no")
+		toggle.pressed.connect(func() -> void:
+			AutoSync.set_enabled(not AutoSync.enabled())
+			paint.call()
+			auto.run())   # (encendida, sincroniza ya; apagada, deja el estado en «apagada»)
+		paint.call()
+		sync_row.add_child(toggle)
+		var now := UiStyle.button("Sincronizar ahora", func() -> void: auto.run(), 0)
+		now.custom_minimum_size.y = 46
+		now.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sync_row.add_child(now)
+		if not auto.changed.is_connected(_on_auto_changed):
+			auto.changed.connect(_on_auto_changed)
 	_device = _field("Nombre de este dispositivo", SaveMeta.device_name())
 	_device.max_length = 24
 	_device.text_submitted.connect(func(_t: String) -> void: save_device_name())
@@ -166,6 +197,11 @@ func _build_signed_in() -> void:
 	erase.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	erase.add_theme_color_override("font_color", UiStyle.DANGER)
 	row2.add_child(erase)
+
+
+func _on_auto_changed() -> void:
+	if is_instance_valid(_sync_line):
+		_sync_line.text = auto.detail()
 
 
 func _field(placeholder: String, text: String) -> LineEdit:

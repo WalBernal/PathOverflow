@@ -18,6 +18,7 @@ var _current: Node
 func _ready() -> void:
 	get_window().size = Vector2i(1600, 900)
 	LoadingCard.enabled = false   # la pantalla de carga taparía las capturas
+	AutoSync.suspended = true     # las capturas no sincronizan con la cuenta de verdad de este equipo
 	BossIntro.enabled = OS.get_cmdline_user_args().has("jefes")   # la entrada de jefe, solo donde se quiere ver
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
 	# Como en el celular (T106): con  --rendering-method mobile  delante, además el renderizador.

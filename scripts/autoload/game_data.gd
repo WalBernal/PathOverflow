@@ -150,6 +150,16 @@ func cloud() -> CloudClient:
 	return _cloud
 
 
+var _auto_sync: AutoSync
+
+
+## La sincronización automática (T243), una para todo el juego.
+func auto_sync() -> AutoSync:
+	if _auto_sync == null:
+		_auto_sync = AutoSync.new(cloud())
+	return _auto_sync
+
+
 ## Guarda el personaje (no hace nada con personajes temporales sin id).
 func save_character(c: CharacterData) -> Error:
 	if c == null or c.id == "":

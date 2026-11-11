@@ -86,12 +86,159 @@ static func _last_played(row: Dictionary) -> int:
 	return best
 
 
-## Compara ahora: {ok, rows} (o el error de la nube).
+## Compara ahora: {ok, rows} (o el error de la nube). De paso recuerda lo que está igual
+## en los dos lados (la «base» de la sincronización automática).
 func compare() -> Dictionary:
 	var listed: Dictionary = await cloud.list_pieces()
 	if not listed["ok"]:
 		return listed
-	return {"ok": true, "rows": rows(local_pieces(), listed["pieces"])}
+	var all_rows := rows(local_pieces(), listed["pieces"])
+	var base := load_base()
+	var touched := false
+	for row in all_rows:
+		if row["state"] == SAME and String(base.get(_key(row), "")) != String(row["local"]["hash"]):
+			base[_key(row)] = String(row["local"]["hash"])
+			touched = true
+	if touched:
+		save_base(base)
+	return {"ok": true, "rows": all_rows}
+
+
+# --- Sincronización automática (T243) ---
+#
+# Para saber quién cambió no basta con comparar revisiones (dos dispositivos pueden
+# llegar a la misma por caminos distintos): se recuerda la huella de cada pieza la
+# última vez que estuvo igual en los dos lados, la «base». Con ella:
+#   - cambió solo aquí      → se sube
+#   - cambió solo en la nube → se trae (lo de aquí es justo lo que ya estaba subido)
+#   - cambiaron los dos      → conflicto: no se toca, lo resuelve el jugador (T244)
+#   - se borró aquí          → se borra de la nube
+#   - se borró en la nube y aquí sigue igual → se deja aquí, sin volver a subirlo
+
+const BASE_PATH := "user://sync_base.json"
+
+var base_path := BASE_PATH
+
+
+static func _key(row: Dictionary) -> String:
+	return "%s/%s" % [row["kind"], row["id"]]
+
+
+## La base de esta cuenta en este espacio: {"character/123": huella, ...}.
+func load_base() -> Dictionary:
+	var all: Dictionary = SavePackage._read_json(base_path)
+	var mine: Variant = all.get(_base_owner(), {})
+	return mine if mine is Dictionary else {}
+
+
+func save_base(base: Dictionary) -> void:
+	var all: Dictionary = SavePackage._read_json(base_path)
+	all[_base_owner()] = base
+	SavePackage._write_json(base_path, all)
+
+
+func _base_owner() -> String:
+	return "%s|%s" % [cloud.user_id(), root]
+
+
+## Qué hacer con cada fila según la base: {upload, download, delete_cloud, conflicts, left}.
+static func plan(all_rows: Array, base: Dictionary) -> Dictionary:
+	var out := {"upload": [], "download": [], "delete_cloud": [], "conflicts": [], "left": []}
+	for row in all_rows:
+		var known := String(base.get(_key(row), ""))
+		var here := String((row["local"] as Dictionary).get("hash", ""))
+		var there := String((row["cloud"] as Dictionary).get("hash", ""))
+		match String(row["state"]):
+			SAME:
+				pass
+			ONLY_LOCAL:
+				if known != "" and known == here:
+					out["left"].append(row)       # se borró en la nube desde otro sitio
+				else:
+					out["upload"].append(row)
+			ONLY_CLOUD:
+				if known != "":
+					out["delete_cloud"].append(row)   # el jugador lo borró aquí
+				else:
+					out["download"].append(row)
+			_:
+				if known != "" and known == here:
+					out["download"].append(row)   # solo cambió la nube
+				elif known != "" and known == there:
+					out["upload"].append(row)     # solo cambió este dispositivo
+				elif known == "" and row["state"] == LOCAL_NEWER:
+					out["upload"].append(row)     # sin base: manda la revisión
+				elif known == "" and row["state"] == CLOUD_NEWER:
+					out["download"].append(row)
+				else:
+					out["conflicts"].append(row)
+	return out
+
+
+## Una pasada de sincronización. `downloads`: si se puede escribir en este dispositivo
+## (no mientras se juega); `may_write`: se pregunta justo antes de escribir, por si el
+## jugador entró a jugar mientras bajaba. Devuelve {ok, uploaded, downloaded, deleted,
+## conflicts, pending, backup} o el error de la nube.
+func auto(downloads := true, may_write := Callable()) -> Dictionary:
+	var compared: Dictionary = await compare()
+	if not compared["ok"]:
+		return compared
+	var base := load_base()
+	var todo := plan(compared["rows"], base)
+	var result := {"ok": true, "uploaded": 0, "downloaded": 0, "deleted": 0, "conflicts": (todo["conflicts"] as Array).size(),
+		"pending": 0, "backup": ""}
+	if not (todo["upload"] as Array).is_empty():
+		var up: Dictionary = await upload(todo["upload"])
+		for k in int(up.get("done", 0)):
+			base[_key(todo["upload"][k])] = String(todo["upload"][k]["local"]["hash"])
+		result["uploaded"] = int(up.get("done", 0))
+		if not up["ok"]:
+			save_base(base)
+			up["uploaded"] = result["uploaded"]
+			return up
+	for row in todo["delete_cloud"]:
+		var gone: Dictionary = await cloud.delete_piece(String(row["kind"]), String(row["id"]))
+		if not gone["ok"]:
+			save_base(base)
+			return gone
+		base.erase(_key(row))
+		result["deleted"] = int(result["deleted"]) + 1
+	var incoming: Array = todo["download"]
+	if not incoming.is_empty():
+		if not downloads or (may_write.is_valid() and not may_write.call()):
+			result["pending"] = incoming.size()
+		else:
+			var down: Dictionary = await _download_checked(incoming, may_write)
+			if not down["ok"]:
+				save_base(base)
+				return down
+			if bool(down.get("skipped", false)):
+				result["pending"] = incoming.size()
+			else:
+				for row in incoming:
+					base[_key(row)] = String(row["cloud"]["hash"])
+				result["downloaded"] = int(down["done"])
+				result["backup"] = String(down.get("backup", ""))
+	save_base(base)
+	return result
+
+
+## Como download(), pero vuelve a preguntar si se puede escribir cuando ya está todo bajado.
+func _download_checked(some_rows: Array, may_write: Callable) -> Dictionary:
+	var pieces: Array = []
+	for row in some_rows:
+		var r: Dictionary = await cloud.download_piece(String(row["kind"]), String(row["id"]))
+		if not r["ok"]:
+			return r
+		pieces.append(r["piece"])
+	if may_write.is_valid() and not may_write.call():
+		return {"ok": true, "skipped": true, "done": 0}
+	var written: Dictionary = SavePackage.unpack({"format": SavePackage.FORMAT, "game_version": GameVersion.full(), "pieces": pieces},
+		root, ladder_path, [], backups_dir)
+	if String(written["error"]) != "":
+		return {"ok": false, "error": "paquete", "message": String(written["error"])}
+	last_backup = String(written["backup"])
+	return {"ok": true, "done": pieces.size(), "backup": last_backup}
 
 
 ## Las filas que «Guardar en la nube» va a subir, y de ellas las que pisan algo más nuevo.

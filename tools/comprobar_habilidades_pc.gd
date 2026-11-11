@@ -18,6 +18,7 @@ var _checks := 0
 
 func _ready() -> void:
 	LoadingCard.enabled = false
+	AutoSync.suspended = true
 	await get_tree().process_frame   # la raíz ya montada: se le puede añadir el mundo
 	await _run()
 	var complete := _checks == EXPECTED_CHECKS

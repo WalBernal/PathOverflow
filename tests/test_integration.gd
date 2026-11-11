@@ -49,6 +49,7 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	OS.add_logger(_counter)
+	AutoSync.suspended = true   # la prueba no sincroniza con la cuenta de verdad de este equipo
 	_rng.seed = 2026
 	_run.call_deferred()
 

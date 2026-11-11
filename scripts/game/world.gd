@@ -366,6 +366,7 @@ func app_left() -> void:
 	if character == null or ui == null:
 		return
 	save_now()
+	GameData.auto_sync().run(false)   # T243: al salir de la app se sube lo guardado (sin traer nada a media partida)
 	if not get_tree().paused and player and player.is_alive():
 		ui.toggle_pause_menu()
 

@@ -18,6 +18,7 @@ var _current: Node
 
 
 func _ready() -> void:
+	AutoSync.suspended = true
 	get_window().size = Vector2i(1600, 900)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0

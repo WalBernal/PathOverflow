@@ -26,6 +26,7 @@ var _status: Label
 var _confirm: UiModal
 var _leaving := false
 var _account: Button
+var _sync_seen: Dictionary = {}
 var _card_group := ButtonGroup.new()
 ## Piezas que entran escalonadas al abrir el menú (T184).
 var _entrance: Array[Control] = []
@@ -243,19 +244,32 @@ func _add_account_button() -> void:
 	_account.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 20)
 	_account.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	cloud.session_changed.connect(_refresh_account)
+	var auto := GameData.auto_sync()
+	auto.changed.connect(_refresh_account)
+	_sync_seen = auto.last
 	_refresh_account()
 	_entrance.append(_account)
+	# T243: en la lista de personajes ya no se juega: se puede traer lo que haya en la nube.
+	auto.playing = false
+	auto.run()
 
 
 func _refresh_account() -> void:
 	if _account == null:
 		return
-	_account.text = AccountPanel.account_label(GameData.cloud())
-	_account.tooltip_text = "Tu cuenta guarda la partida en la nube para seguirla en otro dispositivo."
+	var auto := GameData.auto_sync()
+	_account.text = AccountPanel.account_label(GameData.cloud(), auto)
+	_account.tooltip_text = auto.detail() if GameData.cloud().signed_in() else "Tu cuenta guarda la partida en la nube para seguirla en otro dispositivo."
+	# T243: si la sincronización trajo algo, la lista de personajes se vuelve a leer.
+	if auto.status != AutoSync.WORKING and not is_same(auto.last, _sync_seen):
+		_sync_seen = auto.last
+		if int(auto.last.get("downloaded", 0)) > 0:
+			_reload(true)
+			_status.text = ""
 
 
 func open_account() -> void:
-	var panel := AccountPanel.new(GameData.cloud(), open_sync)
+	var panel := AccountPanel.new(GameData.cloud(), open_sync, GameData.auto_sync())
 	add_child(panel)
 
 
@@ -399,6 +413,7 @@ func _play() -> void:
 		_status.text = "No se pudo cargar el personaje. Revisa la consola."
 		return
 	GameData.current_character = c
+	GameData.auto_sync().playing = true   # T243: mientras se juega no se trae nada de la nube
 	ScreenTransition.change_scene(get_tree(), GameData.WORLD_SCENE)
 
 

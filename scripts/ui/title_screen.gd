@@ -52,6 +52,9 @@ func _ready() -> void:
 	updates.check()
 	_add_buttons()
 	_init_effects()
+	# T243: al abrir el juego, la partida se iguala sola con la nube (si hay cuenta).
+	GameData.auto_sync().playing = false
+	GameData.auto_sync().run()
 	_fade_in()
 
 
@@ -186,6 +189,7 @@ func _continue_with(id: String) -> void:
 		return
 	_leaving = true
 	GameData.current_character = c
+	GameData.auto_sync().playing = true   # T243: mientras se juega no se trae nada de la nube
 	ScreenTransition.change_scene(get_tree(), GameData.WORLD_SCENE)
 
 

@@ -740,6 +740,24 @@ func _build_pause_menu() -> Control:
 		UpdateCheck.set_enabled(not UpdateCheck.enabled())
 		updates.text = "Buscar actualizaciones: " + ("sí" if UpdateCheck.enabled() else "no"))
 	extra.add_child(updates)
+	# Estado de la nube (T243): solo con cuenta. Tocar = subir ahora lo guardado y decir cuándo fue la última vez.
+	var cloud_auto := GameData.auto_sync()
+	if cloud_auto.can_run():
+		var cloud_button := UiStyle.button(cloud_auto.label(), func() -> void: pass, PAUSE_BUTTON_W)
+		cloud_button.tooltip_text = cloud_auto.detail()
+		var repaint := func() -> void:
+			if is_instance_valid(cloud_button):
+				cloud_button.text = cloud_auto.label() if cloud_auto.label() != "" else "Nube: apagada"
+				cloud_button.tooltip_text = cloud_auto.detail()
+		cloud_auto.changed.connect(repaint)
+		cloud_button.tree_exited.connect(func() -> void:
+			if cloud_auto.changed.is_connected(repaint):
+				cloud_auto.changed.disconnect(repaint))
+		cloud_button.pressed.connect(func() -> void:
+			hud.flash(cloud_auto.detail(), UiStyle.ACCENT)
+			GameData.save_character(GameData.current_character)
+			cloud_auto.run(false))
+		extra.add_child(cloud_button)
 	extra.add_child(UiStyle.section_header("Ventanas"))
 	var controls := UiStyle.button("Controles...", open_controls, PAUSE_BUTTON_W)
 	controls.tooltip_text = "Cambia la tecla o el botón del mando de cada acción."

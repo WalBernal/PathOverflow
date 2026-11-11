@@ -782,6 +782,7 @@ func _test_cloud_client() -> void:
 	_check(panel.status_text() == CloudClient.ERRORS["sin_red"] and not panel._submit_button.disabled, "cuenta: sin red lo dice y deja reintentar")
 	panel.free()
 	_test_cloud_sync(server, make)
+	_test_auto_sync(server, make)
 	# Tus datos son tuyos (T241): borrar la cuenta se lleva sus piezas y cierra la sesión;
 	# las de otra cuenta siguen; y la ventana lo ofrece con su aviso y explica qué se guarda.
 	var fay: CloudClient = make.call()
@@ -930,6 +931,131 @@ func _test_cloud_sync(server: FakeCloud, make: Callable) -> void:
 	for f in ["user://test_sync_pc.dat", "user://test_sync_cel.dat"]:
 		if FileAccess.file_exists(f):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+
+
+## Sincronizar sin pedirlo (T243): dos «dispositivos» que juegan por turnos quedan
+## iguales sin tocar ningún botón; lo que cambia en los dos lados no se toca; lo borrado
+## aquí se borra de la nube; y mientras se juega no se trae nada.
+func _test_auto_sync(server: FakeCloud, make: Callable) -> void:
+	var settings_before := FileAccess.get_file_as_string(GameSettings.PATH)
+	var pc_root := "user://test_auto_pc/"
+	var cel_root := "user://test_auto_cel/"
+	var copies := "user://test_auto_copias"
+	var files := ["user://test_auto_pc.dat", "user://test_auto_cel.dat", "user://test_auto_base_pc.json", "user://test_auto_base_cel.json"]
+	for dir in [pc_root, cel_root, copies + "/"]:
+		SavePackage._remove_dir(dir.trim_suffix("/"))
+	for f in files:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+	var now := [50_000]
+	var device := func(k: int, root: String) -> AutoSync:
+		var cc: CloudClient = make.call()
+		cc.session_path = files[k]
+		if k == 0:
+			cc.call("sign_up", "hugo@ejemplo.com", "clave-de-hugo")
+		else:
+			cc.call("sign_in", "hugo@ejemplo.com", "clave-de-hugo")
+		var a := AutoSync.new(cc)
+		a.root_of = func() -> String: return root
+		a.ladder_path = root + "ladder.json"
+		a.base_path = files[2 + k]
+		a.backups_dir = copies
+		a.clock = func() -> int: return now[0]
+		return a
+	var pc: AutoSync = device.call(0, pc_root)
+	var cel: AutoSync = device.call(1, cel_root)
+	_check(pc.can_run() and pc.status == AutoSync.IDLE and pc.label() == "Nube…", "auto: con cuenta, lista para sincronizar")
+	var save := func(root: String, id: String, level: int, who: String, when: int) -> void:
+		var prev: Dictionary = CharacterSaves.read(id, root + "characters")
+		var c := _new_character()
+		c.id = id
+		c.character_name = "Hugo " + id
+		c.set_level(level)
+		c.sync = SaveMeta.next(prev.get("sync", {}), who, who, when)
+		CharacterSaves.write(JSON.parse_string(JSON.stringify(c.to_dict())), root + "characters")
+	var level_of := func(root: String, id: String) -> int: return int(CharacterSaves.read(id, root + "characters").get("level", 0))
+	# Turno del PC: crea dos personajes; al pasar, suben solos. El celular los recibe solo.
+	save.call(pc_root, "h1", 5, "pc", 100)
+	save.call(pc_root, "h2", 3, "pc", 110)
+	var r: Dictionary = pc.call("run")
+	_check(r["ok"] and r["uploaded"] == 2 and pc.status == AutoSync.OK and pc.label() == "Nube ✓" and pc.detail().begins_with("2 subidas"), "auto: lo nuevo de aquí sube solo")
+	r = cel.call("run")
+	_check(r["ok"] and r["downloaded"] == 2 and level_of.call(cel_root, "h1") == 5 and cel.detail().begins_with("2 traídas"), "auto: el otro dispositivo lo recibe solo")
+	r = cel.call("run")
+	_check(r["uploaded"] == 0 and r["downloaded"] == 0 and cel.detail().begins_with("Todo al día"), "auto: sin cambios, no viaja nada")
+	# Turno del celular: juega con h1; sube solo. El PC lo trae solo (aquí no había cambiado).
+	save.call(cel_root, "h1", 9, "cel", 200)
+	r = cel.call("run")
+	_check(r["uploaded"] == 1 and r["downloaded"] == 0, "auto: solo viaja la pieza que cambió")
+	r = pc.call("run")
+	_check(r["downloaded"] == 1 and level_of.call(pc_root, "h1") == 9 and DirAccess.dir_exists_absolute(r["backup"]), "auto: el PC trae el avance del celular, con copia de lo que tenía")
+	var equal := true
+	for id in ["h1", "h2"]:
+		equal = equal and SavePackage.hash_of(CharacterSaves.read(id, pc_root + "characters")) == SavePackage.hash_of(CharacterSaves.read(id, cel_root + "characters"))
+	_check(equal, "auto: dos dispositivos que juegan por turnos quedan iguales sin tocar ningún botón")
+	# Mientras se juega no se trae nada: queda por traer y entra al volver al menú.
+	save.call(cel_root, "h2", 8, "cel", 300)
+	cel.call("run")
+	pc.playing = true
+	save.call(pc_root, "h1", 10, "pc", 310)
+	r = pc.call("run", false)
+	_check(r["uploaded"] == 1 and r["downloaded"] == 0 and r["pending"] == 1 and level_of.call(pc_root, "h2") == 3 and pc.label() == "Nube: 1 por traer", "auto: jugando solo se sube; lo de la nube espera")
+	r = pc.call("run")
+	_check(r["downloaded"] == 0 and r["pending"] == 1, "auto: aunque se pida, mientras se juega no se escribe nada aquí")
+	pc.playing = false
+	r = pc.call("run")
+	_check(r["downloaded"] == 1 and level_of.call(pc_root, "h2") == 8, "auto: al volver a la lista de personajes, entra lo pendiente")
+	cel.call("run")
+	# Cambian los dos sin sincronizar: conflicto, no se toca ninguno.
+	save.call(pc_root, "h1", 20, "pc", 400)
+	save.call(cel_root, "h1", 15, "cel", 410)
+	pc.call("run")
+	r = cel.call("run")
+	_check(r["ok"] and r["conflicts"] == 1 and r["uploaded"] == 0 and r["downloaded"] == 0 and level_of.call(cel_root, "h1") == 15
+		and cel.status == AutoSync.CONFLICT and cel.label() == "Nube: 1 conflicto" and cel.detail().contains("dos dispositivos"), "auto: cambiadas las dos, no se toca ninguna y se avisa")
+	r = pc.call("run")
+	_check(r["conflicts"] == 0 and level_of.call(pc_root, "h1") == 20, "auto: el que subió primero no ve conflicto")
+	# Se resuelve a mano (se trae la de la nube): deja de ser conflicto.
+	var manual := cel.make_sync()
+	var rows: Array = manual.call("compare")["rows"]
+	manual.call("download", CloudSync.to_download(rows))
+	r = cel.call("run")
+	_check(r["conflicts"] == 0 and level_of.call(cel_root, "h1") == 20 and cel.status == AutoSync.OK, "auto: resuelto a mano, vuelve a «Nube ✓»")
+	# Borrar un personaje aquí lo borra de la nube; en el otro dispositivo se queda, sin volver a subir.
+	CharacterSaves.delete("h2", pc_root + "characters")
+	r = pc.call("run")
+	_check(r["deleted"] == 1 and r["downloaded"] == 0 and CharacterSaves.read("h2", pc_root + "characters").is_empty(), "auto: lo borrado aquí se borra de la nube (y no resucita)")
+	r = cel.call("run")
+	_check(r["uploaded"] == 0 and level_of.call(cel_root, "h2") == 8, "auto: en el otro dispositivo sigue ahí y no vuelve a subir")
+	save.call(cel_root, "h2", 9, "cel", 500)
+	r = cel.call("run")
+	_check(r["uploaded"] == 1, "auto: si allí se sigue jugando con él, vuelve a la nube")
+	# Sin red: se dice y se reintenta en la siguiente ocasión; un corte a mitad no deja nada raro.
+	save.call(cel_root, "h1", 21, "cel", 600)
+	server.fail_result = HTTPRequest.RESULT_CANT_CONNECT
+	server.fail_times = 1
+	r = cel.call("run")
+	_check(not r["ok"] and cel.status == AutoSync.OFFLINE and cel.label() == "Sin conexión" and cel.detail().contains("en cuanto haya red"), "auto: sin red, queda pendiente")
+	r = cel.call("run")
+	_check(r["ok"] and r["uploaded"] == 1 and cel.status == AutoSync.OK, "auto: al volver la red, sube lo pendiente")
+	_check(AccountPanel.account_label(cel.cloud, cel) == "hugo@ejemplo.com · Nube ✓", "auto: la tarjeta del menú enseña el estado")
+	# Apagada o sin sesión: no hace nada.
+	AutoSync.suspended = true
+	_check(not cel.can_run() and cel.call("run")["error"] == "off" and cel.status == AutoSync.OFF and cel.label() == "", "auto: apagada no pide nada")
+	AutoSync.suspended = false
+	cel.cloud.call("sign_out")
+	_check(cel.status == AutoSync.OFF and not cel.can_run(), "auto: al cerrar sesión se apaga")
+	var plan: Dictionary = CloudSync.plan([{"kind": "character", "id": "x", "state": CloudSync.CONFLICT, "local": {"hash": "a"}, "cloud": {"hash": "b"}}], {"character/x": "a"})
+	_check(plan["download"].size() == 1 and plan["conflicts"].is_empty(), "auto: con la base, «solo cambió la nube» no es conflicto aunque las revisiones empaten")
+	pc.cloud.call("sign_out")
+	for dir in [pc_root, cel_root, copies + "/"]:
+		SavePackage._remove_dir(dir.trim_suffix("/"))
+	for f in files:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+	var settings_file := FileAccess.open(GameSettings.PATH, FileAccess.WRITE)
+	settings_file.store_string(settings_before)
+	settings_file.close()
 
 
 func _test_character_round_trip() -> void:
