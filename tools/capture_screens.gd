@@ -115,6 +115,10 @@ func _run() -> void:
 		await _capture_back_button()
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("avisos"):
+		await _capture_modals()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("actualizacion"):
 		# Aviso de actualización (T140) en el título, con un latest.json de mentira.
 		Touch.force = true
@@ -3738,6 +3742,43 @@ func _capture_safe_area() -> void:
 	world.queue_free()
 
 
+## Avisos con el estilo del juego (T233): borrar personaje y salir, en PC y en el celular,
+## a 100 %, 140 % y 160 % de interfaz. Dice si cada uno cabe entero en la pantalla.
+func _capture_modals() -> void:
+	var scale_was: float = GameSettings.get_value("interface", "scale", 1.0)
+	var bad := 0
+	for device in [["pc", Vector2i(1600, 900), false], ["tactil", Vector2i(2400, 1080), true]]:
+		Touch.force = device[2]
+		get_window().size = device[1]
+		for s in [1.0, 1.4, 1.6]:
+			GameSettings.set_value("interface", "scale", s)
+			var menu: Node = load("res://scenes/menu/main_menu.tscn").instantiate()
+			_swap(menu)
+			await _wait(1.2)
+			for kind in ["borrar", "salir"]:
+				if kind == "borrar":
+					if (menu.get("_saves") as Array).is_empty():
+						continue
+					menu.call("_ask_delete")
+				else:
+					menu.call("ask_quit")
+				await _wait(0.6)
+				var view := get_viewport().get_visible_rect()
+				var rect: Rect2 = UiModal.current.panel_rect()
+				var fits := view.grow(1.0).encloses(rect)
+				bad += 0 if fits else 1
+				print("aviso %s · %s · %d %%: %s (%.0f×%.0f de %.0f×%.0f)" % [kind, device[0], roundi(s * 100.0),
+					"cabe" if fits else "SE SALE", rect.size.x, rect.size.y, view.size.x, view.size.y])
+				if is_equal_approx(s, 1.4):
+					_save("233_%s_%s" % [kind, device[0]])
+				UiModal.current.cancel()
+				await _wait(0.2)
+	print("avisos: %d que no caben" % bad)
+	GameSettings.set_value("interface", "scale", scale_was)
+	Touch.force = false
+	get_window().size = Vector2i(1600, 900)
+
+
 ## Botón Atrás y app en segundo plano (T141): en el menú pregunta antes de salir; en
 ## partida, Atrás cierra el inventario y luego abre la pausa; salir de la app guarda y pausa.
 func _capture_back_button() -> void:
@@ -3748,10 +3789,10 @@ func _capture_back_button() -> void:
 	await _wait(0.8)
 	menu.call("ask_quit")
 	await _wait(0.4)
-	var dialog: ConfirmationDialog = menu.get("_quit_dialog")
-	print("atrás en el menú: «%s» %s" % [dialog.dialog_text, "a la vista" if dialog.visible else "NO SE VE"])
+	var dialog: UiModal = menu.get("_quit_dialog")
+	print("atrás en el menú: «%s» %s" % [dialog.options.get("text", ""), "a la vista" if UiModal.is_open() else "NO SE VE"])
 	_save("141_menu_salir")
-	dialog.hide()
+	dialog.cancel()
 	var c: CharacterData = gd.create_character("Atrás", &"guerrero", CharacterAppearance.default(), false)
 	c.flags["zone"] = "campamento"
 	c.flags["tutorial_step"] = 99

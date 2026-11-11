@@ -87,7 +87,7 @@ Origen: usuario
 
 Los avisos de «¿Borrar a Alf para siempre?» y «¿Salir del juego?» son ventanas nativas de Godot: grises, pequeñas y con otra letra, encima de una interfaz al 140 %. Lo mismo, en menor medida, las ventanas de la pausa.
 
-### [ ] T233 · Aviso propio para confirmar (borrar y salir) · M
+### [x] T233 · Aviso propio para confirmar (borrar y salir) · M
 Origen: usuario
 - `UiModal`: tarjeta con `UiStyle.window_style` (raya del acento, grafo de tres nodos), título en turquesa, texto a 18-20, fondo oscurecido que tapa lo de detrás y entrada con `UiMotion`.
 - Botones grandes (56 px de alto como mínimo con el dedo, 44 en PC), uno al lado del otro y a todo el ancho en el celular. La acción que destruye, en rojo (`UiStyle.DANGER`) y nunca la que queda bajo el pulgar por defecto; la segura, dorada.
@@ -429,4 +429,5 @@ Ideas que no están en la cola. Se pasan a tareas cuando el usuario las elija.
 
 - 2026-11-08 · — · Creado este roadmap: protocolo, catálogo de habilidades sin hacer y banco de ideas heredados de `docs/roadmap2.md`. Cola vacía, a la espera de lo que elija el usuario.
 - 2026-11-10 · T232 · Actualizar desde el juego en Android (UpdatePanel: descarga con barra, permiso de una sola vez con OS.request_permission y aviso de instalación de Android abriendo el APK con OS.shell_open) y panel «Nueva versión» grande en el título; en PC abre la página de la última versión. El permiso va en `permissions/custom_permissions` del preset (Godot 4.7 no lo trae en su lista: la primera exportación salió sin él). Versión 4.5.0 publicada (código 36). Capturas docs/capturas/interfaz/232_*.png; pendiente la prueba en el teléfono (docs/prueba_celular_4.5.md).
+- 2026-11-10 · T233 · Aviso de confirmación propio (`UiModal`, una capa encima de todo): tarjeta con el estilo de las ventanas, fondo oscurecido, la opción segura dorada y con el foco y la que destruye en rojo; botones de 56 px con el dedo y 44 en PC; sigue el tamaño de interfaz, respeta la muesca y se encoge hasta caber (`fit_scale`). Esc, Atrás de Android y tocar fuera = la opción segura. Sustituye «Borrar personaje» (con la tarjeta de a quién se borra) y «¿Salir del juego?» en el título y el menú. Modo `-- avisos` de capture_screens: 12 combinaciones (PC y celular, 100/140/160 %), todas caben. Capturas docs/capturas/interfaz/233_*.png.
 - 2026-11-10 · — · Llenada la cola a petición del usuario: fases 48-57 (T233-T273), de las ventanas con el estilo del juego (4.6) a las cuentas con partida en la nube (5.0-5.1) y el cooperativo en línea (5.2-6.1). Tres decisiones del usuario marcadas 🛑: servicio de cuentas (T236), diseño del cooperativo (T247) y conexión por internet (T262).

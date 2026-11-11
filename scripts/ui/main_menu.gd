@@ -23,8 +23,8 @@ var _detail: RichTextLabel
 var _play_button: Button
 var _delete_button: Button
 var _status: Label
-var _confirm: ConfirmationDialog
-var _quit_dialog: ConfirmationDialog
+var _confirm: UiModal
+var _quit_dialog: UiModal
 var _card_group := ButtonGroup.new()
 ## Piezas que entran escalonadas al abrir el menú (T184).
 var _entrance: Array[Control] = []
@@ -63,9 +63,7 @@ func _notification(what: int) -> void:
 
 ## Botón Atrás de Android (T141): preguntar antes de salir.
 func ask_quit() -> void:
-	if _quit_dialog == null:
-		_quit_dialog = GameData.quit_dialog(self)
-	GameUI.show_popup(_quit_dialog)
+	_quit_dialog = GameData.quit_dialog(self)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -218,13 +216,6 @@ func _build() -> void:
 	compact.call()
 	_entrance.assign([logo, subtitle, list_panel, detail_panel, footer])
 
-	_confirm = ConfirmationDialog.new()
-	_confirm.title = "Borrar personaje"
-	_confirm.ok_button_text = "Borrar para siempre"
-	_confirm.cancel_button_text = "Mejor no"
-	_confirm.confirmed.connect(_delete_selected)
-	add_child(_confirm)
-
 
 ## `animate`: al cambiar de espacio o borrar, las tarjetas entran escalonadas (T184).
 func _reload(animate := false) -> void:
@@ -360,10 +351,44 @@ func _new_character() -> void:
 func _ask_delete() -> void:
 	if _selected == -1:
 		return
-	_confirm.dialog_text = "¿Borrar a %s para siempre?\nEsto no tiene git revert." % _saves[_selected]["name"]
-	_confirm.popup_centered()
+	# T233: el aviso enseña a quién se borra (retrato, nivel y clase) y el botón rojo
+	# es el que destruye; borra al personaje que se preguntó, aunque cambie la selección.
+	var data := _saves[_selected]
+	var id := String(data["id"])
+	_confirm = UiModal.open(self, {"title": "Borrar personaje", "content": _delete_card(data),
+		"text": "¿Borrar a %s para siempre?" % data["name"], "note": "Esto no tiene git revert.",
+		"ok": "Borrar para siempre", "cancel": "Mejor no", "danger": true},
+		func() -> void: _delete_character(id))
 
 
-func _delete_selected() -> void:
-	CharacterSaves.delete(_saves[_selected]["id"])
+## La tarjeta del personaje dentro del aviso de borrar: como la de la lista, sin pulsarse.
+func _delete_card(data: Dictionary) -> Control:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UiStyle.inset_style())
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	card.add_child(row)
+	var class_def := GameData.get_class_def(StringName(data.get("class_id", "")))
+	var stripe := ColorRect.new()
+	stripe.color = Color(class_def.get("color", "2dd4bf"))
+	stripe.custom_minimum_size = Vector2(5, 0)
+	row.add_child(stripe)
+	var portrait := CharacterPortrait.new()
+	portrait.custom_minimum_size = Vector2(72, 72)
+	portrait.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	portrait.ring_color = stripe.color
+	portrait.appearance = CharacterAppearance.sanitize(data.get("appearance", {}))
+	portrait.still = true
+	row.add_child(portrait)
+	var texts := VBoxContainer.new()
+	texts.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(texts)
+	texts.add_child(UiStyle.label(data.get("name", "?"), 22, UiStyle.ACCENT))
+	texts.add_child(UiStyle.label(_class_line(data), 16))
+	texts.add_child(UiStyle.label("Tiempo jugado: " + UiStyle.play_time(float(data.get("play_time", 0.0))), 13, UiStyle.MUTED))
+	return card
+
+
+func _delete_character(id: String) -> void:
+	CharacterSaves.delete(id)
 	_reload(true)

@@ -5513,6 +5513,16 @@ func _test_touch_controls() -> void:
 	_check(UpdateCheck.newer('{"version": "3.1.0", "url": "https://x/y.apk"}', "3.1.0").is_empty(), "la misma versión: nada")
 	_check(UpdateCheck.newer('{"version": "9.0.0", "url": "http://x/y.apk"}', "3.1.0").is_empty(), "sin https: nada")
 	_check(UpdateCheck.newer("<html>no es json</html>", "3.1.0").is_empty(), "respuesta rara: nada")
+	# Avisos con el estilo del juego (T233): siguen el tamaño de interfaz y caben siempre.
+	_check(is_equal_approx(UiModal.fit_scale(1.4, Vector2(1600, 900), Vector2(520, 300)), 1.4), "aviso al 140 % en PC")
+	_check(UiModal.fit_scale(1.6, Vector2(900, 420), Vector2(520, 300)) * 300.0 <= 420.0 * UiModal.FIT + 0.01
+		and UiModal.fit_scale(1.6, Vector2(480, 900), Vector2(520, 300)) * 520.0 <= 480.0 * UiModal.FIT + 0.01,
+		"aviso en pantalla baja o estrecha: se encoge hasta caber")
+	_check(UiModal.TOUCH_BUTTON >= 56.0 and UiModal.PC_BUTTON >= 44.0, "botones del aviso a la medida del dedo")
+	var no_native := true
+	for path in ["res://scripts/ui/main_menu.gd", "res://scripts/ui/title_screen.gd", "res://scripts/autoload/game_data.gd"]:
+		no_native = no_native and not FileAccess.get_file_as_string(path).contains("ConfirmationDialog")
+	_check(no_native, "borrar y salir ya no usan la ventana nativa")
 	# Actualizar desde el juego (T232): página para PC, texto de la barra y APK de verdad.
 	_check(UpdateCheck.release_page("https://github.com/a/b/releases/latest/download/PathOverflow.apk") == "https://github.com/a/b/releases/latest"
 		and UpdateCheck.release_page("https://github.com/a/b/releases/download/v3.2.0/X.apk") == "https://github.com/a/b/releases/latest",

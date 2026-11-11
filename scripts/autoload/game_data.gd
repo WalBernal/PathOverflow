@@ -173,6 +173,9 @@ func _notification(what: int) -> void:
 ## en el título y el menú pregunta antes de salir (`ask_quit` de la pantalla); en lo
 ## demás es Esc (cierra la ventana de arriba o abre la pausa).
 func go_back() -> void:
+	if UiModal.is_open():
+		UiModal.current.cancel()   # T233: Atrás con un aviso abierto = la opción segura
+		return
 	var scene := get_tree().current_scene
 	if scene and scene.has_method("ask_quit"):
 		scene.call("ask_quit")
@@ -184,14 +187,9 @@ func go_back() -> void:
 		Input.parse_input_event(esc)
 
 
-## Ventana «¿Salir del juego?» para el botón Atrás en el título y el menú principal.
-static func quit_dialog(parent: Node) -> ConfirmationDialog:
-	var d := ConfirmationDialog.new()
-	d.title = "Salir"
-	d.dialog_text = "¿Salir del juego? Lo guardado se queda guardado."
-	d.ok_button_text = "Salir"
-	d.cancel_button_text = "Seguir"
-	d.theme = UiStyle.make_theme()
-	d.confirmed.connect(func() -> void: parent.get_tree().quit())
-	parent.add_child(d)
-	return d
+## Aviso «¿Salir del juego?» para el botón Atrás en el título y el menú principal
+## (T233: con el estilo del juego, UiModal).
+static func quit_dialog(parent: Node) -> UiModal:
+	return UiModal.open(parent, {"title": "Salir", "text": "¿Salir del juego?",
+		"note": "Lo guardado se queda guardado.", "ok": "Salir", "cancel": "Seguir jugando"},
+		func() -> void: parent.get_tree().quit())
