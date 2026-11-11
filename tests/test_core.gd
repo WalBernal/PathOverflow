@@ -5513,6 +5513,21 @@ func _test_touch_controls() -> void:
 	_check(UpdateCheck.newer('{"version": "3.1.0", "url": "https://x/y.apk"}', "3.1.0").is_empty(), "la misma versión: nada")
 	_check(UpdateCheck.newer('{"version": "9.0.0", "url": "http://x/y.apk"}', "3.1.0").is_empty(), "sin https: nada")
 	_check(UpdateCheck.newer("<html>no es json</html>", "3.1.0").is_empty(), "respuesta rara: nada")
+	# Actualizar desde el juego (T232): página para PC, texto de la barra y APK de verdad.
+	_check(UpdateCheck.release_page("https://github.com/a/b/releases/latest/download/PathOverflow.apk") == "https://github.com/a/b/releases/latest"
+		and UpdateCheck.release_page("https://github.com/a/b/releases/download/v3.2.0/X.apk") == "https://github.com/a/b/releases/latest",
+		"en PC se abre la página de la última versión")
+	_check(UpdateCheck.progress_text(12_897_485, 50_331_648) == "12,3 de 48,0 MB" and UpdateCheck.progress_text(1_048_576, 0) == "1,0 MB",
+		"barra de descarga: «12,3 de 48,0 MB»")
+	var fake_apk := "user://test_no_apk.apk"
+	var fa := FileAccess.open(fake_apk, FileAccess.WRITE)
+	fa.store_string("<html>404</html>")
+	fa.close()
+	_check(not UpdateCheck.looks_like_apk(fake_apk) and not UpdateCheck.looks_like_apk("user://no_existe.apk"), "una página de error no se instala")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(fake_apk))
+	_check(not UpdateCheck.installs_itself() or OS.get_name() == "Android", "en PC no se instala solo")
+	var example_preset := FileAccess.get_file_as_string("res://export_presets.example.cfg")
+	_check(example_preset.contains("permissions/request_install_packages=true"), "el APK lleva el permiso para instalar actualizaciones")
 	# Ayudas para el dedo (T138): con controles táctiles, el texto «_touch» si lo hay.
 	var force_was := Touch.force
 	var tip := {"text": "Pulsa Espacio", "text_touch": "Toca la esquiva"}

@@ -122,9 +122,19 @@ func _run() -> void:
 		var title: Node = load("res://scenes/menu/title_screen.tscn").instantiate()
 		_swap(title)
 		await _wait(1.0)
-		title.call("show_update", UpdateCheck.newer('{"version": "3.2.0", "url": "https://example.invalid/PathOverflow.apk"}', GameVersion.full()))
-		await _wait(0.5)
-		_save("140_titulo_actualizacion")
+		title.call("show_update", UpdateCheck.newer('{"version": "9.2.0", "url": "https://example.invalid/PathOverflow.apk", "notes": "Pantalla de habilidades nueva, pensada para el dedo, y el equipo se pone solo si la ranura está vacía."}', GameVersion.full()))
+		await _wait(0.8)
+		_save("232_titulo_actualizacion")
+		# T232: los pasos del panel (descargando y el permiso de una sola vez).
+		var panel: UpdatePanel = title.get("_update")
+		panel._show_state(UpdatePanel.State.DOWNLOADING, "Descargando " + UpdateCheck.progress_text(22_000_000, 50_331_648))
+		panel._bar.value = 44.0
+		panel.set_process(false)
+		await _wait(0.3)
+		_save("232_actualizacion_descargando")
+		panel._show_state(UpdatePanel.State.PERMISSION, "Android pide permitir que Path Overflow instale actualizaciones. Solo esta vez: activa «Permitir de esta fuente» y vuelve.")
+		await _wait(0.3)
+		_save("232_actualizacion_permiso")
 		Touch.force = false
 		get_window().size = Vector2i(1600, 900)
 		get_tree().quit()

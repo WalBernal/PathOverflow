@@ -26,7 +26,7 @@ const CITY_SPEED := [6.0, 14.0]
 var _logo: GameLogo
 var _leaving := false
 var _mute: Button
-var _update: Button
+var _update: UpdatePanel
 var _continue: Button
 var _quit_dialog: ConfirmationDialog
 
@@ -47,7 +47,8 @@ func _ready() -> void:
 	_mute = mute
 	mute.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
 	GameVersion.add_label(self)   # «v3.1» abajo a la derecha (T139)
-	# ¿Hay una versión más nueva? (T140): un botón encima de la versión que abre la descarga.
+	# ¿Hay una versión más nueva? (T140): el panel «Nueva versión» encima de la versión (T232).
+	UpdateCheck.cleanup()   # el APK de la actualización que ya se instaló (T232)
 	var updates := UpdateCheck.new()
 	add_child(updates)
 	updates.found.connect(show_update)
@@ -109,26 +110,20 @@ func ask_quit() -> void:
 	GameUI.show_popup(_quit_dialog)
 
 
-## Botón «Actualización disponible» abajo a la derecha; abre la descarga en el navegador
-## (Android pregunta antes de instalarla encima; las partidas se conservan).
+## Panel «Nueva versión» (T232) abajo a la derecha, encima de la versión: en Android
+## descarga e instala desde el juego; en PC abre la página de la descarga.
 func show_update(info: Dictionary) -> void:
 	if _update:
 		return
-	_update = UiStyle.button("Actualización disponible: %s · Descargar" % GameVersion.short(String(info["version"])),
-		func() -> void: OS.shell_open(String(info["url"])), 0)
-	_update.focus_mode = Control.FOCUS_NONE
-	_update.custom_minimum_size.y = 48.0
-	TouchPointer.gold(_update)
-	if String(info.get("notes", "")) != "":
-		_update.tooltip_text = String(info["notes"])
+	_update = UpdatePanel.new(info)
 	add_child(_update)
 	_update.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_update.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_update.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_update.offset_left = -12.0   # (ancho y alto: los del botón, creciendo hacia arriba a la izquierda)
-	_update.offset_right = -12.0
-	_update.offset_top = -34.0   # encima de la versión
-	_update.offset_bottom = -34.0
+	_update.offset_left = -16.0   # (ancho y alto: los del panel, creciendo hacia arriba a la izquierda)
+	_update.offset_right = -16.0
+	_update.offset_top = -40.0   # encima de la versión
+	_update.offset_bottom = -40.0
 
 
 ## Al cambiar el tamaño de la ventana o girar el celular, la lluvia, los textos y la
@@ -229,6 +224,8 @@ func _input(event: InputEvent) -> void:
 			and (_mute.get_global_rect().has_point(event.position) or (_update != null and _update.get_global_rect().has_point(event.position)) \
 				or (_continue != null and _continue.get_global_rect().has_point(event.position))):
 		return   # (la música, el aviso de actualización y «Continuar» son botones, no «continuar»)
+	if pressed and _update != null and _update.state == UpdatePanel.State.DOWNLOADING:
+		return   # T232: salir de aquí cortaría la descarga
 	if pressed and not _leaving:
 		_leaving = true
 		Sfx.play("ui_open", -10.0)   # T183: pulsar para continuar suena

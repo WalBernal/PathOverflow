@@ -3,8 +3,12 @@ extends Node
 ## Aviso de actualización (T140): en la pantalla de título pregunta, sin bloquear y con
 ## tiempo límite, si hay una versión más nueva. Lee un latest.json publicado junto a cada
 ## APK en GitHub Releases ({version, url, notes}; tools/publicar_version.ps1 lo prepara)
-## desde application/config/update_url de project.godot. Nunca descarga ni instala nada:
-## si hay una nueva, avisa (`found`) y el botón abre la descarga en el navegador.
+## desde application/config/update_url de project.godot. Si hay una nueva, avisa (`found`)
+## y la pantalla de título muestra el panel de UpdatePanel.
+## T232: en Android el propio juego descarga el APK (APK_PATH) y abre el aviso de
+## instalación de Android; el permiso «instalar apps de esta fuente» se pide una sola vez
+## desde el juego (el preset lleva permissions/request_install_packages). En PC se abre la
+## página de la última versión en el navegador.
 ## Se apaga en Pausa → Gráficos y datos → «Buscar actualizaciones».
 
 signal found(info: Dictionary)
@@ -61,6 +65,67 @@ static func newer(json_text: String, current: String) -> Dictionary:
 	if v == "" or not link.begins_with("https://") or compare(v, current) <= 0:
 		return {}
 	return {"version": v, "url": link, "notes": String(data.get("notes", ""))}
+
+
+## --- Descarga e instalación (T232) ---
+
+## Dónde se guarda el APK descargado (la carpeta interna del juego, que el FileProvider
+## de Godot comparte con el instalador de Android).
+const APK_PATH := "user://actualizacion.apk"
+const INSTALL_PERMISSION := "android.permission.REQUEST_INSTALL_PACKAGES"
+## Un APK de verdad pesa decenas de MB; menos de esto es una página de error.
+const MIN_APK_BYTES := 1_000_000
+
+
+## ¿Este juego puede descargar e instalar la actualización él solo? (Android)
+static func installs_itself() -> bool:
+	return OS.get_name() == "Android"
+
+
+## ¿Android ya deja que el juego instale actualizaciones? (Se da una sola vez.)
+static func has_install_permission() -> bool:
+	return INSTALL_PERMISSION in OS.get_granted_permissions()
+
+
+## Abre el ajuste de Android «permitir de esta fuente» del juego.
+static func request_install_permission() -> void:
+	OS.request_permission(INSTALL_PERMISSION)
+
+
+## Abre el aviso de Android «¿Quieres actualizar esta app?» con el APK descargado.
+static func open_installer() -> bool:
+	return OS.shell_open(ProjectSettings.globalize_path(APK_PATH)) == OK
+
+
+## Borra el APK de una actualización ya instalada (ocupa espacio).
+static func cleanup() -> void:
+	if FileAccess.file_exists(APK_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(APK_PATH))
+
+
+## ¿Lo descargado parece un APK? (Un zip: empieza por «PK» y pesa lo suficiente.)
+static func looks_like_apk(path: String) -> bool:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return false
+	var ok := f.get_length() >= MIN_APK_BYTES and f.get_buffer(2) == PackedByteArray([0x50, 0x4B])
+	f.close()
+	return ok
+
+
+## En PC: la página de la última versión (de «.../releases/latest/download/X.apk» o
+## «.../releases/download/v1/X.apk» sale «.../releases/latest»).
+static func release_page(download_url: String) -> String:
+	var at := download_url.find("/releases/")
+	return download_url if at < 0 else download_url.substr(0, at) + "/releases/latest"
+
+
+## «12,3 de 48,0 MB» para la barra de descarga (sin el total si aún no se sabe).
+static func progress_text(done: int, total: int) -> String:
+	var mb := func(b: int) -> String: return ("%.1f" % (b / 1_048_576.0)).replace(".", ",")
+	if total <= 0:
+		return "%s MB" % mb.call(done)
+	return "%s de %s MB" % [mb.call(done), mb.call(total)]
 
 
 ## -1, 0 o 1 según `a` sea menor, igual o mayor que `b` («3.10.0» > «3.9.2»).
