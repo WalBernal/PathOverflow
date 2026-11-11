@@ -1,5 +1,5 @@
 class_name AchievementsPanel
-extends AcceptDialog
+extends UiWindow
 ## Pausa → Logros y cosméticos: la lista de logros (conseguidos o no, con su
 ## recompensa) y qué sombrero, aura y pisadas llevas puestos.
 
@@ -7,16 +7,14 @@ var character: CharacterData
 
 
 func _init(p_character: CharacterData = null) -> void:
+	super()
 	character = p_character
 	title = "Logros y cosméticos"
-	ok_button_text = "Cerrar"
-	theme = UiStyle.make_theme()
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
 	box.custom_minimum_size = Vector2(620, 0)
-	add_child(box)
+	set_content(box)
 	close_requested.connect(queue_free)
-	confirmed.connect(queue_free)
 	if character == null:
 		return
 	var got := Achievements.unlocked_ids(character)

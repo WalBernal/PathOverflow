@@ -1,5 +1,5 @@
 class_name CraftingPanel
-extends AcceptDialog
+extends UiWindow
 ## Mesa de crafteo de Mario: eliges un objeto equipado, ves sus afijos y usas o
 ## compras parches (Crafting). El hotfix fija el afijo elegido en la lista.
 
@@ -15,15 +15,14 @@ var _history: Label
 
 
 func _init(p_character: CharacterData = null, p_generator: ItemGenerator = null) -> void:
+	super()
 	character = p_character
 	generator = p_generator
 	title = "Mesa de crafteo de Mario"
-	ok_button_text = "Cerrar"
-	theme = UiStyle.make_theme()
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	box.custom_minimum_size = Vector2(620, 0)
-	add_child(box)
+	set_content(box)
 	box.add_child(UiStyle.label("Elige un objeto equipado. Los únicos, de conjunto, placas y RAM no se craftean.", 12, UiStyle.MUTED))
 	_slot_pick = OptionButton.new()
 	_slot_pick.item_selected.connect(func(_i: int) -> void: _refresh())
@@ -52,7 +51,6 @@ func _init(p_character: CharacterData = null, p_generator: ItemGenerator = null)
 	_history.custom_minimum_size.x = 600
 	box.add_child(_history)
 	close_requested.connect(queue_free)
-	confirmed.connect(queue_free)
 	if character:
 		_fill_slots()
 

@@ -1,5 +1,5 @@
 class_name ControlsPanel
-extends AcceptDialog
+extends UiWindow
 ## Pausa → Controles: una fila por acción con su tecla y su botón del mando. Un
 ## clic en cualquiera espera la tecla (o el botón) nueva; Esc cancela. Si ya la
 ## usaba otra acción, se intercambian (Controls).
@@ -13,12 +13,11 @@ var edit_layout: Callable
 
 
 func _init() -> void:
+	super()
 	title = "Controles"
-	ok_button_text = "Cerrar"
-	theme = UiStyle.make_theme()
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
-	add_child(box)
+	set_content(box)
 	_note = UiStyle.label("Haz clic en una tecla o un botón y pulsa el nuevo. Esc cancela.", 13, UiStyle.MUTED)
 	box.add_child(_note)
 	var scroll := ScrollContainer.new()
@@ -124,7 +123,6 @@ func _init() -> void:
 		editor.tooltip_text = "Arrastra cada botón táctil a donde quieras, cambia su tamaño y la opacidad de todos."
 		box.add_child(editor)
 	close_requested.connect(queue_free)
-	confirmed.connect(queue_free)
 	window_input.connect(_on_window_input)
 	_refresh()
 

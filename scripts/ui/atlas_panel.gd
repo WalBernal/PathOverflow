@@ -1,5 +1,5 @@
 class_name AtlasPanel
-extends AcceptDialog
+extends UiWindow
 ## Pantalla del atlas de incidentes: nivel del atlas, zonas completadas por acto
 ## y los mapas guardados (cada uno abre su incidente). También el incidente al azar.
 
@@ -10,17 +10,15 @@ var _box: VBoxContainer
 
 
 func _init(p_character: CharacterData = null, p_on_open: Callable = Callable()) -> void:
+	super()
 	character = p_character
 	on_open = p_on_open
 	title = "Atlas de incidentes"
-	ok_button_text = "Cerrar"
-	theme = UiStyle.make_theme()
 	_box = VBoxContainer.new()
 	_box.add_theme_constant_override("separation", 6)
 	_box.custom_minimum_size = Vector2(640, 0)
-	add_child(_box)
+	set_content(_box)
 	close_requested.connect(queue_free)
-	confirmed.connect(queue_free)
 	if character:
 		refresh()
 

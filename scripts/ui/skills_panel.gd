@@ -766,13 +766,10 @@ func _show_comparison(a: Motherboard, b: Motherboard) -> void:
 
 
 func _popup(title: String, content: Control) -> void:
-	var win := AcceptDialog.new()
+	var win := UiWindow.new()
 	win.title = title
-	win.ok_button_text = "Cerrar"
-	win.theme = theme
-	win.add_child(content)
+	win.set_content(content)
 	win.close_requested.connect(win.queue_free)
-	win.confirmed.connect(win.queue_free)
 	add_child(win)
 	GameUI.show_popup(win)
 
@@ -780,20 +777,17 @@ func _popup(title: String, content: Control) -> void:
 # --- Construcciones guardadas ---
 
 var _builds_box: VBoxContainer
-var _builds_win: AcceptDialog
+var _builds_win: UiWindow
 
 
 func _open_builds() -> void:
 	_builds_box = VBoxContainer.new()
 	_builds_box.add_theme_constant_override("separation", 6)
 	_builds_box.custom_minimum_size.x = 420
-	_builds_win = AcceptDialog.new()
+	_builds_win = UiWindow.new()
 	_builds_win.title = "Construcciones"
-	_builds_win.ok_button_text = "Cerrar"
-	_builds_win.theme = theme
-	_builds_win.add_child(_builds_box)
+	_builds_win.set_content(_builds_box)
 	_builds_win.close_requested.connect(_builds_win.queue_free)
-	_builds_win.confirmed.connect(_builds_win.queue_free)
 	add_child(_builds_win)
 	_fill_builds()
 	GameUI.show_popup(_builds_win)

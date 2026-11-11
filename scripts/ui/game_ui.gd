@@ -1129,15 +1129,11 @@ func _on_menu_requested(menu: String) -> void:
 ## Ventanas emergentes de la pausa (T135): con el tamaño de interfaz, como lo
 ## demás, y sin salirse de la pantalla (en el celular, el botón de cerrar quedaba
 ## debajo del borde).
-static func show_popup(w: Window) -> void:
-	var view := w.get_parent().get_viewport().get_visible_rect().size
-	var s := minf(ui_scale(), maxf(1.0, view.y / UI_MIN_HEIGHT))
-	var content := w.get_contents_minimum_size()
-	if content.y > 0.0:
-		s = maxf(1.0, minf(s, view.y * POPUP_MAX / content.y))   # que quepa entera (sin bajar de 100 %)
-	w.content_scale_factor = s
-	w.max_size = Vector2i(view * POPUP_MAX)
-	w.popup_centered_clamped(Vector2i.ZERO, POPUP_MAX)
+## T234: ya no son ventanas del sistema sino UiWindow, que se mide sola (tamaño de
+## interfaz, muesca, caber y desplazarse); esta sigue siendo la puerta para abrirlas.
+static func show_popup(w: UiWindow) -> void:
+	w.visible = true
+	w._fit()
 
 ## Logros y cosméticos (desde la pausa).
 func open_achievements() -> void:

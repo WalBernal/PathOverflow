@@ -5523,6 +5523,26 @@ func _test_touch_controls() -> void:
 	for path in ["res://scripts/ui/main_menu.gd", "res://scripts/ui/title_screen.gd", "res://scripts/autoload/game_data.gd"]:
 		no_native = no_native and not FileAccess.get_file_as_string(path).contains("ConfirmationDialog")
 	_check(no_native, "borrar y salir ya no usan la ventana nativa")
+	# Ventanas con el estilo del juego (T234): ninguna del sistema en scripts/ y siempre caben.
+	var native_left: Array[String] = []
+	for dir in ["res://scripts/ui", "res://scripts/game", "res://scripts/autoload", "res://scripts/core", "res://scripts/passives",
+			"res://scripts/items", "res://scripts/skills", "res://scripts/character", "res://scripts/prologue", "res://scripts/quests"]:
+		for f in DirAccess.get_files_at(dir):
+			if not f.ends_with(".gd") or f in ["ui_modal.gd", "ui_window.gd"]:
+				continue
+			var src := FileAccess.get_file_as_string(dir + "/" + f)
+			if src.contains("AcceptDialog") or src.contains("ConfirmationDialog"):
+				native_left.append(f)
+	_check(native_left.is_empty(), "sin ventanas nativas en scripts/ (%s)" % ", ".join(native_left))
+	_check(is_equal_approx(UiWindow.fit_scale(1.4, Vector2(1600, 900), Vector2(700, 400)), 1.4), "ventana al 140 % si cabe")
+	_check(is_equal_approx(UiWindow.fit_scale(1.4, Vector2(1600, 900), Vector2(700, 1500)), 1.0),
+		"ventana más alta que la pantalla: baja al 100 % y el resto se desplaza")
+	_check(UiWindow.fit_scale(1.4, Vector2(800, 900), Vector2(1000, 400)) * 1000.0 <= 800.0 * UiWindow.FIT + 0.01, "ventana ancha: se encoge hasta caber de lado")
+	var ui_win := UiWindow.new()
+	ui_win.title = "Prueba"
+	ui_win.set_content(Label.new())
+	_check(ui_win.content() != null and ui_win.title == "Prueba" and UiWindow.LAYER < UiModal.LAYER, "ventana del juego: contenido, título y por debajo de los avisos")
+	ui_win.free()
 	# Actualizar desde el juego (T232): página para PC, texto de la barra y APK de verdad.
 	_check(UpdateCheck.release_page("https://github.com/a/b/releases/latest/download/PathOverflow.apk") == "https://github.com/a/b/releases/latest"
 		and UpdateCheck.release_page("https://github.com/a/b/releases/download/v3.2.0/X.apk") == "https://github.com/a/b/releases/latest",

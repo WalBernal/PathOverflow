@@ -1,5 +1,5 @@
 class_name LadderPanel
-extends AcceptDialog
+extends UiWindow
 ## Pausa → Récords (o Aída): tus mejores marcas y la tabla local de todos los
 ## personajes de este equipo, del banco de oleadas y del tiempo contra cada jefe.
 
@@ -7,20 +7,18 @@ var character: CharacterData
 
 
 func _init(p_character: CharacterData = null) -> void:
+	super()
 	character = p_character
 	title = "Récords"
-	ok_button_text = "Cerrar"
-	theme = UiStyle.make_theme()
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(640, 460)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(scroll)
+	set_content(scroll)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(box)
 	close_requested.connect(queue_free)
-	confirmed.connect(queue_free)
 	var board := Ladder.load_board()
 	var bosses := _boss_names()
 	if character:

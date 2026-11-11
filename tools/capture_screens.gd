@@ -115,6 +115,10 @@ func _run() -> void:
 		await _capture_back_button()
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("ventanas"):
+		await _capture_ui_windows()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("avisos"):
 		await _capture_modals()
 		get_tree().quit()
@@ -3740,6 +3744,55 @@ func _capture_safe_area() -> void:
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 	world.queue_free()
+
+
+## Ventanas de la pausa con el estilo del juego (T234): las siete propias y una de las de
+## Habilidades, en PC y en el celular al 140 %. Dice si cada una cabe entera.
+func _capture_ui_windows() -> void:
+	var gd: Node = get_node("/root/GameData")
+	var scale_was: float = GameSettings.get_value("interface", "scale", 1.0)
+	GameSettings.set_value("interface", "scale", 1.4)
+	var c: CharacterData = gd.create_character("Ventanas", &"guerrero", CharacterAppearance.default(), false)
+	var bad := 0
+	for device in [["pc", Vector2i(1600, 900), false], ["tactil", Vector2i(2400, 1080), true]]:
+		Touch.force = device[2]
+		get_window().size = device[1]
+		var back := Control.new()
+		back.draw.connect(func() -> void: UiStyle.draw_background(back, back.size))
+		_swap(back)
+		back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		await _wait(0.3)
+		var makers := {
+			"logros": func() -> UiWindow: return AchievementsPanel.new(c),
+			"records": func() -> UiWindow: return LadderPanel.new(c),
+			"controles": func() -> UiWindow: return ControlsPanel.new(),
+			"deuda": func() -> UiWindow: return TechDebtPanel.new(c),
+			"archivos": func() -> UiWindow: return LoreLog.new(c),
+			"atlas": func() -> UiWindow: return AtlasPanel.new(c, func(_m: Dictionary = {}) -> void: pass),
+			"crafteo": func() -> UiWindow: return CraftingPanel.new(c, ItemGenerator.new(gd.items)),
+		}
+		for key in makers:
+			var w: UiWindow = makers[key].call()
+			back.add_child(w)
+			GameUI.show_popup(w)
+			await _wait(0.5)
+			var view := get_viewport().get_visible_rect()
+			var rect := w.panel_rect()
+			var fits := view.grow(1.0).encloses(rect)
+			bad += 0 if fits else 1
+			print("ventana %s · %s: %s (%.0f×%.0f de %.0f×%.0f, escala %.2f)" % [key, device[0], "cabe" if fits else "SE SALE",
+				rect.size.x, rect.size.y, view.size.x, view.size.y, w._root.scale.x])
+			_save("234_%s_%s" % [key, device[0]])
+			w.close()
+			await _wait(0.15)
+			if is_instance_valid(w) and not w.is_queued_for_deletion():
+				print("ventana %s: NO SE CIERRA con close()" % key)
+				bad += 1
+				w.queue_free()
+	print("ventanas: %d con problemas" % bad)
+	GameSettings.set_value("interface", "scale", scale_was)
+	Touch.force = false
+	get_window().size = Vector2i(1600, 900)
 
 
 ## Avisos con el estilo del juego (T233): borrar personaje y salir, en PC y en el celular,

@@ -1,5 +1,5 @@
 class_name LoreLog
-extends AcceptDialog
+extends UiWindow
 ## Registro del lore coleccionable (Pausa → Archivos encontrados): la lista de
 ## commits, logs y correos encontrados a la izquierda y el elegido a la derecha.
 
@@ -10,13 +10,12 @@ var _notes: Array = []
 
 
 func _init(p_character: CharacterData = null) -> void:
+	super()
 	character = p_character
 	title = "Archivos encontrados"
-	ok_button_text = "Cerrar"
-	theme = UiStyle.make_theme()
 	min_size = Vector2i(820, 480)
 	var split := HSplitContainer.new()
-	add_child(split)
+	set_content(split)
 	_list = ItemList.new()
 	_list.custom_minimum_size = Vector2(300, 400)
 	_list.item_selected.connect(_show)
@@ -28,7 +27,6 @@ func _init(p_character: CharacterData = null) -> void:
 	_text.add_theme_font_size_override("mono_font_size", 14)
 	split.add_child(_text)
 	close_requested.connect(queue_free)
-	confirmed.connect(queue_free)
 	refresh()
 
 

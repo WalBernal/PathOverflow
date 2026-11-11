@@ -1,5 +1,5 @@
 class_name TechDebtPanel
-extends AcceptDialog
+extends UiWindow
 ## Pausa → Deuda técnica: el árbol de fin de juego (TechDebt). La raíz arriba y
 ## una columna por rama; un clic toma el nodo y otro lo paga (si nada depende de él).
 
@@ -8,16 +8,14 @@ var _box: VBoxContainer
 
 
 func _init(p_character: CharacterData = null) -> void:
+	super()
 	character = p_character
 	title = "Deuda técnica"
-	ok_button_text = "Cerrar"
-	theme = UiStyle.make_theme()
 	_box = VBoxContainer.new()
 	_box.add_theme_constant_override("separation", 8)
 	_box.custom_minimum_size = Vector2(760, 0)
-	add_child(_box)
+	set_content(_box)
 	close_requested.connect(queue_free)
-	confirmed.connect(queue_free)
 	_refresh()
 
 
