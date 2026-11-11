@@ -298,6 +298,32 @@ func download(some_rows: Array, progress := Callable()) -> Dictionary:
 	return {"ok": true, "done": pieces.size(), "total": some_rows.size(), "backup": last_backup}
 
 
+## Resuelve una fila en conflicto (T244). `keep` = "local": se queda la de este
+## dispositivo y sube a la nube; antes, la de la nube se guarda aquí como copia.
+## `keep` = "cloud": se trae la de la nube; la de aquí queda en la copia de siempre.
+## En los dos casos la otra versión se puede recuperar desde «Copias». {ok, backup, ...}.
+func resolve(row: Dictionary, keep: String) -> Dictionary:
+	var base := load_base()
+	if keep == "cloud":
+		var down: Dictionary = await download([row])
+		if down["ok"]:
+			base[_key(row)] = String(row["cloud"]["hash"])
+			save_base(base)
+		return down
+	var theirs: Dictionary = await cloud.download_piece(String(row["kind"]), String(row["id"]))
+	if not theirs["ok"]:
+		return theirs
+	var copy := SavePackage.backup_pieces([theirs["piece"]], backups_dir)
+	if copy == "":
+		return {"ok": false, "error": "paquete", "message": "No se pudo guardar la copia de la versión de la nube: no se cambió nada."}
+	var up: Dictionary = await cloud.upload_piece(row["local"])
+	if not up["ok"]:
+		return up
+	base[_key(row)] = String(row["local"]["hash"])
+	save_base(base)
+	return {"ok": true, "done": 1, "total": 1, "backup": copy}
+
+
 func can_undo() -> bool:
 	return last_backup != "" and DirAccess.dir_exists_absolute(last_backup)
 

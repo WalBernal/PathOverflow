@@ -12,6 +12,8 @@ const WIDTH := 460.0
 var cloud: CloudClient
 ## Abre «Partida en la nube» (T240); si no se da, el botón no sale.
 var open_sync := Callable()
+## Abre «Copias» (T244); si no se da, el botón no sale.
+var open_backups := Callable()
 ## La sincronización automática (T243); sin ella no salen su estado ni sus botones.
 var auto: AutoSync
 var _sync_line: Label
@@ -25,11 +27,12 @@ var _submit_button: Button
 var _device: LineEdit
 
 
-func _init(p_cloud: CloudClient = null, p_open_sync := Callable(), p_auto: AutoSync = null) -> void:
+func _init(p_cloud: CloudClient = null, p_open_sync := Callable(), p_auto: AutoSync = null, p_open_backups := Callable()) -> void:
 	super()
 	cloud = p_cloud
 	open_sync = p_open_sync
 	auto = p_auto
+	open_backups = p_open_backups
 	title = "Cuenta"
 	_box = VBoxContainer.new()
 	_box.add_theme_constant_override("separation", 12)
@@ -188,6 +191,11 @@ func _build_signed_in() -> void:
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 8)
 	_box.add_child(row2)
+	if open_backups.is_valid():
+		var copies := UiStyle.button("Copias", func() -> void: open_backups.call(), 0)
+		copies.custom_minimum_size.y = 44
+		copies.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row2.add_child(copies)
 	var privacy := UiStyle.button("Qué se guarda", open_privacy, 0)
 	privacy.custom_minimum_size.y = 44
 	privacy.size_flags_horizontal = Control.SIZE_EXPAND_FILL

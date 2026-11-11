@@ -190,12 +190,7 @@ static func unpack(pkg: Variant, root: String, ladder_path := Ladder.BOARD_PATH,
 ## Copia el espacio de `root` tal como está a una carpeta nueva de `backups_dir`.
 ## Devuelve la carpeta ("" si no se pudo). Conserva las BACKUPS_KEPT más recientes.
 static func backup(root: String, ladder_path := Ladder.BOARD_PATH, backups_dir := BACKUPS_DIR) -> String:
-	var stamp := Time.get_datetime_string_from_system().replace(":", "-").replace("T", "_")
-	var dir := "%s/%s" % [backups_dir, stamp]
-	var n := 2
-	while DirAccess.dir_exists_absolute(dir):   # dos copias en el mismo segundo
-		dir = "%s/%s_%d" % [backups_dir, stamp, n]
-		n += 1
+	var dir := _new_backup_dir(backups_dir, "")
 	if DirAccess.make_dir_recursive_absolute(dir + "/characters") != OK:
 		return ""
 	var chars := root + "characters"
@@ -210,6 +205,61 @@ static func backup(root: String, ladder_path := Ladder.BOARD_PATH, backups_dir :
 	return dir
 
 
+## Guarda unas piezas sueltas como una copia más (T244: la versión de la nube que se va a
+## sustituir al resolver un conflicto). `tag` se añade al nombre de la carpeta. Devuelve
+## la carpeta ("" si no se pudo).
+static func backup_pieces(pieces: Array, backups_dir := BACKUPS_DIR, tag := "nube") -> String:
+	var dir := _new_backup_dir(backups_dir, tag)
+	if DirAccess.make_dir_recursive_absolute(dir + "/characters") != OK:
+		return ""
+	for p in pieces:
+		if not (p is Dictionary) or not (p.get("data") is Dictionary):
+			return ""
+		var err := OK
+		match String(p.get("kind", "")):
+			"character":
+				if not String(p.get("id", "")).is_valid_filename():
+					return ""
+				err = _write_json("%s/characters/%s.json" % [dir, p["id"]], p["data"])
+			"stash":
+				err = _write_json(dir + "/stash.json", p["data"])
+			"ladder":
+				err = _write_json(dir + "/ladder.json", p["data"])
+		if err != OK:
+			return ""
+	_prune(backups_dir)
+	return dir
+
+
+## Carpeta para una copia nueva: «<fecha>_<hora>_<nnn>[_<tag>]». El número cuenta las
+## copias de ese mismo segundo, para que el orden alfabético sea siempre el del tiempo.
+static func _new_backup_dir(backups_dir: String, tag: String) -> String:
+	var stamp := Time.get_datetime_string_from_system().replace(":", "-").replace("T", "_")
+	var same := 0
+	if DirAccess.dir_exists_absolute(backups_dir):
+		for name in DirAccess.get_directories_at(backups_dir):
+			if name.begins_with(stamp):
+				same += 1
+	var dir := "%s/%s_%03d%s" % [backups_dir, stamp, same, "" if tag == "" else "_" + tag]
+	while DirAccess.dir_exists_absolute(dir):
+		same += 1
+		dir = "%s/%s_%03d%s" % [backups_dir, stamp, same, "" if tag == "" else "_" + tag]
+	return dir
+
+
+## «11-11-2026 · 06:40» (y de dónde salió) a partir del nombre de la carpeta de una copia.
+static func backup_title(name: String) -> String:
+	var parts := name.split("_")
+	if parts.size() < 2 or parts[0].split("-").size() != 3:
+		return name
+	var d := parts[0].split("-")
+	var t := parts[1].split("-")
+	var title := "%s-%s-%s · %s:%s" % [d[2], d[1], d[0], t[0], t[1] if t.size() > 1 else "00"]
+	if parts.has("nube"):
+		title += " · versión de la nube"
+	return title
+
+
 ## Copias que hay, de la más nueva a la más vieja: [{dir, name, characters}].
 static func list_backups(backups_dir := BACKUPS_DIR) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
@@ -220,7 +270,10 @@ static func list_backups(backups_dir := BACKUPS_DIR) -> Array[Dictionary]:
 	names.reverse()
 	for name in names:
 		var dir := "%s/%s" % [backups_dir, name]
-		out.append({"dir": dir, "name": name, "characters": CharacterSaves.list_all(dir + "/characters").size()})
+		var chars := CharacterSaves.list_all(dir + "/characters")
+		out.append({"dir": dir, "name": name, "title": backup_title(name), "characters": chars.size(),
+			"names": chars.map(func(c: Dictionary) -> String: return "%s (nv %d)" % [c.get("name", "?"), int(c.get("level", 1))]),
+			"stash": FileAccess.file_exists(dir + "/stash.json")})
 	return out
 
 

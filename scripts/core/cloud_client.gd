@@ -240,10 +240,15 @@ static func _piece_from_row(row: Dictionary) -> Dictionary:
 
 # --- Sesión guardada ---
 
+## Capturas y herramientas: como si en este equipo no hubiera ninguna sesión guardada
+## (para que no salga el correo de quien las corre ni se toque su cuenta).
+static var ignore_saved_session := false
+
+
 ## Carga la sesión guardada en este dispositivo (si hay). No toca la red.
 func load_session() -> bool:
 	_session = {}
-	if FileAccess.file_exists(session_path):
+	if FileAccess.file_exists(session_path) and not ignore_saved_session:
 		var f := FileAccess.open_encrypted_with_pass(session_path, FileAccess.READ, _device_secret())
 		if f != null:
 			var parsed: Variant = JSON.parse_string(f.get_as_text())

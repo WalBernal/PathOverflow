@@ -252,5 +252,16 @@ static func close_top(tree: SceneTree) -> bool:
 	return true
 
 
+## Una ventana abierta desde otra va por encima de ella (T244: «Dos versiones de…» sobre
+## «Partida en la nube»), siempre por debajo de los avisos.
 func _enter_tree() -> void:
+	var open := get_tree().get_nodes_in_group(&"ui_windows").filter(func(w: Node) -> bool: return w != self and not w.is_queued_for_deletion())
+	var top := LAYER - 1
+	for w in open:
+		top = maxi(top, (w as CanvasLayer).layer)
+	layer = mini(top + 1, UiModal.LAYER - 1)
+	_join_group()
+
+
+func _join_group() -> void:
 	add_to_group(&"ui_windows")

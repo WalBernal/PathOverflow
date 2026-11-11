@@ -783,6 +783,7 @@ func _test_cloud_client() -> void:
 	panel.free()
 	_test_cloud_sync(server, make)
 	_test_auto_sync(server, make)
+	_test_conflicts(server, make)
 	# Tus datos son tuyos (T241): borrar la cuenta se lleva sus piezas y cierra la sesión;
 	# las de otra cuenta siguen; y la ventana lo ofrece con su aviso y explica qué se guarda.
 	var fay: CloudClient = make.call()
@@ -1056,6 +1057,124 @@ func _test_auto_sync(server: FakeCloud, make: Callable) -> void:
 	var settings_file := FileAccess.open(GameSettings.PATH, FileAccess.WRITE)
 	settings_file.store_string(settings_before)
 	settings_file.close()
+
+
+## Cuando los dos dispositivos cambiaron (T244): elegir una versión nunca pierde la otra
+## (queda en Copias), el alijo se resuelve igual y restaurar una copia deja todo como estaba.
+func _test_conflicts(server: FakeCloud, make: Callable) -> void:
+	var a_root := "user://test_conf_a/"
+	var b_root := "user://test_conf_b/"
+	var a_copies := "user://test_conf_copias_a"
+	var b_copies := "user://test_conf_copias_b"
+	var files := ["user://test_conf_a.dat", "user://test_conf_b.dat", "user://test_conf_base_a.json", "user://test_conf_base_b.json"]
+	var wipe := func() -> void:
+		for dir in [a_root, b_root, a_copies + "/", b_copies + "/"]:
+			SavePackage._remove_dir(dir.trim_suffix("/"))
+		for f in files:
+			if FileAccess.file_exists(f):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+	wipe.call()
+	var syncs: Array[CloudSync] = []
+	for k in 2:
+		var cc: CloudClient = make.call()
+		cc.session_path = files[k]
+		if k == 0:
+			cc.call("sign_up", "ines@ejemplo.com", "clave-de-ines")
+		else:
+			cc.call("sign_in", "ines@ejemplo.com", "clave-de-ines")
+		var s := CloudSync.new(cc, [a_root, b_root][k], [a_root, b_root][k] + "ladder.json")
+		s.base_path = files[2 + k]
+		s.backups_dir = [a_copies, b_copies][k]
+		syncs.append(s)
+	var a := syncs[0]
+	var b := syncs[1]
+	var save := func(root: String, level: int, who: String, when: int) -> void:
+		var prev: Dictionary = CharacterSaves.read("c1", root + "characters")
+		var c := _new_character()
+		c.id = "c1"
+		c.character_name = "Inés"
+		c.set_level(level)
+		c.sync = SaveMeta.next(prev.get("sync", {}), who, who, when)
+		CharacterSaves.write(JSON.parse_string(JSON.stringify(c.to_dict())), root + "characters")
+	var put_stash := func(root: String, seed: int, who: String) -> void:
+		var st := Stash.load_from(root + "stash.json", _db)
+		st.tabs[0][seed % 10] = ItemGenerator.new(_db, seed).generate(10, Rarity.Item.RARE)
+		st.sync["device_id"] = who
+		st.save()
+	var level := func(root: String) -> int: return int(CharacterSaves.read("c1", root + "characters").get("level", 0))
+	var conflict_of := func(s: CloudSync, kind: String) -> Dictionary:
+		var found: Array = (s.call("compare")["rows"] as Array).filter(func(r: Dictionary) -> bool: return r["kind"] == kind)
+		return found[0] if not found.is_empty() else {}
+	# Punto de partida igual en los dos; luego cada uno cambia por su cuenta.
+	save.call(a_root, 10, "a", 100)
+	put_stash.call(a_root, 1, "a")
+	a.call("auto")
+	b.call("auto")
+	save.call(a_root, 30, "a", 200)
+	put_stash.call(a_root, 2, "a")
+	save.call(b_root, 20, "b", 210)
+	put_stash.call(b_root, 3, "b")
+	a.call("auto")
+	var res: Dictionary = b.call("auto")
+	_check(res["conflicts"] == 2 and level.call(b_root) == 20, "conflicto: personaje y alijo cambiados en los dos lados, sin tocar")
+	var row: Dictionary = conflict_of.call(b, "character")
+	var lines: Array = ConflictPanel.lines(row["local"], {})
+	_check(row["state"] == CloudSync.CONFLICT and lines[0][0] == "Inés" and String(lines[1][0]).begins_with("Nivel 20") and String(lines[-1][0]).begins_with("Guardado n.º"),
+		"conflicto: cada tarjeta enseña nombre, nivel, cuándo y dónde, y el número de guardado")
+	# Quedarse con la de aquí: sube, y la de la nube queda como copia recuperable.
+	var ui := ConflictPanel.new(b, row, {})
+	_check(ui.title == "Dos versiones de Inés" and ui._buttons.size() == 2, "conflicto: «Dos versiones de…» con un botón por tarjeta")
+	ui.call("choose", "local")
+	var copies := SavePackage.list_backups(b_copies)
+	_check(level.call(b_root) == 20 and copies.size() >= 1 and String(copies[0]["title"]).ends_with("versión de la nube")
+		and int(CharacterSaves.read("c1", String(copies[0]["dir"]) + "/characters")["level"]) == 30, "conflicto: me quedo con la de aquí y la de la nube queda en Copias")
+	ui.free()
+	_check(conflict_of.call(b, "character")["state"] == CloudSync.SAME and b.call("auto")["conflicts"] == 1, "conflicto: resuelto el personaje, queda el del alijo")
+	res = a.call("auto")
+	_check(res["downloaded"] >= 1 and level.call(a_root) == 20 and int(CharacterSaves.read("c1", String(res["backup"]) + "/characters")["level"]) == 30,
+		"conflicto: el otro dispositivo recibe la elegida y guarda copia de la suya")
+	# El alijo, quedándose con el de la nube: el de aquí va a la copia.
+	var stash_row: Dictionary = conflict_of.call(b, "stash")
+	var mine_before := SavePackage.hash_of(JSON.parse_string(FileAccess.get_file_as_string(b_root + "stash.json")))
+	var ui2 := ConflictPanel.new(b, stash_row, {})
+	_check(ui2.title == "Dos versiones de Alijo", "conflicto: el alijo se resuelve con la misma ventana")
+	ui2.call("choose", "cloud")
+	ui2.free()
+	var after: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(b_root + "stash.json"))
+	_check(SavePackage.hash_of(after) == String(stash_row["cloud"]["hash"]) and b.call("auto")["conflicts"] == 0, "conflicto: alijo entero de la nube, sin mezclar, y ya no hay conflictos")
+	var with_mine: Array = SavePackage.list_backups(b_copies).filter(func(cp: Dictionary) -> bool:
+		return cp["stash"] and SavePackage.hash_of(JSON.parse_string(FileAccess.get_file_as_string(String(cp["dir"]) + "/stash.json"))) == mine_before)
+	_check(with_mine.size() >= 1, "conflicto: el alijo que no elegí está en una copia, intacto")
+	# Sin red al elegir: no cambia nada y se puede volver a intentar.
+	save.call(a_root, 40, "a", 300)
+	save.call(b_root, 25, "b", 310)
+	a.call("auto")
+	b.call("auto")
+	var ui3 := ConflictPanel.new(b, conflict_of.call(b, "character"), {})
+	server.fail_result = HTTPRequest.RESULT_CANT_CONNECT
+	server.fail_times = 1
+	ui3.call("choose", "local")
+	_check(ui3.status_text().contains("No se cambió nada") and not ui3._buttons[0].disabled and level.call(b_root) == 25
+		and conflict_of.call(b, "character")["state"] == CloudSync.CONFLICT, "conflicto: sin red no se resuelve ni se pierde nada")
+	ui3.call("choose", "cloud")
+	ui3.free()
+	_check(level.call(b_root) == 40, "conflicto: al segundo intento, me quedo con la de la nube")
+	# Copias: se listan con lo que llevan y restaurar deja el dispositivo como estaba.
+	var panel := BackupsPanel.new(b_root, b_copies, b_root + "ladder.json")
+	var all_copies := SavePackage.list_backups(b_copies)
+	_check(panel._list.get_child_count() == all_copies.size() and all_copies.size() >= 3 and BackupsPanel.contents_line(all_copies[0]).contains("Inés (nv 25)"),
+		"copias: cada copia dice qué personajes y qué nivel lleva")
+	_check(SavePackage.backup_title("2026-11-11_06-40-12") == "11-11-2026 · 06:40" and SavePackage.backup_title("2026-11-11_06-40-12_nube").ends_with("versión de la nube"), "copias: título con fecha y origen")
+	panel.restore(String(all_copies[0]["dir"]))
+	_check(level.call(b_root) == 25 and panel.status_text().begins_with("Restaurada") and SavePackage.list_backups(b_copies).size() == all_copies.size() + 1,
+		"copias: restaurar devuelve el personaje y deja otra copia de lo que había")
+	panel.free()
+	res = b.call("auto")
+	_check(res["ok"] and res["uploaded"] == 1 and res["conflicts"] == 0, "copias: lo restaurado se sube en la siguiente sincronización")
+	_check(BackupsPanel.new("user://no_hay/", "user://no_hay_copias").status_text().begins_with("Todavía no hay copias"), "copias: sin copias, lo explica")
+	for s in syncs:
+		s.cloud.call("sign_out")
+	wipe.call()
 
 
 func _test_character_round_trip() -> void:

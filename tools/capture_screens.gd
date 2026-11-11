@@ -19,6 +19,7 @@ func _ready() -> void:
 	get_window().size = Vector2i(1600, 900)
 	LoadingCard.enabled = false   # la pantalla de carga taparía las capturas
 	AutoSync.suspended = true     # las capturas no sincronizan con la cuenta de verdad de este equipo
+	CloudClient.ignore_saved_session = true   # ni enseñan el correo de quien las corre
 	BossIntro.enabled = OS.get_cmdline_user_args().has("jefes")   # la entrada de jefe, solo donde se quiere ver
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
 	# Como en el celular (T106): con  --rendering-method mobile  delante, además el renderizador.
@@ -3860,6 +3861,16 @@ func _capture_sync() -> void:
 		bad += 0 if fits and all_states else 1
 		print("nube · %s: %s, estados %s (%s)" % [tag, "cabe" if fits else "SE SALE", "completos" if all_states else "INCOMPLETOS", ", ".join(PackedStringArray(states))])
 		_save("240_columnas_" + tag)
+		# T244: «Dos versiones de…» para la fila en conflicto.
+		var clash: Array = panel.rows().filter(func(r: Dictionary) -> bool: return r["state"] == CloudSync.CONFLICT)
+		var versions := panel.open_conflict(clash[0])
+		await _wait(0.7)
+		var versions_fit := get_viewport().get_visible_rect().grow(1.0).encloses(versions.panel_rect())
+		bad += 0 if versions_fit else 1
+		print("nube · %s: «%s» %s" % [tag, versions.title, "cabe" if versions_fit else "SE SALE"])
+		_save("244_dos_versiones_" + tag)
+		versions.close()
+		await _wait(0.3)
 		panel.ask_download()
 		await _wait(0.6)
 		_save("240_aviso_traer_" + tag)
@@ -3869,6 +3880,15 @@ func _capture_sync() -> void:
 		bad += 0 if panel._undo.visible and panel.status_text().begins_with("Traído") else 1
 		_save("240_traido_" + tag)
 		panel.close()
+		# T244: la lista de copias (la que acaba de dejar «traer»).
+		var copies_panel := BackupsPanel.new(root, copies, "")
+		menu.add_child(copies_panel)
+		await _wait(0.7)
+		var copies_fit := get_viewport().get_visible_rect().grow(1.0).encloses(copies_panel.panel_rect())
+		bad += 0 if copies_fit and copies_panel._list.get_child_count() >= 1 else 1
+		print("nube · %s: copias %d, %s" % [tag, copies_panel._list.get_child_count(), "cabe" if copies_fit else "SE SALE"])
+		_save("244_copias_" + tag)
+		copies_panel.close()
 		for dir in [root, other, copies + "/"]:
 			SavePackage._remove_dir(dir.trim_suffix("/"))
 		for k in 2:

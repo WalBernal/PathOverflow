@@ -168,7 +168,20 @@ func _paint() -> void:
 		mid.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		mid.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		mid.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		line.add_child(mid)
+		if row["state"] == CloudSync.CONFLICT:
+			# T244: cambiaron las dos → elegir con cuál quedarse (la otra queda en Copias).
+			var mid_box := VBoxContainer.new()
+			mid_box.custom_minimum_size.x = MIDDLE
+			mid_box.alignment = BoxContainer.ALIGNMENT_CENTER
+			mid_box.add_theme_constant_override("separation", 4)
+			mid_box.add_child(mid)
+			var pick := UiStyle.button("Elegir…", func() -> void: open_conflict(row), 0)
+			pick.custom_minimum_size.y = 44
+			TouchPointer.gold(pick)
+			mid_box.add_child(pick)
+			line.add_child(mid_box)
+		else:
+			line.add_child(mid)
 		line.add_child(_card(row["cloud"], info[1] == "cloud", row["state"] == CloudSync.CONFLICT))
 		_list.add_child(line)
 
@@ -208,6 +221,19 @@ func _line(text: String, font_size: int, color: Color) -> Label:
 	l.clip_text = true
 	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	return l
+
+
+## «Dos versiones de…» para una fila en conflicto (T244).
+func open_conflict(row: Dictionary) -> ConflictPanel:
+	var panel := ConflictPanel.new(sync, row, names)
+	panel.resolved.connect(func(changed_local: bool) -> void:
+		if changed_local:
+			local_changed.emit()
+		await reload()
+		if is_instance_valid(self):
+			_say("Elegido. La otra versión está en Cuenta → Copias.", UiStyle.OK))
+	add_child(panel)
+	return panel
 
 
 # --- Guardar en la nube ---

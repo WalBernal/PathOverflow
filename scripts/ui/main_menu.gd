@@ -269,7 +269,15 @@ func _refresh_account() -> void:
 
 
 func open_account() -> void:
-	var panel := AccountPanel.new(GameData.cloud(), open_sync, GameData.auto_sync())
+	var panel := AccountPanel.new(GameData.cloud(), open_sync, GameData.auto_sync(), open_backups)
+	add_child(panel)
+
+
+## «Copias» (T244): lo que había en este dispositivo antes de cada cambio que vino de la
+## nube. Al restaurar una, la lista de personajes se vuelve a leer.
+func open_backups() -> void:
+	var panel := BackupsPanel.new(CharacterSaves.slot_root(CharacterSaves.slot()))
+	panel.local_changed.connect(func() -> void: _reload(true))
 	add_child(panel)
 
 
