@@ -51,7 +51,7 @@ var me: Dictionary = {}
 var version := ""
 ## Jugadores de la sesión: {id de par (1 = anfitrión): {name, class_id, level, zone}}.
 var roster: Dictionary = {}
-## La semilla del azar de la partida (T254): la elige el anfitriÃ³n al abrirla y llega a
+## La semilla del azar de la partida (T254): la elige el anfitrión al abrirla y llega a
 ## cada invitado con la lista de jugadores. 0 sin partida.
 var session_seed := 0
 ## Partidas encontradas en la red local: {"ip:puerto": {name, players, max, zone, version, address, port, seen}}.
@@ -116,7 +116,7 @@ func player_count() -> int:
 	return roster.size()
 
 
-## Hay alguien mÃ¡s en la partida: el mundo ya no es solo mÃ­o (no se para ni se frena, T254).
+## Hay alguien más en la partida: el mundo ya no es solo mío (no se para ni se frena, T254).
 func shared() -> bool:
 	return active() and roster.size() > 1
 

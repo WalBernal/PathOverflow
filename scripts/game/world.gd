@@ -57,6 +57,37 @@ var _shop_stock: Array[Item] = []
 var _shop_refreshes := 0
 var _shop_level := 0
 var _rng := RandomNumberGenerator.new()
+## Los jugadores de la partida que están en esta zona (T255), el de este equipo primero.
+## Los demás son, de momento, títeres: un `Player` sin teclado ni cámara que los enemigos
+## persiguen y golpean como a cualquiera (sus habilidades y su botín llegan en T256-T257).
+var players: Array[Player] = []
+
+
+## Mete a otro jugador en la zona. Devuelve su `Player`.
+func add_puppet(p_character: CharacterData, at: Vector2) -> Player:
+	var other := PLAYER_SCENE.instantiate() as Player
+	other.puppet = true
+	other.name = "Titere%d" % players.size()
+	var cam := other.get_node_or_null("Camera2D")
+	if cam != null:
+		other.remove_child(cam)   # la cámara es del jugador local
+		cam.queue_free()
+	add_child(other)
+	other.setup(p_character, enemies)
+	other.global_position = at
+	players.append(other)
+	enemies.add_player(other)
+	other.tree_exiting.connect(func() -> void:
+		players.erase(other)
+		enemies.remove_player(other))
+	return other
+
+
+func remove_puppet(other: Player) -> void:
+	if other != player and is_instance_valid(other):
+		other.queue_free()
+
+
 ## En grupo el golpe no congela el tiempo: sacude la cámara estos píxeles.
 const HITSTOP_SHARED_SHAKE := 2.5
 ## Hitstop: hasta cuándo no puede repetirse (ms) y la pausa mínima entre dos.
@@ -103,6 +134,7 @@ func _ready() -> void:
 	add_child(big_fx)
 	player.setup(character, enemies)
 	enemies.player = player
+	players = [player]
 	enemies.enemy_killed.connect(_on_enemy_killed)
 	enemies.nemesis_killed.connect(_on_nemesis_killed)
 	enemies.immune_hit.connect(_on_immune_hit)

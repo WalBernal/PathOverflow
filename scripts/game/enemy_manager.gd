@@ -125,7 +125,127 @@ const RESIST_TYPES := ["physical", "fire", "cold", "lightning", "chaos"]
 const AILMENT_ELEMENT := {"burn": "fire", "poison": "chaos", "bleed": "physical"}
 const RESIST_CAP := 90.0
 
-var player: Player
+## El jugador de este equipo (el local): el de la cámara y, jugando solo, el único.
+var player: Player:
+	set(value):
+		if player != null and player != value:
+			players.erase(player)
+		player = value
+		if value != null and not players.has(value):
+			players.push_front(value)
+## Todos los jugadores de la partida (T255), el local primero. Jugando solo, uno: y entonces
+## todo lo de abajo se comporta exactamente como cuando solo existía `player`.
+var players: Array[Player] = []
+## Quién está pegando ahora mismo (lo pone quien lanza el golpe; sin poner, el local): el
+## enemigo recuerda a quien le pegó, y el daño reflejado y el empujón salen de él.
+var attacker: Player
+## Cada cuánto se replantea un enemigo a quién persigue (no cambia a cada fotograma).
+const RETARGET_TIME := 0.8
+## Para dejar a su objetivo, otro tiene que estar a menos de esta fracción de distancia.
+const KEEP_WEIGHT := 0.7
+## Quien le pegó hace poco «está más cerca» durante un rato.
+const GRUDGE_TIME := 5.0
+const GRUDGE_WEIGHT := 0.55
+var _clock := 0.0
+var _solo: Array[Player] = []
+
+
+## Otro jugador entra en la partida (el local entra solo al asignar `player`).
+func add_player(p: Player) -> void:
+	if p != null and not players.has(p):
+		players.append(p)
+
+
+func remove_player(p: Player) -> void:
+	if p != player:
+		players.erase(p)
+
+
+## Los jugadores a los que se puede hacer daño ahora (vivos).
+func foes() -> Array[Player]:
+	if players.size() <= 1:
+		_solo.clear()
+		if not players.is_empty() and is_instance_valid(players[0]) and players[0].is_alive():
+			_solo.append(players[0])
+		return _solo
+	var out: Array[Player] = []
+	for p in players:
+		if is_instance_valid(p) and p.is_alive():
+			out.append(p)
+	return out
+
+
+func _huntable(p: Player) -> bool:
+	return p.is_alive() and not is_in_safe_zone(p.global_position)
+
+
+func _player_by_id(instance_id: int) -> Player:
+	if instance_id != 0:
+		for p in players:
+			if is_instance_valid(p) and p.get_instance_id() == instance_id:
+				return p
+	return null
+
+
+## El jugador más cercano a `pos` de los que se pueden perseguir (si no hay, el local).
+func nearest_player(pos: Vector2) -> Player:
+	if players.size() <= 1:
+		return player
+	var best: Player = player
+	var best_d := INF
+	for p in players:
+		if is_instance_valid(p) and _huntable(p):
+			var d := pos.distance_squared_to(p.global_position)
+			if d < best_d:
+				best_d = d
+				best = p
+	return best
+
+
+## A quién persigue el enemigo `i`. Con un jugador, él. Con varios: el más cercano, pero
+## se queda con su objetivo un rato y hasta que otro esté claramente más cerca, y quien le
+## acaba de pegar pesa más (memoria de agresor).
+func target_of(i: int) -> Player:
+	if players.size() <= 1:
+		return player
+	var tr: Dictionary = traits[i]
+	var cur := _player_by_id(int(tr.get("foe", 0)))
+	if cur != null and _clock < float(tr.get("foe_until", 0.0)) and _huntable(cur):
+		return cur
+	var grudge := int(tr.get("grudge", 0)) if _clock < float(tr.get("grudge_until", 0.0)) else 0
+	var pos := positions[i]
+	var best: Player = null
+	var best_d := INF
+	for p in players:
+		if not is_instance_valid(p) or not _huntable(p):
+			continue
+		var d := pos.distance_to(p.global_position)
+		if p.get_instance_id() == grudge:
+			d *= GRUDGE_WEIGHT
+		if p == cur:
+			d *= KEEP_WEIGHT
+		if d < best_d:
+			best_d = d
+			best = p
+	if best == null:
+		best = cur if cur != null else player   # nadie a tiro: se queda con el que tenía
+	tr["foe"] = best.get_instance_id() if best != null else 0
+	tr["foe_until"] = _clock + RETARGET_TIME + float(ids[i] % 5) * 0.06   # (escalonado: no todos a la vez)
+	return best
+
+
+## Cuántos enemigos persiguen a cada jugador ahora: {jugador: cuántos}.
+func targets_count() -> Dictionary:
+	var out := {}
+	for p in players:
+		out[p] = 0
+	for i in positions.size():
+		var t := target_of(i)
+		if t != null:
+			out[t] = int(out.get(t, 0)) + 1
+	return out
+
+
 ## Nivel de zona: escala vida, daño y experiencia.
 var area_level := 1
 ## Zona segura (campamento): los enemigos no entran ni persiguen dentro.
@@ -745,8 +865,9 @@ func _start_phase(i: int, ph: Dictionary) -> void:
 	if not nova.is_empty():
 		var radius := float(nova.get("radius", 220.0))
 		_flashes_fx.append({"type": "circle", "pos": positions[i], "radius": radius, "time": 0.0, "color": color})
-		if player and player.is_alive() and positions[i].distance_to(player.global_position) <= radius + Player.RADIUS:
-			player.take_damage(damages[i] * 0.6)
+		for victim in foes():
+			if positions[i].distance_to(victim.global_position) <= radius + Player.RADIUS:
+				victim.take_damage(damages[i] * 0.6)
 		_damage_allies_near(positions[i], radius, damages[i] * 0.6)
 	projectiles.clear()
 	phase_started.emit(ids[i], String(ph.get("name", "")), String(ph.get("text", "")), color)
@@ -799,6 +920,7 @@ func _update_affixes(delta: float) -> void:
 		var aff: Array = traits[i].get("affixes", [])
 		if aff.is_empty():
 			continue
+		var foe := target_of(i)
 		for aid in aff:
 			var def: Dictionary = affix_defs().get(aid, {})
 			if def.has("healer"):
@@ -806,13 +928,13 @@ func _update_affixes(delta: float) -> void:
 				for j in positions.size():
 					if j != i and lives[j] < max_lives[j] and positions[j].distance_to(positions[i]) <= float(heal_def.get("radius", 220.0)):
 						lives[j] = minf(max_lives[j], lives[j] + max_lives[j] * float(heal_def.get("pct", 3.0)) / 100.0 * delta)
-			if def.has("teleporter") and stuns[i] <= 0.0 and player != null and player.is_alive() and positions[i].distance_to(player.global_position) < aggro_range:
+			if def.has("teleporter") and stuns[i] <= 0.0 and foe != null and foe.is_alive() and positions[i].distance_to(foe.global_position) < aggro_range:
 				var tp: Dictionary = def["teleporter"]
 				var tkey := "%d:%s" % [ids[i], aid]
 				_affix_timers[tkey] = float(_affix_timers.get(tkey, float(tp.get("cooldown", 6.0)))) - delta
-				if _affix_timers[tkey] <= 0.0 and positions[i].distance_to(player.global_position) > 170.0:
+				if _affix_timers[tkey] <= 0.0 and positions[i].distance_to(foe.global_position) > 170.0:
 					_affix_timers[tkey] = float(tp.get("cooldown", 6.0))
-					var dest := player.global_position + Vector2.from_angle(Sim.randf() * TAU) * float(tp.get("range", 230.0))
+					var dest := foe.global_position + Vector2.from_angle(Sim.randf() * TAU) * float(tp.get("range", 230.0))
 					if walk_clamp.is_valid():
 						dest = walk_clamp.call(dest, radii[i])
 					_flashes_fx.append({"type": "circle", "pos": positions[i], "radius": radii[i] + 12.0, "time": 0.0, "color": Color(def.get("color", "c08aff"))})
@@ -820,7 +942,7 @@ func _update_affixes(delta: float) -> void:
 					_flashes_fx.append({"type": "circle", "pos": dest, "radius": radii[i] + 16.0, "time": 0.0, "color": Color(def.get("color", "c08aff"))})
 			if def.has("regen") and lives[i] < max_lives[i]:
 				lives[i] = minf(max_lives[i], lives[i] + max_lives[i] * float(def["regen"]) / 100.0 * delta)
-			if def.has("summoner") and stuns[i] <= 0.0 and player != null and positions[i].distance_to(player.global_position) < aggro_range:
+			if def.has("summoner") and stuns[i] <= 0.0 and foe != null and positions[i].distance_to(foe.global_position) < aggro_range:
 				var sm: Dictionary = def["summoner"]
 				var key := "%d:%s" % [ids[i], aid]
 				_affix_timers[key] = float(_affix_timers.get(key, float(sm.get("cooldown", 9.0)) * 0.5)) - delta
@@ -935,16 +1057,19 @@ func _note_hitter(i: int) -> void:
 
 
 ## Golpe al jugador con los efectos de los afijos (veneno, quemadura).
-func _hit_player(i: int, amount: float) -> void:
-	_note_hitter(i)
+func _hit_player(i: int, amount: float, victim: Player = null) -> void:
+	if victim == null:
+		victim = target_of(i)
+	if victim == player:
+		_note_hitter(i)   # (el «qué me mató» es del jugador local)
 	if not _commanders.is_empty():
 		amount *= 1.0 + float(command_bonus(i)["damage"])
-	player.take_damage(amount)
+	victim.take_damage(amount)
 	for aid in traits[i].get("affixes", []):
 		var dot: Dictionary = affix_defs().get(aid, {}).get("on_hit", {}).get("dot", {})
 		if not dot.is_empty():
-			player.apply_dot("afijo_" + String(aid), damages[i] * float(dot.get("dps_mult", 0.3)), float(dot.get("duration", 3.0)), String(dot.get("kind", "chaos")))
-	apply_status_to_player(_status_of(i))
+			victim.apply_dot("afijo_" + String(aid), damages[i] * float(dot.get("dps_mult", 0.3)), float(dot.get("duration", 3.0)), String(dot.get("kind", "chaos")))
+	apply_status_to_player(_status_of(i), victim)
 
 
 ## Sonido corto de un estado (con pausa para que muchos golpes no lo saturen).
@@ -975,11 +1100,13 @@ func _status_of(i: int) -> Dictionary:
 	return {}
 
 
-func apply_status_to_player(st: Dictionary) -> void:
-	if st.is_empty() or player == null:
+func apply_status_to_player(st: Dictionary, victim: Player = null) -> void:
+	if victim == null:
+		victim = player
+	if st.is_empty() or victim == null:
 		return
 	if Sim.randf() * 100.0 < float(st.get("chance", 30.0)):
-		if player.apply_status(String(st["id"]), float(st.get("duration", 2.0))):
+		if victim.apply_status(String(st["id"]), float(st.get("duration", 2.0))) and victim == player:
 			_state_sfx(String(st["id"]), true)
 
 
@@ -1198,8 +1325,9 @@ func _update_dots(delta: float) -> void:
 
 ## Aproximado: no está bloqueado, puede moverse y aún no ha llegado al jugador.
 func _is_moving(i: int) -> bool:
-	return speeds[i] > 0.0 and stuns[i] <= 0.0 and windups[i] <= 0.0 and player != null \
-		and positions[i].distance_to(player.global_position) > radii[i] + Player.RADIUS + 8.0
+	var foe := target_of(i)
+	return speeds[i] > 0.0 and stuns[i] <= 0.0 and windups[i] <= 0.0 and foe != null \
+		and positions[i].distance_to(foe.global_position) > radii[i] + Player.RADIUS + 8.0
 
 
 func stun_in_radius(center: Vector2, radius: float, time: float) -> void:
@@ -1325,11 +1453,15 @@ func _damage(i: int, min_damage: float, max_damage: float, crit_chance: float, c
 		flashes[i] = FLASH_TIME
 		if damage <= 0.0:
 			return
-	if traits_i.has("affixes") and player != null and not hit_ailments.is_empty():
+	var hitter: Player = attacker if attacker != null and is_instance_valid(attacker) else player
+	if players.size() > 1 and hitter != null:
+		traits_i["grudge"] = hitter.get_instance_id()   # se acuerda de quién le pegó
+		traits_i["grudge_until"] = _clock + GRUDGE_TIME
+	if traits_i.has("affixes") and hitter != null and not hit_ailments.is_empty():
 		for aid in traits_i["affixes"]:
 			var reflect := float(affix_defs().get(aid, {}).get("reflect", 0.0))
-			if reflect > 0.0 and player.is_alive():
-				player.take_damage(minf(damage * reflect, player.max_life() * 0.1))
+			if reflect > 0.0 and hitter.is_alive():
+				hitter.take_damage(minf(damage * reflect, hitter.max_life() * 0.1))
 	last_damage_dealt += minf(damage, lives[i])
 	_count_damage(minf(damage, lives[i]))
 	if number_events.size() < 200:
@@ -1351,9 +1483,10 @@ func _damage(i: int, min_damage: float, max_damage: float, crit_chance: float, c
 ## Retroceso: el golpe empuja al enemigo lejos del jugador, más cuanto más vida
 ## le quita. Las élites lo notan un tercio; los únicos y los estáticos, nada.
 func _knock(i: int, damage: float, crit := false) -> void:
-	if player == null:
+	var from: Player = attacker if attacker != null and is_instance_valid(attacker) else player
+	if from == null:
 		return
-	var away := positions[i] - player.global_position
+	var away := positions[i] - from.global_position
 	if away == Vector2.ZERO:
 		return
 	if crit:
@@ -1472,6 +1605,7 @@ func is_in_safe_zone(pos: Vector2) -> bool:
 func _physics_process(delta: float) -> void:
 	if frozen:
 		return
+	_clock += delta
 	tick_combat_time(delta)
 	var n := positions.size()
 	_update_projectiles(delta)
@@ -1493,6 +1627,9 @@ func _physics_process(delta: float) -> void:
 	for k in positions.size():
 		if (traits[k] as Dictionary).get("role", "") == "tank":
 			_tank_spots.append(positions[k])
+	# Con varios jugadores cada enemigo tiene el suyo (T255); con uno, es siempre él.
+	var multi := players.size() > 1
+	var foe := player
 	var player_pos := player.global_position
 	# En el campamento el jugador es intocable: los enemigos ni le persiguen.
 	var hunting := player.is_alive() and not is_in_safe_zone(player_pos)
@@ -1501,6 +1638,10 @@ func _physics_process(delta: float) -> void:
 	while i < positions.size():
 		var pos := positions[i]
 		var r := radii[i]
+		if multi:
+			foe = target_of(i)
+			player_pos = foe.global_position
+			hunting = _huntable(foe)
 		var to_player := player_pos - pos
 		var dist := to_player.length()
 		var reach := r + Player.RADIUS + 2.0
@@ -1607,7 +1748,12 @@ func _physics_process(delta: float) -> void:
 						push += diff / d * (min_dist - d)
 		# Estáticos (candados...): no se mueven ni se dejan empujar; es el jugador quien choca con ellos.
 		if speeds[i] <= 0.0:
-			if dist < reach and dist > 0.001:
+			if multi:
+				for other in players:
+					var off := other.global_position - pos
+					if off.length() < reach and off.length() > 0.001:
+						other.global_position = pos + off.normalized() * reach
+			elif dist < reach and dist > 0.001:
 				player.global_position = pos + to_player / dist * reach
 			i += 1
 			continue
@@ -1852,8 +1998,9 @@ func _resolve_heavy(i: int) -> void:
 	var radius := _heavy_radius(i)
 	var damage := damages[i] * HEAVY_DAMAGE
 	_flashes_fx.append({"type": "circle", "pos": pos, "radius": radius, "time": 0.0, "color": TELEGRAPH})
-	if player and pos.distance_to(player.global_position) <= radius + Player.RADIUS:
-		_hit_player(i, damage)
+	for victim in foes():
+		if pos.distance_to(victim.global_position) <= radius + Player.RADIUS:
+			_hit_player(i, damage, victim)
 	_damage_allies_near(pos, radius, damage)
 	if player and pos.distance_to(player.global_position) < 700.0:
 		player.camera_shake(5.0, 0.22)
@@ -1930,8 +2077,9 @@ func _resolve_attack(i: int, atk: Dictionary, player_pos: Vector2) -> void:
 		"slam":
 			var radius := float(atk.get("radius", 100.0))
 			_flashes_fx.append({"type": "circle", "pos": pos, "radius": radius, "time": 0.0, "color": Color(atk.get("color", "c86030"))})
-			if pos.distance_to(player.global_position) <= radius + Player.RADIUS:
-				_hit_player(i, damage)
+			for victim in foes():
+				if pos.distance_to(victim.global_position) <= radius + Player.RADIUS:
+					_hit_player(i, damage, victim)
 			_damage_allies_near(pos, radius, damage)
 			if atk.has("pool"):   # el golpe deja un charco (condensador que revienta)
 				var pd: Dictionary = atk["pool"]
@@ -1942,9 +2090,10 @@ func _resolve_attack(i: int, atk: Dictionary, player_pos: Vector2) -> void:
 			var half := deg_to_rad(float(atk.get("angle", 60.0))) / 2.0
 			_flashes_fx.append({"type": "cone", "pos": pos, "dir": dir, "radius": radius, "half": half, "time": 0.0,
 				"color": Color(atk.get("color", "e0652f"))})
-			var to := player.global_position - pos
-			if to.length() <= radius + Player.RADIUS and absf(dir.angle_to(to)) <= half + 0.15:
-				_hit_player(i, damage)
+			for victim in foes():
+				var to := victim.global_position - pos
+				if to.length() <= radius + Player.RADIUS and absf(dir.angle_to(to)) <= half + 0.15:
+					_hit_player(i, damage, victim)
 			for k in allies.size():
 				var to_ally: Vector2 = allies[k]["pos"] - pos
 				if to_ally.length() <= radius + 12.0 and absf(dir.angle_to(to_ally)) <= half + 0.15:
@@ -2078,9 +2227,10 @@ func _update_projectiles(delta: float) -> void:
 		return
 	var still: Array[Dictionary] = []
 	for pr in projectiles:
-		if pr.has("homing") and player:
+		var prey: Player = nearest_player(pr["pos"]) if pr.has("homing") else null
+		if prey != null:
 			# Orbe perseguidor: gira poco a poco hacia el jugador (se le puede esquivar tras una cobertura).
-			var want: Vector2 = (player.global_position - pr["pos"]).normalized()
+			var want: Vector2 = (prey.global_position - pr["pos"]).normalized()
 			var vel: Vector2 = pr["vel"]
 			var turn := clampf(vel.angle_to(want), -float(pr["homing"]) * delta, float(pr["homing"]) * delta)
 			pr["vel"] = vel.rotated(turn)
@@ -2090,17 +2240,21 @@ func _update_projectiles(delta: float) -> void:
 		pr["life"] -= delta * tempo
 		var p: Vector2 = pr["pos"]
 		var gone: bool = pr["life"] <= 0.0
-		if not gone and player and player.is_alive() and p.distance_to(player.global_position) <= pr["radius"] + Player.RADIUS:
-			var src := index_of(int(pr.get("src", -1)))
-			if src != -1:
-				_note_hitter(src)
-			player.take_damage(pr["damage"])
-			if pr.has("status"):
-				apply_status_to_player(pr["status"])
-			if pr.has("dot_dps"):
-				player.apply_dot("golpe_%d" % (Sim.randi() % 3), pr["dot_dps"], pr["dot_time"], pr.get("dot_kind", "fire"))
-			_flashes_fx.append({"type": "circle", "pos": p, "radius": 16.0, "time": 0.0, "color": pr["color"]})
-			gone = true
+		if not gone:
+			for victim in foes():
+				if p.distance_to(victim.global_position) > pr["radius"] + Player.RADIUS:
+					continue
+				var src := index_of(int(pr.get("src", -1)))
+				if src != -1 and victim == player:
+					_note_hitter(src)
+				victim.take_damage(pr["damage"])
+				if pr.has("status"):
+					apply_status_to_player(pr["status"], victim)
+				if pr.has("dot_dps"):
+					victim.apply_dot("golpe_%d" % (Sim.randi() % 3), pr["dot_dps"], pr["dot_time"], pr.get("dot_kind", "fire"))
+				_flashes_fx.append({"type": "circle", "pos": p, "radius": 16.0, "time": 0.0, "color": pr["color"]})
+				gone = true
+				break
 		if not gone and not allies.is_empty() and _damage_allies_near(p, pr["radius"], pr["damage"], true):
 			_flashes_fx.append({"type": "circle", "pos": p, "radius": 16.0, "time": 0.0, "color": pr["color"]})
 			gone = true
@@ -2125,8 +2279,9 @@ func _update_pools(delta: float) -> void:
 		pool["life"] -= delta
 		if pool["life"] <= 0.0:
 			continue
-		if player and player.is_alive() and (pool["pos"] as Vector2).distance_to(player.global_position) <= pool["radius"] + Player.RADIUS * 0.5:
-			player.apply_dot("charco", pool["dps"], 0.6, pool["kind"])
+		for victim in foes():
+			if (pool["pos"] as Vector2).distance_to(victim.global_position) <= pool["radius"] + Player.RADIUS * 0.5:
+				victim.apply_dot("charco", pool["dps"], 0.6, pool["kind"])
 		still.append(pool)
 	pools = still
 
@@ -2162,15 +2317,17 @@ func _update_hazards(delta: float) -> void:
 				continue
 			"break":
 				_flashes_fx.append({"type": "circle", "pos": h["pos"], "radius": h["radius"], "time": 0.0, "color": h["color"]})
-				if player and player.is_alive() and h["pos"].distance_to(player.global_position) <= h["radius"] + Player.RADIUS:
-					player.take_damage(h["damage"])
+				for victim in foes():
+					if h["pos"].distance_to(victim.global_position) <= h["radius"] + Player.RADIUS:
+						victim.take_damage(h["damage"])
 				_damage_allies_near(h["pos"], h["radius"], h["damage"])
 				pools.append({"pos": h["pos"], "radius": h["radius"], "life": h["hole_time"], "total": h["hole_time"], "dps": h["hole_dps"],
 					"kind": "chaos", "color": Color("0a0810"), "pit": true, "seed": h["seed"]})
 				continue
 		_flashes_fx.append({"type": "circle", "pos": h["pos"], "radius": h["radius"], "time": 0.0, "color": h["color"]})
-		if player and player.is_alive() and h["pos"].distance_to(player.global_position) <= h["radius"] + Player.RADIUS:
-			player.take_damage(h["damage"])
+		for victim in foes():
+			if h["pos"].distance_to(victim.global_position) <= h["radius"] + Player.RADIUS:
+				victim.take_damage(h["damage"])
 		_damage_allies_near(h["pos"], h["radius"], h["damage"])
 		if h.has("pool"):
 			var pool: Dictionary = h["pool"]
@@ -2190,10 +2347,11 @@ static func in_safe_zone(h: Dictionary, p: Vector2) -> bool:
 
 func _resolve_safe_zones(h: Dictionary) -> void:
 	_flashes_fx.append({"type": "circle", "pos": h["pos"], "radius": h["radius"], "time": 0.0, "color": h["color"]})
-	if player and player.is_alive() and h["pos"].distance_to(player.global_position) <= h["radius"] and not in_safe_zone(h, player.global_position):
-		player.take_damage(h["damage"])
-		if player:
-			player.camera_shake(6.0, 0.4)
+	for victim in foes():
+		if h["pos"].distance_to(victim.global_position) <= h["radius"] and not in_safe_zone(h, victim.global_position):
+			victim.take_damage(h["damage"])
+			if victim == player:
+				player.camera_shake(6.0, 0.4)
 	for k in range(allies.size() - 1, -1, -1):
 		var ap: Vector2 = allies[k]["pos"]
 		if ap.distance_to(h["pos"]) <= h["radius"] and not in_safe_zone(h, ap):
@@ -2228,8 +2386,9 @@ func _update_channels(delta: float) -> void:
 			"shield":
 				phase_shield[ch["boss_id"]] = maxf(float(phase_shield.get(ch["boss_id"], 0.0)), float(ch["amount"]))
 			"nova":
-				if player and player.is_alive() and positions[bi].distance_to(player.global_position) <= float(ch["radius"]) + Player.RADIUS:
-					player.take_damage(ch["damage"])
+				for victim in foes():
+					if positions[bi].distance_to(victim.global_position) <= float(ch["radius"]) + Player.RADIUS:
+						victim.take_damage(ch["damage"])
 				_damage_allies_near(positions[bi], float(ch["radius"]), ch["damage"])
 		_flashes_fx.append({"type": "circle", "pos": positions[bi], "radius": radii[bi] * 2.5 if ch["effect"] != "nova" else float(ch["radius"]), "time": 0.0, "color": c})
 		Sfx.play("wave", -6.0)
@@ -2246,10 +2405,10 @@ func _resolve_beam(h: Dictionary) -> void:
 	var a: Vector2 = h["pos"]
 	var b: Vector2 = a + h["dir"] * h["length"]
 	_flashes_fx.append({"type": "beam", "pos": a, "end": b, "radius": h["radius"], "time": 0.0, "color": h["color"]})
-	if player and player.is_alive():
-		var p := Geometry2D.get_closest_point_to_segment(player.global_position, a, b)
-		if p.distance_to(player.global_position) <= h["radius"] + Player.RADIUS:
-			player.take_damage(h["damage"])
+	for victim in foes():
+		var p := Geometry2D.get_closest_point_to_segment(victim.global_position, a, b)
+		if p.distance_to(victim.global_position) <= h["radius"] + Player.RADIUS:
+			victim.take_damage(h["damage"])
 	var bi := index_of(h["boss_id"])
 	if bi != -1:
 		var q := Geometry2D.get_closest_point_to_segment(positions[bi], a, b)
@@ -2339,8 +2498,8 @@ func sprite_frame(i: int, type_row: int, now: float) -> Vector2:
 	var look := moved
 	if windups[i] > 0.0 or dashes[i] > 0.0:
 		look = attack_dirs[i]
-	elif player != null and positions[i].distance_squared_to(player.global_position) < aggro_range * aggro_range:
-		look = player.global_position - positions[i]
+	elif player != null and positions[i].distance_squared_to(target_of(i).global_position) < aggro_range * aggro_range:
+		look = target_of(i).global_position - positions[i]
 	var dir := EnemySheet.dir_for(look)
 	var column: int
 	if dashes[i] > 0.0 or (not _lunges.is_empty() and _lunges.has(id)):

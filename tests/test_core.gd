@@ -40,6 +40,7 @@ func _initialize() -> void:
 	_test_experience()
 	_test_enemies()
 	_test_sim_seed()
+	_test_many_players()
 	_test_input_map()
 	_test_item_data()
 	_test_item_generation()
@@ -374,6 +375,98 @@ func _test_enemies() -> void:
 	_check(em.positions.has(Vector2(1000, 0)) and em.positions.has(Vector2(10, 0)), "swap-remove conserva los datos")
 	em.clear_all()
 	_check(em.count() == 0 and em.names.size() == 0, "clear_all vacía todos los arrays")
+	em.free()
+
+
+## T255: con varios jugadores, cada enemigo elige a quién persigue (el más cercano, sin
+## cambiar a cada momento y acordándose de quién le pegó) y las áreas alcanzan a todos.
+func _test_many_players() -> void:
+	Sim.seed_session(11)
+	var em := EnemyManager.new()
+	var made: Array[Player] = []
+	for k in 2:
+		var p: Player = load("res://scenes/game/player.tscn").instantiate()
+		root.add_child(p)
+		p.setup(_new_character(), em)
+		made.append(p)
+	var a := made[0]
+	var b := made[1]
+	a.global_position = Vector2(0, 0)
+	b.global_position = Vector2(1000, 0)
+	em.player = a
+	var bug := em.type_index_of("bug")
+	var near_a := em.spawn(Vector2(100, 0), Rarity.Enemy.NORMAL, bug)
+	var near_b := em.spawn(Vector2(900, 0), Rarity.Enemy.NORMAL, bug)
+	var middle := em.spawn(Vector2(460, 0), Rarity.Enemy.NORMAL, bug)
+	for i in em.count():
+		em.lives[i] = 1.0e6
+		em.max_lives[i] = 1.0e6
+	# Con un jugador: siempre él, y sin apuntar nada en el enemigo.
+	_check(em.players.size() == 1 and em.target_of(em.index_of(near_b)) == a and not (em.traits[em.index_of(near_b)] as Dictionary).has("foe")
+		and em.foes() == [a] and em.nearest_player(Vector2(900, 0)) == a, "con un jugador, el objetivo es él y nada cambia")
+	# Entra el segundo.
+	em.add_player(b)
+	em.add_player(b)
+	_check(em.players == [a, b], "el segundo jugador entra una sola vez, detrás del local")
+	_check(em.target_of(em.index_of(near_a)) == a and em.target_of(em.index_of(near_b)) == b and em.target_of(em.index_of(middle)) == a,
+		"cada enemigo va a por el jugador más cercano")
+	var count := em.targets_count()
+	_check(count[a] == 2 and count[b] == 1, "se reparten entre los dos (%s)" % str(count.values()))
+	# No cambia a cada momento: otro un poco más cerca no basta; claramente más cerca, sí.
+	b.global_position = Vector2(460 + 420, 0)
+	em._clock += 5.0
+	_check(em.target_of(em.index_of(middle)) == a, "otro jugador un poco más cerca no le hace cambiar de objetivo")
+	b.global_position = Vector2(460 + 200, 0)
+	_check(em.target_of(em.index_of(middle)) == a, "ni se lo replantea antes de tiempo")
+	em._clock += 5.0
+	_check(em.target_of(em.index_of(middle)) == b, "claramente más cerca, cambia")
+	# Memoria de agresor: quien le pega pesa más aunque esté algo más lejos.
+	b.global_position = Vector2(1400, 0)
+	em._clock += 5.0
+	_check(em.target_of(em.index_of(middle)) == a, "si su objetivo se aleja mucho, vuelve al más cercano")
+	b.global_position = Vector2(1000, 0)
+	em.attacker = b
+	em.hit_in_radius(Vector2(460, 0), 30.0, 5.0, 5.0, 0.0, 150.0)
+	em.attacker = null
+	em._clock += 1.5
+	_check(em.target_of(em.index_of(middle)) == b, "se acuerda de quién le pegó y va a por él")
+	em._clock += EnemyManager.GRUDGE_TIME + 1.0
+	_check(em.target_of(em.index_of(middle)) == b, "y no lo suelta mientras el otro no esté claramente más cerca")
+	a.global_position = Vector2(300, 0)
+	em._clock += 2.0
+	_check(em.target_of(em.index_of(middle)) == a, "pasado el rencor, vuelve a contar la distancia")
+	a.global_position = Vector2(0, 0)
+	# Un golpe dirigido va a su objetivo; un área, a todos los que pille.
+	var life_a := a.life
+	var life_b := b.life
+	for k in 12:
+		em._hit_player(em.index_of(near_b), 3.0)
+	_check(b.life < life_b and is_equal_approx(a.life, life_a), "el golpe de un enemigo es para su objetivo, no para el jugador local")
+	a.refill()
+	b.refill()
+	b.global_position = Vector2(60, 0)
+	for k in 12:
+		em.hazards.append({"pos": Vector2(30, 0), "radius": 200.0, "time": 0.0, "delay": 0.0, "damage": 2.0, "color": Color.WHITE})
+	em._update_hazards(0.1)
+	_check(a.life < a.max_life() and b.life < b.max_life(), "un área de un jefe alcanza a todos los jugadores que estén dentro")
+	a.refill()
+	b.refill()
+	for k in 12:
+		em.projectiles.append({"pos": Vector2(60, 0), "vel": Vector2.ZERO, "damage": 2.0, "radius": 8.0, "life": 1.0, "color": Color.WHITE})
+	em._update_projectiles(0.01)
+	_check(b.life < b.max_life() and is_equal_approx(a.life, a.max_life()) and em.projectiles.size() < 12, "un proyectil le da al jugador que toca, sea quien sea")
+	# Un jugador caído deja de ser objetivo.
+	b.global_position = Vector2(1000, 0)
+	b.life = 0.0
+	em._clock += 5.0
+	_check(em.target_of(em.index_of(near_b)) == a and em.foes() == [a] and em.nearest_player(Vector2(990, 0)) == a, "a un jugador caído no lo persigue nadie")
+	b.refill()
+	# Se va: vuelve a ser cosa de uno.
+	em.remove_player(b)
+	em.remove_player(a)
+	_check(em.players == [a] and em.target_of(em.index_of(near_b)) == a, "al irse el otro, todo vuelve al jugador local (que no se puede quitar)")
+	for p in made:
+		p.queue_free()
 	em.free()
 
 

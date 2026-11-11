@@ -352,6 +352,12 @@ func _update_gc(e: Dictionary, pp: Vector2, delta: float) -> void:
 			if zone.player and not hit.has("player") and absf(gc_coord(e, pp) - line) < GC_BAND:
 				hit["player"] = true
 				zone.player.take_damage(zone.player.max_life() * GC_PLAYER_DAMAGE)   # la esquiva lo evita
+			if enemies and enemies.players.size() > 1:   # T255: la barrida pasa por todos
+				for other in enemies.players:
+					var key := "player_%d" % other.get_instance_id()
+					if other != zone.player and is_instance_valid(other) and not hit.has(key) and absf(gc_coord(e, other.global_position) - line) < GC_BAND:
+						hit[key] = true
+						other.take_damage(other.max_life() * GC_PLAYER_DAMAGE)
 			if enemies:
 				for i in range(enemies.positions.size() - 1, -1, -1):
 					if enemies.rarities[i] == Rarity.Enemy.UNIQUE or hit.has(enemies.ids[i]):

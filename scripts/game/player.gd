@@ -603,8 +603,13 @@ var _still_time := 0.0
 
 # --- Bucle ---
 
+## Un jugador que no es el de este equipo (T255): no lee el teclado, el ratón ni el mando,
+## y no lleva la cámara. Se mueve con `move_to` (o lo que le llegue por la red más adelante).
+var puppet := false
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if controls_locked:
+	if controls_locked or puppet:
 		return
 	var mb := event as InputEventMouseButton
 	if mb and mb.button_index == MOUSE_BUTTON_LEFT:
@@ -644,7 +649,7 @@ func _physics_process(delta: float) -> void:
 	safe_mode_window = maxf(0.0, safe_mode_window - delta)
 	safe_mode_cooldown = maxf(0.0, safe_mode_cooldown - delta)
 	# Por sondeo (no por evento): el gatillo del mando manda muchos eventos al apretarlo.
-	if InputMap.has_action(&"dodge") and Input.is_action_just_pressed(&"dodge") and not Gamepad.menu_cursor and not UiStyle.typing():
+	if not puppet and InputMap.has_action(&"dodge") and Input.is_action_just_pressed(&"dodge") and not Gamepad.menu_cursor and not UiStyle.typing():
 		dodge()
 	if dodge_charges < max_dodge_charges():
 		dodge_charges = minf(float(max_dodge_charges()), dodge_charges + delta / dodge_recharge_time())
@@ -657,10 +662,10 @@ func _physics_process(delta: float) -> void:
 		_walk_phase = -1.0
 		return
 
-	var dir := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down") if not Gamepad.menu_cursor and not UiStyle.typing() else Vector2.ZERO
-	if dir == Vector2.ZERO:
+	var dir := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down") if not puppet and not Gamepad.menu_cursor and not UiStyle.typing() else Vector2.ZERO
+	if dir == Vector2.ZERO and not puppet:
 		dir = Touch.stick   # el joystick táctil (T107), como el stick del mando
-	if _move_held and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+	if _move_held and (puppet or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
 		_move_held = false  # se soltó el botón mientras otra cosa tenía el foco
 	if dir != Vector2.ZERO:
 		_move_toggled = false   # el teclado o el stick mandan
@@ -689,7 +694,8 @@ func _physics_process(delta: float) -> void:
 		var before := maxf(_walk_phase, 0.0)
 		_walk_phase = fmod(before + moved * delta / STRIDE * PI, TAU)
 		if int(before / PI) != int(_walk_phase / PI):
-			SoundMap.play_step()   # cada pisada, según el suelo (T77)
+			if not puppet:
+				SoundMap.play_step()   # cada pisada, según el suelo (T77)
 			if character and Achievements.equipped(character, "steps") != "":
 				_step_marks.append({"pos": global_position + Vector2(Sim.fx.randf_range(-5.0, 5.0), RADIUS * 0.6), "t": STEP_MARK_TIME})   # una pisada
 	else:
@@ -820,15 +826,19 @@ func take_damage(amount: float) -> void:
 	_since_damage = 0.0
 	_hurt_time = 0.12
 	_flinch = FLINCH_TIME
-	if amount > max_life() * 0.08:
+	if amount > max_life() * 0.08 and not puppet:
 		camera_shake(clampf(amount / max_life() * 30.0, 2.0, 9.0), 0.18)   # cuanto más duele, más tiembla
 		Haptics.pulse("hit")
-	Sfx.play("player_hurt", -4.0)
+	if not puppet:
+		Sfx.play("player_hurt", -4.0)
 	hit_taken.emit()
 	var thorns := _stat(Stat.THORNS)
 	if thorns > 0.0 and enemies != null:
-		# Espinas: el golpe recibido se devuelve a quien esté cerca.
+		# Espinas: el golpe recibido se devuelve a quien esté cerca (y es mío, T255).
+		var was := enemies.attacker
+		enemies.attacker = self
 		enemies.hit_in_radius(global_position, 110.0, thorns, thorns * 1.3, 0.0, 100.0)
+		enemies.attacker = was
 	if barrier > 0.0:
 		var blocked := minf(barrier, amount)
 		barrier -= blocked

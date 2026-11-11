@@ -149,6 +149,10 @@ func _run() -> void:
 		get_window().size = Vector2i(1600, 900)
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("titere"):
+		await _capture_puppet()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("sin_pausa"):
 		await _capture_no_pause()
 		get_tree().quit()
@@ -3803,6 +3807,84 @@ func _capture_safe_area() -> void:
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 	world.queue_free()
+
+
+## Los enemigos conocen a todos los jugadores (T255): una zona de combate con un segundo
+## jugador títere, quieto a un lado; veinte enemigos en medio se reparten entre los dos,
+## y los dos reciben golpes. Solo, todos van a por el jugador local.
+func _capture_puppet() -> void:
+	var gd: Node = get_node("/root/GameData")
+	var ids: Array = (gd.classes as Array).map(func(cd: Dictionary) -> StringName: return StringName(cd["id"]))
+	var c: CharacterData = gd.create_character("Maven", ids[0], CharacterAppearance.default(), false)
+	c.flags["zone"] = "zona1"
+	c.flags["tutorial_step"] = 99
+	c.flags["tutorial_seen_done"] = true
+	c.level = 12
+	gd.current_character = c
+	var world: Node = load("res://scenes/game/world.tscn").instantiate()
+	_swap(world)
+	world.set("_since_save", -9999.0)
+	await _wait(3.0)
+	var ui: GameUI = world.get("ui")
+	if ui.is_choosing():
+		ui.call("_on_choice_picked", "", func(_s: String) -> void: pass)
+	get_tree().paused = false
+	var player: Player = world.get("player")
+	var em: EnemyManager = world.get("enemies")
+	var zone: Zone = world.get("zone")
+	em.clear_all()
+	var p := player.global_position
+	var bug := em.type_index_of("bug")
+	var bad := 0
+	# Solo: los veinte van a por mí.
+	for k in 20:
+		var id := em.spawn(zone.free_spot_near(p + Vector2(130 + (k % 5) * 55, -90 + (k / 5) * 60)), Rarity.Enemy.NORMAL if k % 5 else Rarity.Enemy.SPECIAL, bug)
+		em.damages[em.index_of(id)] *= 0.15   # (que la pelea dure lo que la captura)
+	await get_tree().process_frame
+	var ok: bool = em.players.size() == 1 and int(em.targets_count()[player]) == em.count()
+	bad += 0 if ok else 1
+	print("títere · solo: %s" % ("los %d enemigos van a por el jugador" % em.count() if ok else "FALLA"))
+	# Entra el títere, al otro lado del grupo.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var other_c: CharacterData = gd.create_character("Lain", ids[3 % ids.size()], CharacterAppearance.random(rng), false)
+	other_c.level = 12
+	gd.current_character = c
+	var puppet: Player = world.call("add_puppet", other_c, zone.free_spot_near(p + Vector2(480, 0)))
+	player.invulnerable = false
+	var life_me := player.life
+	var life_other := puppet.life
+	await get_tree().process_frame
+	var split: Dictionary = em.targets_count()
+	ok = em.players.size() == 2 and int(split[player]) > 0 and int(split[puppet]) > 0 and int(split[player]) + int(split[puppet]) == em.count()
+	bad += 0 if ok else 1
+	print("títere · dos jugadores: %s" % ("%d a por mí y %d a por el títere" % [split[player], split[puppet]] if ok else "FALLA (%s)" % str(split.values())))
+	_save("255_reparto")
+	var t0 := Time.get_ticks_msec()
+	var changes := 0
+	var last: Dictionary = {}
+	while Time.get_ticks_msec() - t0 < 3500:
+		await get_tree().process_frame
+		for i in em.count():
+			var who := em.target_of(i)
+			if last.has(em.ids[i]) and last[em.ids[i]] != who:
+				changes += 1
+			last[em.ids[i]] = who
+	ok = player.life < life_me and puppet.life < life_other and puppet.is_alive() == (puppet.life > 0.0)
+	bad += 0 if ok else 1
+	print("títere · pelea: %s" % ("los dos reciben golpes (yo %d → %d, el títere %d → %d)" % [life_me, player.life, life_other, puppet.life] if ok else "FALLA (yo %d → %d, el títere %d → %d)" % [life_me, player.life, life_other, puppet.life]))
+	ok = changes <= em.count()
+	bad += 0 if ok else 1
+	print("títere · objetivos: %s" % ("%d cambios de objetivo en 3,5 s entre %d enemigos (no bailan)" % [changes, em.count()] if ok else "FALLA (%d cambios)" % changes))
+	_save("255_pelea")
+	# Se va el títere: todos vuelven a por mí.
+	world.call("remove_puppet", puppet)
+	await _wait(0.3)
+	ok = em.players.size() == 1 and (em.count() == 0 or int(em.targets_count()[player]) == em.count())
+	bad += 0 if ok else 1
+	print("títere · se va: %s" % ("todo vuelve a ser de uno" if ok else "FALLA"))
+	world.set("_since_save", -9999.0)
+	print("títere: %d con problemas" % bad)
 
 
 ## En grupo el mundo no se para (T254): solo, el menú de pausa para el árbol; con una
