@@ -138,6 +138,19 @@ func sign_out() -> Dictionary:
 	return {"ok": true}
 
 
+## Borra la cuenta y todo lo que tiene en la nube (T241; la función `borrar_mi_cuenta`
+## de tools/nube/esquema.sql). Lo guardado en este dispositivo no se toca. Si sale
+## bien, la sesión se cierra aquí.
+func delete_account() -> Dictionary:
+	if not signed_in():
+		return fail("sin_sesion")
+	var r: Dictionary = await _send(HTTPClient.METHOD_POST, "/rest/v1/rpc/borrar_mi_cuenta", {}, true)
+	if not r["ok"]:
+		return r
+	_set_session({})
+	return {"ok": true}
+
+
 ## Manda el correo de «olvidé mi contraseña».
 func recover(mail: String) -> Dictionary:
 	if check_credentials(mail, "x".repeat(PASSWORD_MIN)) != "":

@@ -1,0 +1,42 @@
+# Mantiene despierto el proyecto de Supabase (T241): el plan gratuito pausa un proyecto
+# tras una semana sin actividad. Dos veces por semana se hace una consulta mínima a la
+# tabla de piezas con la clave pública (sin sesión devuelve una lista vacía).
+#
+# Para que funcione (una sola vez, en GitHub → Settings → Secrets and variables → Actions
+# → Variables):
+#   NUBE_URL            https://TU-PROYECTO.supabase.co
+#   NUBE_CLAVE_PUBLICA  la clave pública (publishable / anon), nunca la secreta
+# Los flujos programados solo corren desde la rama principal del repositorio.
+# Se puede lanzar a mano desde la pestaña Actions («Run workflow») para probarlo.
+
+name: Mantener la nube despierta
+
+on:
+  schedule:
+    - cron: "17 6 * * 1,4"   # lunes y jueves, 06:17 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  consulta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Consulta mínima a la tabla de piezas
+        env:
+          NUBE_URL: ${{ vars.NUBE_URL }}
+          NUBE_CLAVE_PUBLICA: ${{ vars.NUBE_CLAVE_PUBLICA }}
+        run: |
+          if [ -z "$NUBE_URL" ] || [ -z "$NUBE_CLAVE_PUBLICA" ]; then
+            echo "Faltan las variables NUBE_URL y NUBE_CLAVE_PUBLICA del repositorio."
+            exit 1
+          fi
+          case "$NUBE_CLAVE_PUBLICA" in
+            sb_secret_*) echo "Esa es una clave secreta: aquí va la pública."; exit 1 ;;
+          esac
+          codigo=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 30 \
+            -H "apikey: $NUBE_CLAVE_PUBLICA" \
+            "$NUBE_URL/rest/v1/piezas?select=id&limit=1")
+          echo "La nube respondió $codigo"
+          test "$codigo" = "200"

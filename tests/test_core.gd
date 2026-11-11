@@ -782,6 +782,36 @@ func _test_cloud_client() -> void:
 	_check(panel.status_text() == CloudClient.ERRORS["sin_red"] and not panel._submit_button.disabled, "cuenta: sin red lo dice y deja reintentar")
 	panel.free()
 	_test_cloud_sync(server, make)
+	# Tus datos son tuyos (T241): borrar la cuenta se lleva sus piezas y cierra la sesión;
+	# las de otra cuenta siguen; y la ventana lo ofrece con su aviso y explica qué se guarda.
+	var fay: CloudClient = make.call()
+	fay.session_path = "user://test_sesion_fay.dat"
+	fay.call("sign_up", "fay@ejemplo.com", "clave-de-fay")
+	fay.call("upload_piece", SavePackage.piece("stash", "stash", {"version": 3, "tabs": []}))
+	var gus: CloudClient = make.call()
+	gus.session_path = "user://test_sesion_gus.dat"
+	gus.call("sign_up", "gus@ejemplo.com", "clave-de-gus")
+	gus.call("upload_piece", SavePackage.piece("stash", "stash", {"version": 3, "tabs": []}))
+	_check((make.call() as CloudClient).call("delete_account")["error"] == "sin_sesion", "datos: sin sesión no se borra ninguna cuenta")
+	var fay_ui := AccountPanel.new(fay)
+	_check(fay_ui.find_children("*", "Button", true, false).any(func(b: Button) -> bool: return b.text == "Borrar mi cuenta…")
+		and AccountPanel.PRIVACY.size() >= 4, "datos: la ventana ofrece borrar la cuenta y explica qué se guarda")
+	server.fail_result = HTTPRequest.RESULT_CANT_CONNECT
+	server.fail_times = 1
+	fay_ui.call("delete_account")
+	_check(fay.signed_in() and fay_ui.status_text().contains("sigue como estaba"), "datos: sin red no se borra nada y se dice")
+	fay_ui.call("delete_account")
+	_check(not fay.signed_in() and not FileAccess.file_exists("user://test_sesion_fay.dat") and fay_ui._email != null
+		and fay_ui.status_text().begins_with("Cuenta borrada"), "datos: borrar la cuenta cierra la sesión y vuelve al formulario")
+	_check((make.call() as CloudClient).call("sign_in", "fay@ejemplo.com", "clave-de-fay")["error"] == "credenciales", "datos: la cuenta borrada ya no existe")
+	_check(gus.call("list_pieces")["pieces"].size() == 1, "datos: las piezas de otra cuenta siguen en su sitio")
+	fay_ui.free()
+	gus.call("sign_out")
+	var sql := FileAccess.get_file_as_string("res://tools/nube/esquema.sql")
+	_check(sql.contains("enable row level security") and sql.contains("auth.uid()) = user_id") and sql.contains("pg_column_size(data) <=")
+		and sql.contains("borrar_mi_cuenta") and sql.contains("from public, anon") and sql.contains("delete from auth.users where id = auth.uid()"),
+		"datos: el esquema lleva la regla por fila, el tope de tamaño y el borrado solo de la cuenta propia")
+	_check(FileAccess.file_exists("res://docs/privacidad.md") and FileAccess.get_file_as_string("res://.gitignore").contains("nube.cfg"), "datos: privacidad escrita y nube.cfg fuera de git")
 	var unset := CloudClient.new(null, "", "")
 	unset._url = ""
 	unset._key = ""

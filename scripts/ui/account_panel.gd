@@ -119,6 +119,13 @@ func _build_form() -> void:
 		forgot.pressed.connect(recover)
 		_box.add_child(forgot)
 	_box.add_child(_note("Jugar sin cuenta sigue igual. La cuenta solo sirve para guardar tu partida en la nube y seguirla en otro dispositivo."))
+	var privacy := Button.new()
+	privacy.text = "Qué se guarda y cómo borrarlo"
+	privacy.flat = true
+	privacy.custom_minimum_size.y = 40
+	privacy.add_theme_color_override("font_color", UiStyle.ACCENT)
+	privacy.pressed.connect(open_privacy)
+	_box.add_child(privacy)
 
 
 func _build_signed_in() -> void:
@@ -147,6 +154,18 @@ func _build_signed_in() -> void:
 	var out := UiStyle.button("Cerrar sesión", sign_out, 0)
 	out.custom_minimum_size.y = 48
 	_box.add_child(out)
+	var row2 := HBoxContainer.new()
+	row2.add_theme_constant_override("separation", 8)
+	_box.add_child(row2)
+	var privacy := UiStyle.button("Qué se guarda", open_privacy, 0)
+	privacy.custom_minimum_size.y = 44
+	privacy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row2.add_child(privacy)
+	var erase := UiStyle.button("Borrar mi cuenta…", ask_delete_account, 0)
+	erase.custom_minimum_size.y = 44
+	erase.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	erase.add_theme_color_override("font_color", UiStyle.DANGER)
+	row2.add_child(erase)
 
 
 func _field(placeholder: String, text: String) -> LineEdit:
@@ -264,6 +283,60 @@ func save_device_name() -> void:
 	_device.text = SaveMeta.device_name()
 	_device.release_focus()
 	_say("Este dispositivo ahora se llama «%s»." % SaveMeta.device_name(), true)
+
+
+## Lo mismo que docs/privacidad.md, corto y dentro del juego (T241).
+const PRIVACY := [
+	["Qué se guarda", "Tu correo (para entrar) y tu partida: los personajes, el alijo y los récords del espacio de guardado que subas, con la fecha y el nombre que le pusiste a cada dispositivo."],
+	["Qué no", "Tu contraseña no se guarda en el juego ni la vemos: el servicio de cuentas solo conserva una huella. No se recogen contactos, ubicación, publicidad ni lo que haces mientras juegas."],
+	["Dónde", "En Supabase, el servicio de cuentas y base de datos que usa el juego. Cada cuenta solo puede leer y escribir lo suyo."],
+	["Cómo borrarlo", "«Borrar mi cuenta…» borra la cuenta y todo lo que tiene en la nube, en el momento y sin vuelta atrás. Lo que hay guardado en tus dispositivos se queda en ellos."],
+	["Sin cuenta", "El juego funciona igual y no envía nada de tu partida a ningún sitio."],
+]
+
+
+func open_privacy() -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	box.custom_minimum_size.x = WIDTH + 80.0
+	for pair in PRIVACY:
+		box.add_child(UiStyle.label(pair[0], 16, UiStyle.ACCENT))
+		var text := UiStyle.label(pair[1], 14, UiStyle.TEXT)
+		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text.custom_minimum_size.x = WIDTH + 80.0
+		box.add_child(text)
+	var win := UiWindow.new()
+	win.title = "Tus datos"
+	win.subtitle = "Corto y sin letra pequeña"
+	win.set_content(box)
+	win.close_requested.connect(win.queue_free)
+	add_child(win)
+
+
+## Aviso serio antes de borrar la cuenta (UiModal en rojo; la opción segura, con el foco).
+func ask_delete_account() -> void:
+	if _busy or cloud == null or not cloud.signed_in():
+		return
+	UiModal.open(self, {"title": "Borrar mi cuenta",
+		"text": "¿Borrar la cuenta %s y todo lo que tiene en la nube?" % cloud.email(),
+		"note": "Sin git revert: la cuenta y las partidas de la nube desaparecen ahora mismo. Lo que hay guardado en este dispositivo se queda aquí.",
+		"ok": "Borrar para siempre", "cancel": "Mejor no", "danger": true}, delete_account)
+
+
+func delete_account() -> void:
+	if _busy:
+		return
+	_busy = true
+	_say("Borrando la cuenta…", true)
+	var r: Dictionary = await cloud.delete_account()
+	if not is_instance_valid(self):
+		return
+	_busy = false
+	if not r["ok"]:
+		_say("%s La cuenta sigue como estaba." % r["message"])
+		return
+	refresh()
+	_say("Cuenta borrada, con todo lo que tenía en la nube. Tus partidas de este dispositivo siguen aquí.", true)
 
 
 func sign_out() -> void:

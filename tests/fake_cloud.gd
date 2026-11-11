@@ -77,6 +77,20 @@ func handle(method: int, url: String, headers: PackedStringArray, body: String) 
 			return _reply(204, null) if who != "" else _reply(401, {"error_code": "bad_jwt"})
 		"/auth/v1/recover":
 			return _reply(200, {})
+		"/rest/v1/rpc/borrar_mi_cuenta":
+			if who == "":
+				return _reply(401, {"code": "PGRST301", "message": "JWT expired"})
+			for mail in users.keys():
+				if users[mail]["id"] == who:
+					users.erase(mail)
+			rows.erase(who)   # (el «on delete cascade» de la tabla)
+			for t in tokens.keys():
+				if tokens[t] == who:
+					tokens.erase(t)
+			for t in refresh.keys():
+				if refresh[t] == who:
+					refresh.erase(t)
+			return _reply(204, null)
 		"/rest/v1/piezas":
 			if who == "":
 				return _reply(401, {"code": "PGRST301", "message": "JWT expired"})

@@ -51,3 +51,21 @@ $$;
 drop trigger if exists piezas_tope on public.piezas;
 create trigger piezas_tope before insert on public.piezas
 	for each row execute function public.piezas_tope();
+
+-- «Borrar mi cuenta y mis datos de la nube» (T241), desde el juego:
+--   POST /rest/v1/rpc/borrar_mi_cuenta   (con la sesión de quien la pide)
+-- Borra la cuenta de quien llama y, por el «on delete cascade», todas sus piezas.
+-- Corre con permisos de dueño (hace falta para tocar auth.users), así que solo borra
+-- la fila de auth.uid(): nadie puede borrar la cuenta de otro. Sin sesión no hace nada.
+create or replace function public.borrar_mi_cuenta() returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+	if auth.uid() is null then
+		raise exception 'sin sesion' using errcode = '28000';
+	end if;
+	delete from auth.users where id = auth.uid();
+end;
+$$;
+
+revoke all on function public.borrar_mi_cuenta() from public, anon;
+grant execute on function public.borrar_mi_cuenta() to authenticated;
