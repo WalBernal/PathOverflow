@@ -20,3 +20,6 @@ tools/voces/salida_reparto/
 tools/voces/salida_actos/
 tools/voces/salida_jugador/
 tools/voces/salida_jefes/
+
+# Conexión con el servicio de cuentas (T236): datos de tu proyecto, fuera de git (ver nube.example.cfg)
+nube.cfg
