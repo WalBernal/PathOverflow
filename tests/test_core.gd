@@ -784,6 +784,7 @@ func _test_cloud_client() -> void:
 	_test_cloud_sync(server, make)
 	_test_auto_sync(server, make)
 	_test_conflicts(server, make)
+	_test_offline(server, make)
 	# Tus datos son tuyos (T241): borrar la cuenta se lleva sus piezas y cierra la sesión;
 	# las de otra cuenta siguen; y la ventana lo ofrece con su aviso y explica qué se guarda.
 	var fay: CloudClient = make.call()
@@ -1175,6 +1176,143 @@ func _test_conflicts(server: FakeCloud, make: Callable) -> void:
 	for s in syncs:
 		s.cloud.call("sign_out")
 	wipe.call()
+
+
+## Sin conexión y con mala conexión (T245): un corte en cualquier paso de una subida o de
+## una bajada no deja nada a medias en ningún lado, y lo pendiente sale solo al volver la red.
+func _test_offline(server: FakeCloud, make: Callable) -> void:
+	var settings_before := FileAccess.get_file_as_string(GameSettings.PATH)
+	var a_root := "user://test_off_a/"
+	var b_root := "user://test_off_b/"
+	var copies := "user://test_off_copias"
+	var files := ["user://test_off_a.dat", "user://test_off_b.dat", "user://test_off_base_a.json", "user://test_off_base_b.json"]
+	var wipe := func() -> void:
+		for dir in [a_root, b_root, copies + "/"]:
+			SavePackage._remove_dir(dir.trim_suffix("/"))
+		for f in files.slice(2):
+			if FileAccess.file_exists(f):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+	wipe.call()
+	for f in files.slice(0, 2):
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+	var now := [90_000]
+	var autos: Array[AutoSync] = []
+	for k in 2:
+		var cc: CloudClient = make.call()
+		cc.session_path = files[k]
+		if k == 0:
+			cc.call("sign_up", "juan@ejemplo.com", "clave-de-juan")
+		else:
+			cc.call("sign_in", "juan@ejemplo.com", "clave-de-juan")
+		var auto := AutoSync.new(cc)
+		var root: String = [a_root, b_root][k]
+		auto.root_of = func() -> String: return root
+		auto.ladder_path = root + "ladder.json"
+		auto.base_path = files[2 + k]
+		auto.backups_dir = copies
+		auto.clock = func() -> int: return now[0]
+		autos.append(auto)
+	var a := autos[0]
+	var b := autos[1]
+	var seed_a := func(levels: Array) -> void:
+		for i in levels.size():
+			var prev: Dictionary = CharacterSaves.read("o%d" % i, a_root + "characters")
+			var c := _new_character()
+			c.id = "o%d" % i
+			c.character_name = "Juan %d" % i
+			c.set_level(int(levels[i]))
+			c.sync = SaveMeta.next(prev.get("sync", {}), "a", "a", now[0])
+			CharacterSaves.write(JSON.parse_string(JSON.stringify(c.to_dict())), a_root + "characters")
+	var healthy := func(root: String, n: int) -> bool:
+		var all := CharacterSaves.list_all(root + "characters")
+		if all.size() != n:
+			return false
+		for d in all:
+			if CharacterData.from_dict(d, _classes[0], _tree, _db) == null or not FileAccess.file_exists("%scharacters/%s.json" % [root, d["id"]]):
+				return false
+			if FileAccess.file_exists("%scharacters/%s.json.tmp" % [root, d["id"]]):
+				return false
+		return true
+	var equal := func() -> bool:
+		for i in 3:
+			if SavePackage.hash_of(CharacterSaves.read("o%d" % i, a_root + "characters")) != SavePackage.hash_of(CharacterSaves.read("o%d" % i, b_root + "characters")):
+				return false
+		return true
+	# Cuántas peticiones lleva una subida de tres piezas y una bajada de tres piezas.
+	seed_a.call([5, 6, 7])
+	var before := server.requests.size()
+	a.call("run")
+	var up_requests := server.requests.size() - before
+	before = server.requests.size()
+	b.call("run")
+	var down_requests := server.requests.size() - before
+	_check(up_requests >= 4 and down_requests >= 4 and equal.call(), "cortes: una pasada de tres piezas son varias peticiones (%d y %d)" % [up_requests, down_requests])
+	# Subida cortada en cada petición: nada a medias, y la siguiente pasada termina el trabajo.
+	var up_ok := true
+	for cut in up_requests:
+		now[0] += 1000
+		seed_a.call([10 + cut, 20 + cut, 30 + cut])
+		server.cut_after = cut
+		var r: Dictionary = a.call("run")
+		server.cut_after = -1
+		up_ok = up_ok and not r["ok"] and a.status == AutoSync.OFFLINE and healthy.call(a_root, 3)
+		r = a.call("run")
+		up_ok = up_ok and r["ok"] and a.status == AutoSync.OK
+		r = b.call("run")
+		up_ok = up_ok and r["ok"] and equal.call() and healthy.call(b_root, 3)
+	_check(up_ok, "cortes: una subida cortada en cualquiera de sus %d peticiones se completa en la siguiente pasada" % up_requests)
+	# Bajada cortada en cada petición: este dispositivo no cambia hasta que llega todo.
+	var down_ok := true
+	for cut in down_requests:
+		now[0] += 1000
+		seed_a.call([40 + cut, 50 + cut, 60 + cut])
+		a.call("run")
+		var snapshot: Array = [0, 1, 2].map(func(i: int) -> String: return FileAccess.get_file_as_string("%scharacters/o%d.json" % [b_root, i]))
+		server.cut_after = cut
+		var r: Dictionary = b.call("run")
+		server.cut_after = -1
+		var untouched := true
+		for i in 3:
+			untouched = untouched and FileAccess.get_file_as_string("%scharacters/o%d.json" % [b_root, i]) == snapshot[i]
+		down_ok = down_ok and not r["ok"] and untouched and healthy.call(b_root, 3) and b.status == AutoSync.OFFLINE
+		r = b.call("run")
+		down_ok = down_ok and r["ok"] and equal.call() and healthy.call(b_root, 3)
+	_check(down_ok, "cortes: una bajada cortada en cualquiera de sus %d peticiones no cambia nada hasta que llega todo" % down_requests)
+	# Espera agotada y sesión que caduca justo sin red: tampoco se pierde nada.
+	now[0] += 4000
+	seed_a.call([70, 71, 72])
+	server.fail_result = HTTPRequest.RESULT_TIMEOUT
+	server.fail_times = 1
+	var slow: Dictionary = a.call("run")
+	server.fail_result = HTTPRequest.RESULT_SUCCESS
+	_check(slow["error"] == "tiempo" and a.status == AutoSync.OFFLINE and a.cloud.signed_in() and healthy.call(a_root, 3), "cortes: espera agotada, se queda pendiente y la sesión sigue")
+	# Reintento solo: cada vez más espaciado, y en cuanto hay red sube lo pendiente.
+	_check(AutoSync.retry_delay(1) == 30 and AutoSync.retry_delay(2) == 60 and AutoSync.retry_delay(4) == 240 and AutoSync.retry_delay(9) == AutoSync.RETRY_MAX, "reintento: 30 s, 60, 120... hasta 5 min")
+	_check(not a.retry_due(), "reintento: recién fallado, todavía no toca")
+	now[0] += 29
+	a.tick()
+	_check(a.status == AutoSync.OFFLINE, "reintento: antes de tiempo no se intenta")
+	now[0] += 2
+	server.fail_result = HTTPRequest.RESULT_CANT_CONNECT
+	server.fail_times = 1
+	before = server.requests.size()
+	a.tick()
+	_check(server.requests.size() == before + 1 and a.status == AutoSync.OFFLINE and not a.retry_due(), "reintento: pasado el plazo lo intenta; sin red, espera el doble")
+	now[0] += 61
+	a.tick()
+	_check(a.status == AutoSync.OK and int(a.last["uploaded"]) == 3 and not a.retry_due(), "reintento: al volver la red sube lo pendiente y deja de reintentar")
+	b.call("run")
+	_check(equal.call(), "cortes: al final los dos dispositivos están iguales")
+	a.playing = true
+	_check(not FileAccess.get_file_as_string("res://scripts/ui/title_screen.gd").contains("await GameData.auto_sync()")
+		and not FileAccess.get_file_as_string("res://scripts/ui/main_menu.gd").contains("await GameData.auto_sync()"), "sin red el juego no espera a la nube para arrancar")
+	for auto in autos:
+		auto.cloud.call("sign_out")
+	wipe.call()
+	var settings_file := FileAccess.open(GameSettings.PATH, FileAccess.WRITE)
+	settings_file.store_string(settings_before)
+	settings_file.close()
 
 
 func _test_character_round_trip() -> void:

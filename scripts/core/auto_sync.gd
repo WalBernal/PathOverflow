@@ -106,13 +106,16 @@ func run(downloads := true) -> Dictionary:
 	var r: Dictionary = await make_sync().auto(downloads and not playing, func() -> bool: return not playing)
 	_running = false
 	last = r
+	_last_try = int(clock.call())
+	var offline: bool = not r["ok"] and String(r.get("error", "")) in ["sin_red", "tiempo", "cuota"]
+	_fails = _fails + 1 if offline else 0
 	if not can_run():
 		_set_status(OFF)   # cerró la sesión mientras tanto
 	elif r["ok"]:
 		last_ok = int(clock.call())
 		GameSettings.set_value("cloud", "last_sync", last_ok)
 		_set_status(CONFLICT if int(r.get("conflicts", 0)) > 0 else OK)
-	elif String(r.get("error", "")) in ["sin_red", "tiempo"]:
+	elif offline:
 		_set_status(OFFLINE)
 	else:
 		_set_status(ERROR)
@@ -127,6 +130,36 @@ func run(downloads := true) -> Dictionary:
 func _set_status(s: String) -> void:
 	status = s
 	changed.emit()
+
+
+# --- Sin conexión (T245) ---
+#
+# No hay una cola aparte: lo pendiente es, sencillamente, lo que aún es distinto en los
+# dos lados, y cada pasada lo vuelve a calcular. Si una pasada se corta, la siguiente
+# sigue donde quedó (lo ya subido está igual; lo demás se reintenta). Sin red se
+# reintenta sola, cada vez más espaciado, hasta que vuelve.
+
+const RETRY_FIRST := 30
+const RETRY_MAX := 300
+
+var _last_try := 0
+var _fails := 0
+
+
+## Segundos de espera tras `fails` intentos seguidos sin red: 30, 60, 120, 240, 300...
+static func retry_delay(fails: int) -> int:
+	return mini(RETRY_FIRST * int(pow(2.0, float(maxi(fails, 1) - 1))), RETRY_MAX)
+
+
+## ¿Toca reintentar? (Solo si la última pasada se quedó sin red.)
+func retry_due() -> bool:
+	return status == OFFLINE and not _running and can_run() and int(clock.call()) - _last_try >= retry_delay(_fails)
+
+
+## Se llama cada pocos segundos (un temporizador de GameData): reintenta si toca.
+func tick() -> void:
+	if retry_due():
+		run()
 
 
 ## Texto corto del indicador: «Nube ✓», «Sincronizando…», «Sin conexión»...

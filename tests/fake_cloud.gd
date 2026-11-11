@@ -18,6 +18,9 @@ var requests: Array = []   # [método, ruta] de cada petición recibida
 ## Lo siguiente falla así (un HTTPRequest.RESULT_*) las próximas `fail_times` veces.
 var fail_result := HTTPRequest.RESULT_SUCCESS
 var fail_times := 0
+## Corta la petición número `cut_after` de las que lleguen a partir de ahora (0 = la
+## siguiente) y solo esa. -1 = ninguna.
+var cut_after := -1
 ## La próxima respuesta lleva este código (p. ej. 429 o 500), una vez.
 var force_code := 0
 var confirm_required := false
@@ -28,6 +31,10 @@ var _n := 0
 func handle(method: int, url: String, headers: PackedStringArray, body: String) -> Dictionary:
 	var path := url.trim_prefix(URL)
 	requests.append([method, path.get_slice("?", 0)])
+	if cut_after >= 0:
+		cut_after -= 1
+		if cut_after < 0:
+			return {"result": fail_result if fail_result != HTTPRequest.RESULT_SUCCESS else HTTPRequest.RESULT_CANT_CONNECT, "code": 0, "text": ""}
 	if fail_times > 0:
 		fail_times -= 1
 		return {"result": fail_result, "code": 0, "text": ""}

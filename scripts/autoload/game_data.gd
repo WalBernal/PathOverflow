@@ -157,6 +157,13 @@ var _auto_sync: AutoSync
 func auto_sync() -> AutoSync:
 	if _auto_sync == null:
 		_auto_sync = AutoSync.new(cloud())
+		# T245: si se quedó sin red, lo reintenta sola (cada vez más espaciado) hasta que vuelve.
+		var timer := Timer.new()
+		timer.wait_time = 10.0
+		timer.autostart = true
+		timer.process_mode = Node.PROCESS_MODE_ALWAYS
+		timer.timeout.connect(_auto_sync.tick)
+		add_child(timer)
 	return _auto_sync
 
 
