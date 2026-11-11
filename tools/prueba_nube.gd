@@ -1,10 +1,11 @@
 extends SceneTree
-## Prueba pequeña del servicio de cuentas (T236, docs/cuentas_propuesta.md): pedir el
-## código al correo, entrar con él, escribir una fila propia y leerla. Sin interfaz.
-## Lee la dirección y la clave pública de nube.cfg (copia de nube.example.cfg).
+## Prueba pequeña del servicio de cuentas (T236, docs/cuentas_propuesta.md): crear una
+## cuenta o entrar con correo y contraseña, escribir una fila propia y leerla. Sin
+## interfaz. Lee la dirección y la clave pública de nube.cfg (copia de nube.example.cfg)
+## y pide la contraseña por el teclado.
 ##
+##   ... --headless --path . -s tools/prueba_nube.gd -- correo tu@correo.com crear
 ##   ... --headless --path . -s tools/prueba_nube.gd -- correo tu@correo.com
-##   ... --headless --path . -s tools/prueba_nube.gd -- correo tu@correo.com codigo 123456
 
 const CONFIG := "res://nube.cfg"
 const TIMEOUT := 15.0
@@ -20,7 +21,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var email := _arg(args, "correo")
-	var code := _arg(args, "codigo")
+	var create := args.has("crear")
 	var cfg := ConfigFile.new()
 	if cfg.load(CONFIG) != OK:
 		_fail("No encuentro nube.cfg: copia nube.example.cfg y pega la URL y la clave pública del proyecto.")
@@ -34,21 +35,30 @@ func _run() -> void:
 		_fail("Esa es una clave secreta: aquí va solo la pública (publishable / anon). Cámbiala y, si la pegaste en algún sitio, regenérala.")
 		return
 	if not email.contains("@"):
-		_fail("Falta el correo:  -- correo tu@correo.com  [codigo 123456]")
+		_fail("Falta el correo:  -- correo tu@correo.com  [crear]")
 		return
-	if code == "":
-		var r := await _post("/auth/v1/otp", {"email": email, "create_user": true}, "")
-		if r["code"] != 200:
-			_fail("Pedir el código: %d %s" % [r["code"], r["text"]])
+	# La contraseña se escribe aquí, no en la línea de órdenes (quedaría en el historial).
+	print("Contraseña de la cuenta de prueba para %s (se verá al escribirla; usa una solo para esto) y Enter:" % email)
+	var password := OS.read_string_from_stdin().strip_edges()
+	if password.length() < 6:
+		_fail("La contraseña necesita al menos 6 caracteres.")
+		return
+	var session: Dictionary
+	if create:
+		session = await _post("/auth/v1/signup", {"email": email, "password": password}, "")
+		if session["code"] != 200:
+			_fail("Crear la cuenta: %d %s" % [session["code"], session["text"]])
 			return
-		print("Código pedido a %s. Mira el correo y vuelve a correr esto añadiendo:  codigo 123456" % email)
-		print("(Si el correo trae solo un enlace, falta {{ .Token }} en la plantilla «Magic Link».)")
-		quit(0)
-		return
-	var session := await _post("/auth/v1/verify", {"type": "email", "email": email, "token": code}, "")
-	if session["code"] != 200 or not (session["json"] is Dictionary) or String(session["json"].get("access_token", "")) == "":
-		_fail("Entrar con el código: %d %s" % [session["code"], session["text"]])
-		return
+		if not (session["json"] is Dictionary) or String(session["json"].get("access_token", "")) == "":
+			print("Cuenta creada, pero Supabase pide confirmar el correo: abre el enlace que llegó a %s" % email)
+			print("y vuelve a correr esto sin «crear». (O desactiva «Confirm email» en Authentication → Sign In / Providers → Email.)")
+			quit(0)
+			return
+	else:
+		session = await _post("/auth/v1/token?grant_type=password", {"email": email, "password": password}, "")
+		if session["code"] != 200 or not (session["json"] is Dictionary) or String(session["json"].get("access_token", "")) == "":
+			_fail("Entrar: %d %s  (¿la cuenta existe? La primera vez añade «crear».)" % [session["code"], session["text"]])
+			return
 	var token := String(session["json"]["access_token"])
 	var user_id := String((session["json"].get("user", {}) as Dictionary).get("id", ""))
 	print("1/3 sesión iniciada (cuenta %s…)" % user_id.left(8))

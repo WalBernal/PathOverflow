@@ -29,7 +29,7 @@ Path Overflow deja de ser un juego de un solo dispositivo y de un solo jugador. 
 | 6.1 | 57 | Vida en común: comercio, chat rápido y reconexión |
 
 **Decisiones que son del usuario** (cada una es una tarea 🛑 con propuesta, prueba pequeña y recomendación; nada se construye encima hasta tener el visto bueno):
-- **Servicio de cuentas** (T236). Recomendación de partida: Supabase con código al correo (sin contraseñas), una fila por personaje. El usuario crea el proyecto en el servicio; Claude no crea cuentas ni maneja contraseñas.
+- **Servicio de cuentas** (T236). **Decidido: Supabase, con correo y contraseña**, una fila por personaje. (El código al correo, que era la recomendación de partida, pide un servicio de correo propio: Supabase no deja editar las plantillas con el envío incluido. Queda para después.) El usuario creó el proyecto `Path-Overflow`; Claude no crea cuentas ni maneja contraseñas.
 - **Cómo es el cooperativo** (T247): quién manda, de quién es el botín, qué pasa con las misiones, la muerte y la pausa. Recomendación de partida: manda el anfitrión, botín propio para cada uno, de 2 a 4 jugadores.
 - **Cómo se conectan por internet** (T262). Recomendación de partida: un repetidor pequeño por WebSocket con códigos de sala (funciona en datos móviles y sin tocar el router); necesita un alojamiento que el usuario contrata o crea.
 
@@ -113,7 +113,7 @@ Al acabar esta fase: creas tu cuenta en el PC con tu correo, subes la partida, e
 
 ### [~] T236 · Elegir el servicio de cuentas · S 🛑
 Origen: usuario
-A medias a propósito: la propuesta y la prueba están escritas; falta que el usuario elija, cree el proyecto y pegue la URL y la clave pública en `nube.cfg`. Entonces se corre `tools/prueba_nube.gd` y, con `PRUEBA OK`, se marca hecha.
+A medias a propósito: decidido Supabase con correo y contraseña, proyecto `Path-Overflow` creado y `tools/nube/prueba.sql` ejecutado. Falta que el usuario pegue la clave pública en `nube.cfg`, decida lo de «Confirm email» y corra `tools/prueba_nube.gd` (pide una contraseña: la corre él). Con `PRUEBA OK` se marca hecha.
 - `docs/cuentas_propuesta.md`: Supabase, Firebase y un servidor propio, comparados en lo que importa aquí: precio y límites del plan gratuito, entrar sin contraseña (código al correo) o con Google, cómo se protegen los datos de cada jugador, qué pasa si el servicio cierra o se queda sin cuota, y cuánto código pide desde Godot (solo `HTTPRequest`, sin plugins ni build de Gradle).
 - Prueba pequeña con el recomendado: desde el juego en PC y en Android, entrar con un correo y escribir y leer una fila. Sin interfaz bonita todavía.
 - Lo que hace el usuario: crear el proyecto en el servicio y pegar la dirección y la clave pública en el archivo de configuración. Recomendación de partida: Supabase con código al correo.
@@ -127,7 +127,7 @@ Origen: usuario
 
 ### [ ] T238 · Cliente de la nube · M
 Origen: usuario
-- `CloudClient`: pedir el código al correo, entrar, mantener la sesión (renovarla sola), salir; subir y bajar piezas del paquete. Todo sin bloquear el juego, con tiempo límite y errores con nombre (sin red, código caducado, sesión vencida, cuota).
+- `CloudClient`: crear cuenta y entrar con correo y contraseña (decidido en T236), mantener la sesión (renovarla sola), salir, pedir el correo de «olvidé mi contraseña»; subir y bajar piezas del paquete. Todo sin bloquear el juego, con tiempo límite y errores con nombre (sin red, contraseña incorrecta, correo ya registrado, correo sin confirmar, sesión vencida, cuota). La contraseña nunca se guarda: solo la sesión.
 - La sesión se guarda en `user://` cifrada con una clave del dispositivo; nunca en los guardados ni en la telemetría.
 - Servidor de mentira para las pruebas (lento, con cortes, con errores).
 - Prueba: cada error lleva a su mensaje; una sesión vencida se renueva sin que el jugador se entere.
@@ -135,7 +135,7 @@ Origen: usuario
 ### [ ] T239 · Pantalla «Cuenta» · M
 Origen: usuario
 - En el menú de personajes, una tarjeta arriba a la derecha: «Sin cuenta · Entrar» o «leinh… · en la nube ✓». Con el estilo del juego y pensada para el dedo.
-- Entrar en dos pasos: correo → código de seis cifras (casillas grandes, pegar desde el portapapeles, teclado numérico en el celular, reenviar con cuenta atrás). Mensajes con el humor de siempre («401: no eres tú, o sí pero escribiste mal»).
+- «Entrar» y «Crear cuenta» con correo y contraseña: casillas grandes, teclado de correo en el celular, ver/ocultar la contraseña, mínimo de caracteres a la vista y «Olvidé mi contraseña». En un dispositivo se entra una sola vez (la sesión se queda). Mensajes con el humor de siempre («401: no eres tú, o sí pero escribiste mal»).
 - Jugar sin cuenta sigue igual que hoy: nada obliga a entrar.
 - Capturas en PC y celular; el teclado del celular no tapa la casilla en la que se escribe.
 

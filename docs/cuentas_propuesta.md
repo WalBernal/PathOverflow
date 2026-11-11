@@ -3,6 +3,14 @@
 Para decidir **qué servicio guarda las cuentas y las partidas**. Datos de los planes comprobados el 10-11-2026 en las
 páginas de precios de cada servicio; conviene volver a mirarlos antes de pagar nada.
 
+> **Decidido por el usuario (10-11-2026): Supabase, entrando con correo y contraseña.**
+> Al preparar el proyecto se vio que Supabase **ya no deja editar las plantillas de correo con el envío incluido**: la de
+> serie manda un enlace, no un código de seis cifras, así que el código al correo exige montar antes un servicio de
+> correo propio. Se empieza con correo y contraseña, que no depende de nada más; el código se puede añadir después sin
+> rehacer el resto. El proyecto es `Path-Overflow` (`https://ujhgzafaqvbesdyubidr.supabase.co`) y ya tiene la tabla
+> de prueba y su regla. Lo que sigue es la comparación tal como se escribió antes de decidir; las instrucciones de la
+> prueba, al final, ya están al día.
+
 ## Qué necesita el juego
 
 - **Entrar con el correo** en el PC y en el celular, sin instalar nada más ni plugins: el juego solo sabe hacer
@@ -63,44 +71,45 @@ de 1 MB por jugador.
 
 ## La prueba pequeña
 
-`tools/prueba_nube.gd` hace desde el juego, sin interfaz, lo mínimo que demuestra que esto funciona: pedir el código,
-entrar con él, escribir una fila propia y leerla de vuelta. Usa las mismas peticiones que usará el cliente de verdad
-(T238). **No está probada contra un proyecto real**: hace falta que lo crees tú.
+`tools/prueba_nube.gd` hace desde el juego, sin interfaz, lo mínimo que demuestra que esto funciona: crear una cuenta
+o entrar con correo y contraseña, escribir una fila propia, leerla de vuelta y comprobar que sin sesión no se ve nada.
+Usa las mismas peticiones que usará el cliente de verdad (T238).
 
-### Lo que haces tú (unos 10 minutos)
+### Lo que falta por hacer (tú)
 
-1. Crea una cuenta en supabase.com y un proyecto nuevo (región: la más cercana; la contraseña de la base de datos que
-   te pide es tuya, guárdala y no la pegues en ningún sitio del juego ni en este chat).
-2. En el proyecto, **SQL Editor**: pega el contenido de `tools/nube/prueba.sql` y ejecútalo. Crea la tabla de prueba y
-   la regla de «cada cuenta solo ve lo suyo».
-3. En **Authentication → Emails → plantilla «Magic Link»**, añade `{{ .Token }}` al texto del correo (por ejemplo:
-   «Tu código: {{ .Token }}»). Sin eso el correo trae solo un enlace y no el código de seis cifras.
-4. En **Project Settings → API**, copia la **URL del proyecto** y la **clave pública** (se llama *publishable* o
-   *anon*; es la que está hecha para ir dentro de las apps). **Nunca la clave `service_role` ni la `secret`**: esas
-   dan acceso a todo.
-5. Copia `nube.example.cfg` a `nube.cfg` (está fuera de git) y pega ahí las dos cosas.
+1. ~~Crear el proyecto~~ (hecho: `Path-Overflow`) y ~~ejecutar `tools/nube/prueba.sql`~~ (hecho).
+2. En la página del proyecto, **API Keys**: copia la **clave pública** (se llama *publishable* o *anon*; es la que
+   está hecha para ir dentro de las apps). **Nunca la `service_role` ni la `secret`**: esas dan acceso a todo.
+3. Copia `nube.example.cfg` a `nube.cfg` (está fuera de git) y pega ahí la URL del proyecto y esa clave.
+4. Decide si las cuentas nuevas tienen que **confirmar el correo** (Authentication → Sign In / Providers → Email →
+   «Confirm email»). Activado, cada alta manda un correo con un enlace, y el envío incluido solo da 2 por hora en todo
+   el proyecto. Desactivado, la cuenta sirve al momento y no se manda nada, a cambio de que alguien pueda registrarse
+   con un correo que no es suyo (en un juego, poco grave). Recomendado: **desactivado** mientras no haya servicio de
+   correo propio.
 
 ### Cómo se corre
 
-Pide el código (llega al correo):
+La primera vez, crea la cuenta de prueba (pide la contraseña por el teclado; usa una solo para esto):
+
+```
+Godot_v4.7.2-stable_win64_console.exe --headless --path . -s tools/prueba_nube.gd -- correo tu@correo.com crear
+```
+
+Las siguientes, entra con ella:
 
 ```
 Godot_v4.7.2-stable_win64_console.exe --headless --path . -s tools/prueba_nube.gd -- correo tu@correo.com
 ```
 
-Entra con el código, escribe y lee:
-
-```
-Godot_v4.7.2-stable_win64_console.exe --headless --path . -s tools/prueba_nube.gd -- correo tu@correo.com codigo 123456
-```
-
-Debe terminar con `PRUEBA OK`. Si falla, dice en qué paso y qué respondió el servicio.
+Debe terminar con `PRUEBA OK`. Si falla, dice en qué paso y qué respondió el servicio. La corres tú: Claude no crea
+cuentas ni escribe contraseñas en servicios de fuera.
 
 En el celular las peticiones son las mismas que ya usa el aviso de actualización (y el APK ya lleva el permiso de
 internet), así que la prueba en Android se hace con la pantalla de cuenta de T239, no con esta herramienta.
 
-## Qué decides aquí 🛑
+## Qué se decidió 🛑
 
-1. **Servicio**: Supabase (recomendado), Firebase o servidor propio.
-2. **Forma de entrar**: código al correo (recomendado) o correo y contraseña.
-3. Si es Supabase: crear el proyecto y correr la prueba. Con `PRUEBA OK` sigue T237.
+1. **Servicio**: Supabase.
+2. **Forma de entrar**: correo y contraseña (el código al correo queda para cuando haya servicio de correo propio).
+3. Pendiente: pegar la clave pública en `nube.cfg`, decidir lo de confirmar el correo y correr la prueba. Con
+   `PRUEBA OK` sigue T237.
