@@ -10,6 +10,8 @@ const FIELD_H := 52.0
 const WIDTH := 460.0
 
 var cloud: CloudClient
+## Abre «Partida en la nube» (T240); si no se da, el botón no sale.
+var open_sync := Callable()
 var _create := false
 var _busy := false
 var _box: VBoxContainer
@@ -20,9 +22,10 @@ var _submit_button: Button
 var _device: LineEdit
 
 
-func _init(p_cloud: CloudClient = null) -> void:
+func _init(p_cloud: CloudClient = null, p_open_sync := Callable()) -> void:
 	super()
 	cloud = p_cloud
+	open_sync = p_open_sync
 	title = "Cuenta"
 	_box = VBoxContainer.new()
 	_box.add_theme_constant_override("separation", 12)
@@ -122,6 +125,13 @@ func _build_signed_in() -> void:
 	subtitle = "En la nube ✓"
 	_box.add_child(UiStyle.label("Conectado como", 14, UiStyle.MUTED))
 	_box.add_child(UiStyle.label(cloud.email(), 22, UiStyle.ACCENT))
+	if open_sync.is_valid():
+		var sync_button := UiStyle.button("PARTIDA EN LA NUBE", func() -> void: open_sync.call(), 0)
+		sync_button.custom_minimum_size.y = 56
+		sync_button.add_theme_font_size_override("font_size", 19)
+		TouchPointer.gold(sync_button)
+		_box.add_child(sync_button)
+		_box.add_child(_note("Guarda tu partida en la nube o tráela a este dispositivo. Nada se pisa sin preguntar."))
 	_device = _field("Nombre de este dispositivo", SaveMeta.device_name())
 	_device.max_length = 24
 	_device.text_submitted.connect(func(_t: String) -> void: save_device_name())

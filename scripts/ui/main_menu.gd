@@ -255,7 +255,23 @@ func _refresh_account() -> void:
 
 
 func open_account() -> void:
-	var panel := AccountPanel.new(GameData.cloud())
+	var panel := AccountPanel.new(GameData.cloud(), open_sync)
+	add_child(panel)
+
+
+## «Partida en la nube» (T240): las dos columnas del espacio de guardado activo. Al traer
+## algo (o deshacerlo), la lista de personajes se vuelve a leer.
+func open_sync() -> void:
+	var class_names := {}
+	for c in GameData.classes:
+		class_names[String(c.get("id", ""))] = String(c.get("name", ""))
+	var zone_names := {}
+	for id in GameData.zones:
+		zone_names[String(id)] = String(GameData.zones[id].get("name", id))
+	var sync := CloudSync.new(GameData.cloud(), CharacterSaves.slot_root(CharacterSaves.slot()))
+	var panel := SyncPanel.new(sync, {"classes": class_names, "zones": zone_names},
+		"Espacio %d de %d · los otros espacios se quedan solo en este dispositivo" % [CharacterSaves.slot(), CharacterSaves.SLOTS])
+	panel.local_changed.connect(func() -> void: _reload(true))
 	add_child(panel)
 
 

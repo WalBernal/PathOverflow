@@ -781,11 +781,123 @@ func _test_cloud_client() -> void:
 	panel.call("submit")
 	_check(panel.status_text() == CloudClient.ERRORS["sin_red"] and not panel._submit_button.disabled, "cuenta: sin red lo dice y deja reintentar")
 	panel.free()
+	_test_cloud_sync(server, make)
 	var unset := CloudClient.new(null, "", "")
 	unset._url = ""
 	unset._key = ""
 	_check(unset.call("sign_in", "a@b.co", "12345678")["error"] == "config", "nube: sin configurar, el juego lo dice y sigue")
 	for f in [session_file, "user://test_sesion_beto.dat"]:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+
+
+## Subir y traer la partida (T240): dos «dispositivos» (dos carpetas) con la misma
+## cuenta. Subir en uno, traer en el otro, seguir jugando, volver a subir y deshacer.
+func _test_cloud_sync(server: FakeCloud, make: Callable) -> void:
+	var pc_root := "user://test_sync_pc/"
+	var phone_root := "user://test_sync_cel/"
+	var copies := "user://test_sync_copias"
+	for dir in [pc_root, phone_root, copies + "/"]:
+		SavePackage._remove_dir(dir.trim_suffix("/"))
+	var pc_cloud: CloudClient = make.call()
+	pc_cloud.session_path = "user://test_sync_pc.dat"
+	pc_cloud.call("sign_up", "eva@ejemplo.com", "clave-de-eva")
+	var phone_cloud: CloudClient = make.call()
+	phone_cloud.session_path = "user://test_sync_cel.dat"
+	phone_cloud.call("sign_in", "eva@ejemplo.com", "clave-de-eva")
+	var pc := CloudSync.new(pc_cloud, pc_root, pc_root + "ladder.json")
+	var phone := CloudSync.new(phone_cloud, phone_root, phone_root + "ladder.json")
+	pc.backups_dir = copies
+	phone.backups_dir = copies
+	# En el PC: dos personajes y el alijo.
+	var c := _new_character()
+	c.id = "sync_1"
+	c.character_name = "Eva"
+	c.set_level(14)
+	c.flags["zone"] = "campamento"
+	c.play_time = 7500.0
+	c.last_played = 9000
+	c.sync = SaveMeta.next({}, "pc", "PC de casa", 9000)
+	CharacterSaves.write(c.to_dict(), pc_root + "characters")
+	var c2 := c.to_dict()
+	c2["id"] = "sync_2"
+	c2["name"] = "Segunda"
+	c2["last_played"] = 100
+	CharacterSaves.write(c2, pc_root + "characters")
+	var stash := Stash.new(pc_root + "stash.json")
+	stash.tabs[0][0] = ItemGenerator.new(_db, 9).generate(10, Rarity.Item.RARE)
+	stash.save()
+	var names := {"classes": {String(_classes[0]["id"]): "Técnico de Soporte"}, "zones": {"campamento": "El Campamento"}}
+	var r: Dictionary = pc.call("compare")
+	_check(r["ok"] and r["rows"].size() == 3 and r["rows"][0]["id"] == "sync_1" and r["rows"][2]["kind"] == "stash"
+		and r["rows"].all(func(row: Dictionary) -> bool: return row["state"] == CloudSync.ONLY_LOCAL), "sync: al principio todo está solo aquí (el último jugado, arriba)")
+	var text: Array = CloudSync.describe(r["rows"][0]["local"], names)
+	_check(text[0] == "Eva" and text[1] == "Nivel 14 · Técnico de Soporte" and text[2].begins_with("El Campamento · "), "sync: cada pieza se describe con nombre, nivel, clase y zona")
+	_check(CloudSync.saved_line(r["rows"][0]["local"]).ends_with("· PC de casa") and CloudSync.describe(r["rows"][2]["local"])[1] == "1 objeto", "sync: cuándo y dónde se guardó; el alijo, cuántos objetos")
+	_check(SyncPanel.summary_line(r["rows"]) == "3 más nuevas aquí." and SyncPanel.summary_line([]) .contains("nada guardado"), "sync: resumen de la comparación")
+	r = pc.call("upload", CloudSync.to_upload(r["rows"]))
+	_check(r["ok"] and r["done"] == 3, "sync: guardar en la nube sube las tres piezas")
+	r = pc.call("compare")
+	_check(r["rows"].all(func(row: Dictionary) -> bool: return row["state"] == CloudSync.SAME) and CloudSync.to_upload(r["rows"]).is_empty()
+		and SyncPanel.summary_line(r["rows"]).begins_with("Todo igual"), "sync: después de subir, los dos lados son iguales")
+	# En el celular: nada aquí, todo en la nube. Traer.
+	r = phone.call("compare")
+	_check(r["rows"].size() == 3 and r["rows"].all(func(row: Dictionary) -> bool: return row["state"] == CloudSync.ONLY_CLOUD), "sync: en el otro dispositivo todo está solo en la nube")
+	r = phone.call("download", CloudSync.to_download(r["rows"]))
+	_check(r["ok"] and r["done"] == 3 and phone.can_undo(), "sync: traer de la nube escribe las tres piezas y deja copia")
+	var on_phone := CharacterData.from_dict(CharacterSaves.read("sync_1", phone_root + "characters"), _classes[0], _tree, _db)
+	_check(on_phone.character_name == "Eva" and on_phone.level == 14 and Stash.load_from(phone_root + "stash.json", _db).count() == 1, "sync: el personaje y el alijo llegan al celular")
+	_check(phone.call("compare")["rows"].all(func(row: Dictionary) -> bool: return row["state"] == CloudSync.SAME), "sync: tras traer, el celular y la nube son iguales")
+	# Se juega en el celular y se sube; en el PC aparece como más nueva en la nube.
+	on_phone.set_level(15)
+	on_phone.sync = SaveMeta.next(on_phone.sync, "cel", "Celular", 12000)
+	CharacterSaves.write(on_phone.to_dict(), phone_root + "characters")
+	r = phone.call("compare")
+	var changed: Array = CloudSync.to_upload(r["rows"])
+	_check(changed.size() == 1 and changed[0]["state"] == CloudSync.LOCAL_NEWER and CloudSync.overwrites(changed, "up").is_empty(), "sync: solo viaja lo que cambió, y no pisa nada más nuevo")
+	phone.call("upload", changed)
+	r = pc.call("compare")
+	var incoming: Array = CloudSync.to_download(r["rows"])
+	_check(incoming.size() == 1 and incoming[0]["state"] == CloudSync.CLOUD_NEWER and CloudSync.state_text(incoming[0]["state"])[1] == "cloud", "sync: en el PC, esa pieza es más nueva en la nube")
+	# En el PC también se jugó sin sincronizar: las dos cambiaron.
+	c.set_level(20)
+	c.sync = SaveMeta.next(c.sync, "pc", "PC de casa", 13000)
+	CharacterSaves.write(c.to_dict(), pc_root + "characters")
+	r = pc.call("compare")
+	var clash: Array = r["rows"].filter(func(row: Dictionary) -> bool: return row["id"] == "sync_1")
+	_check(clash[0]["state"] == CloudSync.CONFLICT and CloudSync.overwrites(CloudSync.to_download(r["rows"]), "down").size() == 1
+		and CloudSync.overwrites(CloudSync.to_upload(r["rows"]), "up").size() == 1, "sync: cambiadas las dos: cualquiera de los dos sentidos avisa de lo que pisa")
+	var ui := SyncPanel.new(pc, names)
+	ui.call("reload")
+	var warn_text: Dictionary = ui.confirm_text(CloudSync.to_download(ui.rows()), "down")
+	_check(ui.rows().size() == 3 and warn_text["danger"] and warn_text["note"].contains("Eva") and warn_text["note"].contains("copia")
+		and not ui._download.disabled and not ui._upload.disabled, "sync: el aviso de traer nombra lo que se pisa y promete copia")
+	ui.call("download", CloudSync.to_download(ui.rows()))
+	_check(int(CharacterSaves.read("sync_1", pc_root + "characters")["level"]) == 15 and ui.status_text().begins_with("Traído") and ui._undo.visible, "sync: traer desde la ventana pisa con la de la nube y ofrece deshacer")
+	ui.call("undo")
+	_check(int(CharacterSaves.read("sync_1", pc_root + "characters")["level"]) == 20 and ui.status_text().begins_with("Deshecho") and not ui._undo.visible, "sync: deshacer devuelve el personaje del PC")
+	ui.call("upload", CloudSync.to_upload(ui.rows()))
+	_check(ui.status_text().begins_with("Guardado") and ui._upload.disabled and ui._download.disabled, "sync: guardar desde la ventana deja todo igual y sin nada que mover")
+	# Fallos: sin red al comparar; un corte a mitad de traer no cambia nada.
+	server.fail_result = HTTPRequest.RESULT_CANT_CONNECT
+	server.fail_times = 1
+	ui.call("reload")
+	_check(ui.status_text() == CloudClient.ERRORS["sin_red"] and ui._upload.disabled, "sync: sin red al comparar, lo dice y no deja mover nada")
+	ui.free()
+	r = phone.call("compare")
+	var before := FileAccess.get_file_as_string(phone_root + "characters/sync_1.json")
+	server.fail_result = HTTPRequest.RESULT_TIMEOUT
+	server.fail_times = 1
+	var cut: Dictionary = phone.call("download", CloudSync.to_download(r["rows"]))
+	_check(not cut["ok"] and cut["error"] == "tiempo" and FileAccess.get_file_as_string(phone_root + "characters/sync_1.json") == before, "sync: un corte al traer no cambia nada en el dispositivo")
+	# Lo que solo está en un lado no se borra en el otro.
+	CharacterSaves.delete("sync_2", phone_root + "characters")
+	r = phone.call("compare")
+	_check(r["rows"].filter(func(row: Dictionary) -> bool: return row["id"] == "sync_2")[0]["state"] == CloudSync.ONLY_CLOUD
+		and CloudSync.to_upload(r["rows"]).all(func(row: Dictionary) -> bool: return row["id"] != "sync_2"), "sync: borrar un personaje aquí no lo borra de la nube")
+	for dir in [pc_root, phone_root, copies + "/"]:
+		SavePackage._remove_dir(dir.trim_suffix("/"))
+	for f in ["user://test_sync_pc.dat", "user://test_sync_cel.dat"]:
 		if FileAccess.file_exists(f):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 

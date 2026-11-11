@@ -147,6 +147,10 @@ func _run() -> void:
 		get_window().size = Vector2i(1600, 900)
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("nube"):
+		await _capture_sync()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("cuenta"):
 		await _capture_account()
 		get_tree().quit()
@@ -3777,6 +3781,101 @@ func _capture_safe_area() -> void:
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 	world.queue_free()
+
+
+## Ventana «Partida en la nube» (T240) con el servidor de mentira y una carpeta de
+## mentira: una pieza igual, una más nueva aquí, una más nueva en la nube, una cambiada en
+## los dos lados, una solo aquí y una solo en la nube. Con el aviso de traer. PC y celular.
+func _capture_sync() -> void:
+	var gd: Node = get_node("/root/GameData")
+	var scale_was: float = GameSettings.get_value("interface", "scale", 1.0)
+	GameSettings.set_value("interface", "scale", 1.4)
+	var root := "user://captura_sync/"
+	var other := "user://captura_sync_otro/"
+	var copies := "user://captura_sync_copias"
+	var bad := 0
+	var class_names := {}
+	for cd in gd.classes:
+		class_names[String(cd.get("id", ""))] = String(cd.get("name", ""))
+	var zone_names := {}
+	for zid in gd.zones:
+		zone_names[String(zid)] = String(gd.zones[zid].get("name", zid))
+	for device in [["pc", Vector2i(1600, 900), false], ["tactil", Vector2i(2400, 1080), true]]:
+		var tag: String = device[0]
+		Touch.force = device[2]
+		get_window().size = device[1]
+		for dir in [root, other, copies + "/"]:
+			SavePackage._remove_dir(dir.trim_suffix("/"))
+		var server := FakeCloud.new()
+		var clouds: Array[CloudClient] = []
+		for k in 2:
+			var cc := CloudClient.new(null, FakeCloud.URL, FakeCloud.KEY)
+			cc.transport = server.handle
+			cc.session_path = "user://captura_sync_%d.dat" % k
+			if k == 0:
+				await cc.sign_up("ana@ejemplo.com", "clave-de-ana")
+			else:
+				await cc.sign_in("ana@ejemplo.com", "clave-de-ana")
+			clouds.append(cc)
+		var here := CloudSync.new(clouds[0], root, "")
+		var there := CloudSync.new(clouds[1], other, "")
+		here.backups_dir = copies
+		there.backups_dir = copies
+		var now := int(Time.get_unix_time_from_system())
+		var ids: Array = (gd.classes as Array).map(func(cd: Dictionary) -> StringName: return StringName(cd["id"]))
+		var make := func(id: String, char_name: String, class_k: int, level: int, where: String, device_name: String, ago: int, rev: int) -> Dictionary:
+			var c: CharacterData = gd.create_character(char_name, ids[class_k % ids.size()], CharacterAppearance.default(), false)
+			c.id = id
+			c.set_level(level)
+			c.flags["zone"] = "campamento"
+			c.play_time = 600.0 * level
+			c.last_played = now - ago
+			c.sync = {"revision": rev, "updated_at": now - ago, "device_id": device_name, "device_name": device_name}
+			var d: Dictionary = JSON.parse_string(JSON.stringify(c.to_dict()))
+			CharacterSaves.write(d, where + "characters")
+			return d
+		# El otro dispositivo sube primero: igual, más nueva en la nube, cambiada y solo en la nube.
+		make.call("a", "Lain", 5, 22, other, "Celular", 86400, 4)
+		make.call("b", "Alfonso", 5, 9, other, "Celular", 3600, 7)
+		make.call("c", "Maven", 6, 34, other, "Celular", 7200, 12)
+		make.call("d", "Solo en la nube", 2, 5, other, "Celular", 400000, 2)
+		var up: Dictionary = await there.compare()
+		await there.upload(CloudSync.to_upload(up["rows"]))
+		# Este: igual, más vieja, cambiada por su cuenta, más nueva... y una solo aquí.
+		DirAccess.make_dir_recursive_absolute(root + "characters")
+		DirAccess.copy_absolute(ProjectSettings.globalize_path(other + "characters/a.json"), ProjectSettings.globalize_path(root + "characters/a.json"))
+		make.call("b", "Alfonso", 5, 7, root, "PC (Windows)", 200000, 5)
+		make.call("c", "Maven", 6, 33, root, "PC (Windows)", 1800, 12)
+		make.call("e", "Solo aquí", 0, 3, root, "PC (Windows)", 600, 1)
+		var menu: Node = load("res://scenes/menu/main_menu.tscn").instantiate()
+		_swap(menu)
+		await _wait(1.2)
+		var panel := SyncPanel.new(here, {"classes": class_names, "zones": zone_names}, "Espacio 1 de 3 · los otros espacios se quedan solo en este dispositivo")
+		menu.add_child(panel)
+		await _wait(0.8)
+		var states: Array = panel.rows().map(func(r: Dictionary) -> String: return r["state"])
+		var all_states := [CloudSync.SAME, CloudSync.CLOUD_NEWER, CloudSync.CONFLICT, CloudSync.ONLY_LOCAL, CloudSync.ONLY_CLOUD].all(func(s: String) -> bool: return states.has(s))
+		var fits := get_viewport().get_visible_rect().grow(1.0).encloses(panel.panel_rect())
+		bad += 0 if fits and all_states else 1
+		print("nube · %s: %s, estados %s (%s)" % [tag, "cabe" if fits else "SE SALE", "completos" if all_states else "INCOMPLETOS", ", ".join(PackedStringArray(states))])
+		_save("240_columnas_" + tag)
+		panel.ask_download()
+		await _wait(0.6)
+		_save("240_aviso_traer_" + tag)
+		UiModal.current.accept()
+		await _wait(0.8)
+		print("nube · %s tras traer: «%s», deshacer %s" % [tag, panel.status_text(), "a la vista" if panel._undo.visible else "NO SALE"])
+		bad += 0 if panel._undo.visible and panel.status_text().begins_with("Traído") else 1
+		_save("240_traido_" + tag)
+		panel.close()
+		for dir in [root, other, copies + "/"]:
+			SavePackage._remove_dir(dir.trim_suffix("/"))
+		for k in 2:
+			DirAccess.remove_absolute(ProjectSettings.globalize_path("user://captura_sync_%d.dat" % k))
+	print("nube: %d con problemas" % bad)
+	GameSettings.set_value("interface", "scale", scale_was)
+	Touch.force = false
+	get_window().size = Vector2i(1600, 900)
 
 
 ## Ventana «Cuenta» (T239) con el servidor de mentira: la tarjeta en el menú, entrar,

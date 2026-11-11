@@ -300,7 +300,7 @@ func _send(method: int, path: String, body: Variant, auth: bool, extra: Array = 
 		headers.append("Authorization: Bearer " + String(_session.get("access_token", "")))
 	for h in extra:
 		headers.append(String(h))
-	var res: Dictionary = await transport.call(method, _url + path, headers, "" if body == null else JSON.stringify(body))
+	var res: Dictionary = await transport.call(method, _url + path, headers, "" if body == null else JSON.stringify(body, "", true, true))
 	var result := int(res.get("result", HTTPRequest.RESULT_CANT_CONNECT))
 	if result == HTTPRequest.RESULT_TIMEOUT:
 		return fail("tiempo")

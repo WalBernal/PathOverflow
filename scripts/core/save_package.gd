@@ -85,7 +85,9 @@ static func _canonical(v: Variant) -> String:
 		return "[" + ",".join(parts) + "]"
 	if v is float or v is int:
 		var f := float(v)
-		return str(int(f)) if is_finite(f) and f == floorf(f) and absf(f) < 9.0e15 else String.num(f, 9)
+		# Los decimales, con 10 cifras significativas: un número que va y vuelve como
+		# texto (el archivo, la nube) puede cambiar en la cifra 15 y no debe cambiar la huella.
+		return str(int(f)) if is_finite(f) and f == floorf(f) and absf(f) < 9.0e15 else "%.9e" % f
 	return JSON.stringify(v)
 
 
