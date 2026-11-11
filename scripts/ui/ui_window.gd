@@ -138,6 +138,10 @@ func _fit() -> void:
 	var vp := get_viewport()
 	var m := UiStyle.safe_margins(vp)
 	var view := vp.get_visible_rect().size - Vector2(m.x + m.z, m.y + m.w)
+	# El teclado del celular tapa la parte de abajo: la ventana se queda en lo que sobra
+	# (T239: la casilla en la que se escribe no queda debajo del teclado).
+	_keyboard = keyboard_height(vp)
+	view.y = maxf(view.y - maxf(0.0, _keyboard - m.w), 160.0)
 	var need := _content.get_combined_minimum_size().max(Vector2(min_size))
 	_scroll.custom_minimum_size = need
 	var full := _panel.get_combined_minimum_size()   # con cabecera, botón y márgenes
@@ -148,6 +152,39 @@ func _fit() -> void:
 	_root.position = Vector2(m.x, m.y)
 	_root.scale = Vector2(s, s)
 	_root.size = view / s
+
+
+## Hueco que queda para la ventana (sin la muesca ni el teclado), en el lienzo.
+func usable_rect() -> Rect2:
+	return Rect2(_root.position, _root.size * _root.scale)
+
+
+## Pruebas y capturas: como si el teclado del celular ocupara estos píxeles de la ventana
+## (-1 = el de verdad).
+static var test_keyboard := -1
+
+var _keyboard := 0.0
+
+
+## Alto del teclado en pantalla, en unidades del lienzo (0 si no hay o está cerrado).
+static func keyboard_height(vp: Viewport) -> float:
+	var px := test_keyboard
+	if px < 0:
+		px = DisplayServer.virtual_keyboard_get_height() if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
+	var win := float(DisplayServer.window_get_size().y)
+	return float(px) * vp.get_visible_rect().size.y / win if px > 0 and win > 0.0 else 0.0
+
+
+## El teclado sube y baja sin avisar: se mira cada fotograma y se recoloca al cambiar.
+## Lo que tiene el foco se lleva a la vista dentro del desplazamiento.
+func _process(_delta: float) -> void:
+	if not visible or not is_inside_tree() or _content == null:
+		return
+	if not is_equal_approx(keyboard_height(get_viewport()), _keyboard):
+		_fit()
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused != null and _scroll.is_ancestor_of(focused):
+			_scroll.ensure_control_visible.call_deferred(focused)
 
 
 ## La escala de una ventana que pide `full` en una pantalla `view`: la de la interfaz

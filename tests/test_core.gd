@@ -742,6 +742,45 @@ func _test_cloud_client() -> void:
 	_check(r["error"] == "correo_sin_confirmar", "nube: cuenta creada pero falta confirmar el correo")
 	r = (make.call() as CloudClient).call("sign_in", "cata@ejemplo.com", "clave-de-cata")
 	_check(r["error"] == "correo_sin_confirmar", "nube: entrar sin haber confirmado")
+	# Ventana «Cuenta» (T239): mismo servidor de mentira, pulsando lo que pulsa el jugador.
+	server.confirm_required = false
+	var ui_cloud: CloudClient = make.call()
+	var panel := AccountPanel.new(ui_cloud)
+	_check(panel._email != null and panel._password.secret and panel._submit_button.text == "ENTRAR"
+		and panel._email.virtual_keyboard_type == LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS, "cuenta: formulario de entrar, con la contraseña oculta y teclado de correo")
+	_check(panel._submit_button.custom_minimum_size.y >= 52.0 and panel._email.custom_minimum_size.y >= 48.0, "cuenta: casillas y botón a la medida del dedo")
+	panel.call("submit")
+	_check(panel.status_text().contains("correo"), "cuenta: sin escribir nada, lo pide")
+	panel._email.text = "dana@ejemplo.com"
+	panel._password.text = "no-existe-aun"
+	var sent := server.requests.size()
+	panel.call("submit")
+	_check(panel.status_text().begins_with("401") and not ui_cloud.signed_in(), "cuenta: entrar con una cuenta que no existe")
+	panel.set_create(true)
+	_check(panel._submit_button.text == "CREAR CUENTA" and panel._email.text == "dana@ejemplo.com", "cuenta: pasar a «Crear cuenta» conserva el correo")
+	panel._password.text = "corta"
+	sent = server.requests.size()
+	panel.call("submit")
+	_check(panel.status_text().contains("8") and server.requests.size() == sent, "cuenta: contraseña corta, avisa sin enviar nada")
+	panel._password.text = "clave-de-dana"
+	panel.call("submit")
+	_check(ui_cloud.signed_in() and panel._email == null and panel._device != null and panel.status_text().contains("dentro"), "cuenta: crear la cuenta pasa a la vista de sesión")
+	_check(AccountPanel.account_label(ui_cloud) == "dana@ejemplo.com · en la nube ✓" and AccountPanel.account_label(CloudClient.new(null, FakeCloud.URL, FakeCloud.KEY)) == "Cuenta · Entrar",
+		"cuenta: la tarjeta del menú dice quién está dentro")
+	panel.call("sign_out")
+	_check(not ui_cloud.signed_in() and panel._email != null and panel.status_text().contains("cerrada"), "cuenta: cerrar sesión vuelve al formulario")
+	panel._email.text = ""
+	panel.call("recover")
+	_check(panel.status_text().contains("correo"), "cuenta: «olvidé mi contraseña» pide el correo")
+	panel._email.text = "dana@ejemplo.com"
+	panel.call("recover")
+	_check(panel.status_text().contains("enlace"), "cuenta: «olvidé mi contraseña» enviado")
+	server.fail_result = HTTPRequest.RESULT_CANT_CONNECT
+	server.fail_times = 1
+	panel._password.text = "clave-de-dana"
+	panel.call("submit")
+	_check(panel.status_text() == CloudClient.ERRORS["sin_red"] and not panel._submit_button.disabled, "cuenta: sin red lo dice y deja reintentar")
+	panel.free()
 	var unset := CloudClient.new(null, "", "")
 	unset._url = ""
 	unset._key = ""

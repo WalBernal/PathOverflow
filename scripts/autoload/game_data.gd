@@ -138,6 +138,18 @@ func give_starter_skills(c: CharacterData) -> void:
 			c.inventory.set_board(i, Motherboard.new(def, 1, [gen, gen, gen]))
 
 
+var _cloud: CloudClient
+
+
+## El cliente de la nube (T238), uno para todo el juego, con la sesión guardada en este
+## dispositivo ya cargada. No toca la red hasta que se le pide algo.
+func cloud() -> CloudClient:
+	if _cloud == null:
+		_cloud = CloudClient.new(self)
+		_cloud.load_session()
+	return _cloud
+
+
 ## Guarda el personaje (no hace nada con personajes temporales sin id).
 func save_character(c: CharacterData) -> Error:
 	if c == null or c.id == "":

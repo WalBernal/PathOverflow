@@ -147,6 +147,10 @@ func _run() -> void:
 		get_window().size = Vector2i(1600, 900)
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("cuenta"):
+		await _capture_account()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("inicio"):
 		# Botones del título (4.6.1): Continuar, Entrar, Opciones y Salir, con el panel de
 		# actualización al lado; la ventana de Opciones; y «◀ Inicio» en la lista de personajes.
@@ -3773,6 +3777,69 @@ func _capture_safe_area() -> void:
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 	world.queue_free()
+
+
+## Ventana «Cuenta» (T239) con el servidor de mentira: la tarjeta en el menú, entrar,
+## crear cuenta, un error, la sesión abierta y el teclado del celular subido (la casilla
+## con el foco tiene que quedar a la vista). En PC y en el celular al 140 %.
+func _capture_account() -> void:
+	var scale_was: float = GameSettings.get_value("interface", "scale", 1.0)
+	GameSettings.set_value("interface", "scale", 1.4)
+	var bad := 0
+	for device in [["pc", Vector2i(1600, 900), false], ["tactil", Vector2i(2400, 1080), true]]:
+		var tag: String = device[0]
+		Touch.force = device[2]
+		get_window().size = device[1]
+		var server := FakeCloud.new()
+		var cloud := CloudClient.new(null, FakeCloud.URL, FakeCloud.KEY)
+		cloud.transport = server.handle
+		cloud.session_path = "user://captura_sesion.dat"
+		var menu: Node = load("res://scenes/menu/main_menu.tscn").instantiate()
+		_swap(menu)
+		await _wait(1.4)
+		_save("239_menu_" + tag)
+		var panel := AccountPanel.new(cloud)
+		menu.add_child(panel)
+		await _wait(0.6)
+		_save("239_entrar_" + tag)
+		panel._email.text = "ana@ejemplo.com"
+		panel._password.text = "no-es-esta"
+		panel.submit()
+		await _wait(0.4)
+		_save("239_error_" + tag)
+		panel.set_create(true)
+		panel._password.text = "clave-de-ana"
+		await _wait(0.4)
+		_save("239_crear_" + tag)
+		if device[2]:
+			# Teclado subido (unos 2/5 de la pantalla) con el foco en la contraseña.
+			UiWindow.test_keyboard = 430
+			panel._password.grab_focus()
+			await _wait(0.6)
+			var field := panel._password.get_global_rect()
+			var room := panel.usable_rect()
+			var seen := room.grow(1.0).encloses(field) and panel.panel_rect().end.y <= room.end.y + 1.0
+			bad += 0 if seen else 1
+			print("cuenta · teclado subido: la contraseña %s (casilla y=%.0f-%.0f, hueco hasta y=%.0f)" % [
+				"se ve" if seen else "QUEDA TAPADA", field.position.y, field.end.y, room.end.y])
+			_save("239_teclado_" + tag)
+			UiWindow.test_keyboard = -1
+			panel._password.release_focus()
+			await _wait(0.4)
+		panel.submit()
+		await _wait(0.5)
+		_save("239_dentro_" + tag)
+		var view := get_viewport().get_visible_rect()
+		var fits := view.grow(1.0).encloses(panel.panel_rect())
+		bad += 0 if fits else 1
+		print("cuenta · %s: %s, sesión %s" % [tag, "cabe" if fits else "SE SALE", "abierta" if cloud.signed_in() else "SIN ABRIR"])
+		bad += 0 if cloud.signed_in() else 1
+		panel.close()
+		cloud.sign_out()
+	print("cuenta: %d con problemas" % bad)
+	GameSettings.set_value("interface", "scale", scale_was)
+	Touch.force = false
+	get_window().size = Vector2i(1600, 900)
 
 
 ## Ventanas de la pausa con el estilo del juego (T234): las siete propias y una de las de

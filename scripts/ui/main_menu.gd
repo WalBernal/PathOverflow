@@ -25,6 +25,7 @@ var _delete_button: Button
 var _status: Label
 var _confirm: UiModal
 var _leaving := false
+var _account: Button
 var _card_group := ButtonGroup.new()
 ## Piezas que entran escalonadas al abrir el menú (T184).
 var _entrance: Array[Control] = []
@@ -226,6 +227,36 @@ func _build() -> void:
 	resized.connect(compact)
 	compact.call()
 	_entrance.assign([logo, subtitle, list_panel, detail_panel, footer])
+	_add_account_button()
+
+
+## Tarjeta de la cuenta, arriba a la derecha (T239): «Cuenta · Entrar» o el correo con
+## «en la nube ✓». Sin nube configurada en esta versión, no aparece.
+func _add_account_button() -> void:
+	var cloud := GameData.cloud()
+	if not cloud.configured():
+		return
+	_account = UiStyle.button("", open_account, 0)
+	_account.custom_minimum_size = Vector2(230, 52)
+	_account.add_theme_font_size_override("font_size", 16)
+	add_child(_account)
+	_account.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 20)
+	_account.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	cloud.session_changed.connect(_refresh_account)
+	_refresh_account()
+	_entrance.append(_account)
+
+
+func _refresh_account() -> void:
+	if _account == null:
+		return
+	_account.text = AccountPanel.account_label(GameData.cloud())
+	_account.tooltip_text = "Tu cuenta guarda la partida en la nube para seguirla en otro dispositivo."
+
+
+func open_account() -> void:
+	var panel := AccountPanel.new(GameData.cloud())
+	add_child(panel)
 
 
 ## `animate`: al cambiar de espacio o borrar, las tarjetas entran escalonadas (T184).
