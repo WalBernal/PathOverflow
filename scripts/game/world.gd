@@ -152,10 +152,18 @@ func _ready() -> void:
 	# Los compañeros de la sesión en red (T250): se cuelgan de cada zona al entrar.
 	peers = PeerAvatars.new()
 	peers.presence = GameData.net().presence
+	peers.local_pos = func() -> Vector2: return player.global_position   # mi propio bocadillo de gesto (T252)
+	# Lo que enseño si un compañero quiere ver mi equipo: lo puesto y las placas con sus RAM.
+	GameData.net().presence.inspect_provider = func() -> Dictionary:
+		var inv: Dictionary = character.inventory.to_dict()
+		return {"equipment": inv.get("equipment", {}), "boards": inv.get("boards", [])}
 	ui = GameUI.new()
 	ui.layer = 5   # encima del filtro de pixel art (capa 1)
 	add_child(ui)
 	ui.setup(player, enemies, character, loot, skills, quests)
+	# T252: tocar a un compañero enseña su equipo; él y las señales salen en el minimapa.
+	peers.peer_clicked.connect(ui.inspect_peer)
+	ui.minimap.net_marks = peers.map_marks
 	ui.hud.use_target = touch_use_target   # botón táctil de usar (T134)
 	ui.touch_controls.use_action = touch_use
 	ui.respawn_requested.connect(func() -> void:

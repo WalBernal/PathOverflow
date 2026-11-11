@@ -33,6 +33,8 @@ var loot: LootManager
 var zone: Zone
 ## Para dibujar también las marcas propias del mapa grande.
 var world_map: WorldMap
+## Compañeros y señales del juego en red (T252): func() -> [{pos, color, kind: "peer"|"ping"}].
+var net_marks := Callable()
 
 
 func _ready() -> void:
@@ -193,6 +195,22 @@ func _draw_map() -> void:
 		elif zone.quests and zone.quests.npc_offers_quest(npc["id"]):
 			mark = "!"
 		_draw_npc_icon(p, mark)
+
+	# Juego en red (T252): los compañeros (un punto del color de su clase) y las señales
+	# del suelo (un rombo que late; si queda fuera, una flecha en el borde).
+	if net_marks.is_valid():
+		for m in net_marks.call():
+			var mp := _to_map(m["pos"])
+			var mc: Color = m["color"]
+			if String(m["kind"]) == "peer":
+				if _inside(mp):
+					draw_circle(mp, 4.0, mc)
+					draw_arc(mp, 5.5, 0.0, TAU, 16, Color(1, 1, 1, 0.8), 1.0, true)
+			elif _inside(mp):
+				var beat := 5.0 + 2.0 * sin(Time.get_ticks_msec() / 150.0)
+				draw_colored_polygon(PackedVector2Array([mp + Vector2(0, -beat), mp + Vector2(beat, 0), mp + Vector2(0, beat), mp + Vector2(-beat, 0)]), mc)
+			else:
+				_edge_arrow(center, mp, mc)
 
 	# Botín: solo lo que merece la pena mirar.
 	for d in loot.drops:

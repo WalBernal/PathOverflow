@@ -121,6 +121,103 @@ func _look(appearance: Dictionary, equipped: Dictionary, color: String) -> void:
 	peers_changed.emit()
 
 
+# --- Gestos, señales e inspeccionar (T252) ---
+
+## Alguien (o yo: `id` = el mío) hizo un gesto.
+signal emoted(id: int, index: int)
+## Alguien (o yo) puso una señal en el suelo de `zone`.
+signal pinged(id: int, zone: String, pos: Vector2, index: int)
+## Llegó el equipo del compañero `id` que pedí ver.
+signal inspected(id: int, data: Dictionary)
+
+## Lo que enseño si un compañero quiere ver mi equipo: func() -> {equipment, boards}.
+var inspect_provider := Callable()
+
+var _rate: Dictionary = {}   # id → horas de sus últimos gestos y señales
+const INSPECT_MAX_BYTES := 200_000
+
+
+func send_emote(index: int) -> void:
+	if Emotes.emote(index).is_empty() or session == null or not session.active():
+		return
+	if not Emotes.allow(_rate.get_or_add(session.my_id(), []), _clock):
+		return
+	emoted.emit(session.my_id(), index)
+	_emote.rpc(index)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _emote(index: int) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if session == null or not session.roster.has(id) or Emotes.emote(index).is_empty():
+		return
+	if Emotes.allow(_rate.get_or_add(id, []), _clock):
+		emoted.emit(id, index)
+
+
+## Pone una señal en el suelo de la zona en la que estoy.
+func send_ping(index: int, pos: Vector2) -> void:
+	if Emotes.ping(index).is_empty() or session == null or not session.active() or _local.is_empty() or not pos.is_finite():
+		return
+	if not Emotes.allow(_rate.get_or_add(session.my_id(), []), _clock):
+		return
+	pinged.emit(session.my_id(), String(_local["zone"]), pos, index)
+	_ping.rpc(String(_local["zone"]), pos, index)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ping(zone: String, pos: Vector2, index: int) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if session == null or not session.roster.has(id) or Emotes.ping(index).is_empty() or not pos.is_finite():
+		return
+	if Emotes.allow(_rate.get_or_add(id, []), _clock):
+		pinged.emit(id, zone.left(40), pos, index)
+
+
+## Pide ver el equipo del compañero `id`; la respuesta llega por `inspected`.
+func request_inspect(id: int) -> void:
+	if session != null and session.active() and session.roster.has(id) and id != session.my_id():
+		_inspect_ask.rpc_id(id)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _inspect_ask() -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if session == null or not session.roster.has(id) or not inspect_provider.is_valid():
+		return
+	if not Emotes.allow(_rate.get_or_add(-id, []), _clock):   # (su propio contador: no gasta el de los gestos)
+		return
+	_inspect_reply.rpc_id(id, inspect_provider.call())
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _inspect_reply(data: Dictionary) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if session == null or not session.roster.has(id):
+		return
+	if var_to_bytes(data).size() > INSPECT_MAX_BYTES:
+		return
+	inspected.emit(id, clean_inspect(data))
+
+
+## Lo que llega al inspeccionar, con la forma esperada: {equipment: {ranura: dict}, boards: [dict]}.
+static func clean_inspect(raw: Variant) -> Dictionary:
+	var out := {"equipment": {}, "boards": []}
+	if not (raw is Dictionary):
+		return out
+	var eq: Variant = raw.get("equipment", {})
+	if eq is Dictionary:
+		for slot in eq:
+			if (slot is String or slot is StringName) and eq[slot] is Dictionary and out["equipment"].size() < 16:
+				out["equipment"][String(slot).left(24)] = eq[slot]
+	var boards: Variant = raw.get("boards", [])
+	if boards is Array:
+		for b in boards:
+			if out["boards"].size() < 8:
+				out["boards"].append(b if b is Dictionary else null)
+	return out
+
+
 ## Lo que lleva puesto otro jugador, saneado: pocas ranuras, textos cortos.
 static func clean_equipped(raw: Variant) -> Dictionary:
 	var out := {}

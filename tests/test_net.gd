@@ -149,7 +149,7 @@ func _test_party(host: NetSession, guest: NetSession) -> void:
 	var hud := PartyHud.new(host, classes, {"bosque": "Bosque de Bugs"})
 	hud.my_zone = func() -> String: return "campamento"
 	hud.refresh()
-	_check(hud.others().size() == 1 and hud.others()[0]["name"] == "Invitado" and hud.visible and hud.get_child_count() == 1, "el HUD enseña a los compañeros, no a mí")
+	_check(hud.others().size() == 1 and hud.others()[0]["name"] == "Invitado" and hud.visible and hud.get_child_count() == 2 and hud.get_child(1) is Button, "el HUD enseña a los compañeros, no a mí, y el botón de gestos")
 	hud.free()
 
 	# La ventana con una partida abierta: quién está, quién es el anfitrión y cómo salir.
@@ -203,6 +203,108 @@ func _test_party(host: NetSession, guest: NetSession) -> void:
 	loner.queue_free()
 
 
+## Gestos, señales e inspeccionar (T252): llegan a los demás, yo veo el mío, hay tope
+## contra el abuso, y el equipo de un compañero viaja y se sanea.
+func _test_emotes(host: NetSession, guest: NetSession) -> void:
+	_check(Emotes.LIST.size() == 8 and Emotes.PINGS.size() == 3 and Emotes.emote(0)["text"] == "LGTM" and Emotes.emote(99).is_empty() and Emotes.ping(-1).is_empty(),
+		"ocho gestos y tres señales")
+	var ids := {}
+	for e in Emotes.LIST + Emotes.PINGS:
+		ids[e["id"]] = true
+		_check(String(e["text"]) != "" and Color(String(e["color"])).a > 0.0, "gesto «%s» con texto y color" % e["id"])
+	_check(ids.size() == 11, "gestos y señales sin repetir")
+	var times: Array = []
+	var allowed := 0
+	for k in 10:
+		allowed += 1 if Emotes.allow(times, 1.0 + k * 0.1) else 0
+	_check(allowed == Emotes.RATE_LIMIT and Emotes.allow(times, 1.0 + Emotes.RATE_WINDOW + 1.0), "tope de gestos seguidos, y pasado un rato se puede otra vez")
+	# La rueda: los once botones caben en una pantalla de celular y no se pisan.
+	var wheel := EmoteWheel.new()
+	wheel.size = Vector2(1440, 648)   # (2400×1080 al 140 % menos algo de muesca)
+	wheel._layout()
+	var rects: Array = wheel.button_rects()
+	var fit := rects.size() == 11
+	for i in rects.size():
+		fit = fit and Rect2(Vector2.ZERO, wheel.size).encloses(rects[i])
+		for j in range(i + 1, rects.size()):
+			fit = fit and not (rects[i] as Rect2).grow(-2.0).intersects((rects[j] as Rect2).grow(-2.0))
+	_check(fit, "la rueda de gestos cabe en el celular y sus botones no se pisan")
+	var picked := {"emote": -1, "ping": -1}
+	wheel.emote_chosen.connect(func(i: int) -> void: picked["emote"] = i)
+	wheel.ping_chosen.connect(func(i: int) -> void: picked["ping"] = i)
+	wheel._pick_emote(4)
+	wheel._pick_ping(2)
+	_check(picked["emote"] == 4 and picked["ping"] == 2 and not wheel.is_open(), "elegir un gesto o una señal cierra la rueda y avisa")
+	wheel.free()
+
+	# Por la red.
+	var got := {"host_emote": [], "guest_emote": [], "host_ping": [], "guest_ping": []}
+	var he := func(id: int, index: int) -> void: got["host_emote"].append([id, index])
+	var ge := func(id: int, index: int) -> void: got["guest_emote"].append([id, index])
+	var hp := func(id: int, zone: String, pos: Vector2, index: int) -> void: got["host_ping"].append([id, zone, pos, index])
+	var gp := func(id: int, zone: String, pos: Vector2, index: int) -> void: got["guest_ping"].append([id, zone, pos, index])
+	host.presence.emoted.connect(he)
+	guest.presence.emoted.connect(ge)
+	host.presence.pinged.connect(hp)
+	guest.presence.pinged.connect(gp)
+	var guest_id := guest.my_id()
+	guest.presence.send_emote(0)
+	_check(got["guest_emote"] == [[guest_id, 0]], "mi gesto lo veo yo al momento")
+	var ok := await _until(func() -> bool: return got["host_emote"] == [[guest_id, 0]])
+	_check(ok, "y le llega al compañero, con quién lo hizo")
+	guest.presence.send_emote(99)
+	_check(got["guest_emote"].size() == 1, "un gesto que no existe no se envía")
+	host.presence.set_local("campamento", Vector2(500, 500), Vector2.DOWN, {"state": "idle"})
+	host.presence.send_ping(1, Vector2(640, 380))
+	ok = await _until(func() -> bool: return got["guest_ping"].size() == 1)
+	_check(ok and got["guest_ping"][0][0] == 1 and got["guest_ping"][0][1] == "campamento" and (got["guest_ping"][0][2] as Vector2) == Vector2(640, 380) and got["guest_ping"][0][3] == 1
+		and got["host_ping"].size() == 1, "una señal llega con su zona, su sitio y quién la puso")
+	# Los dibujados: el bocadillo y la señal, y la señal en el minimapa solo en su zona.
+	var avatars := PeerAvatars.new()
+	avatars.presence = guest.presence
+	avatars.zone_id = "campamento"
+	avatars.enabled = true
+	root.add_child(avatars)
+	await process_frame
+	host.presence.send_emote(3)
+	host.presence.send_ping(0, Vector2(100, 100))
+	ok = await _until(func() -> bool: return avatars._bubbles.has(1) and avatars.pings().size() == 1)
+	_check(ok and avatars._bubbles[1]["index"] == 3 and avatars.map_marks().any(func(m: Dictionary) -> bool: return m["kind"] == "ping" and m["pos"] == Vector2(100, 100)),
+		"el bocadillo sale sobre quien lo hizo y la señal va al mundo y al minimapa")
+	avatars.zone_id = "ruinas"
+	host.presence.send_ping(2, Vector2(5, 5))
+	await _until(func() -> bool: return got["guest_ping"].size() >= 3)
+	_check(avatars.pings().size() == 1, "una señal de otra zona no se dibuja aquí")
+	avatars.queue_free()
+	# Tope: una ráfaga de gestos no inunda a los demás.
+	var before: int = got["host_emote"].size()
+	for k in 12:
+		guest.presence.send_emote(k % 8)
+	await _until(func() -> bool: return false, 0.6)
+	_check(got["host_emote"].size() - before <= Emotes.RATE_LIMIT, "una ráfaga de gestos se queda en el tope")
+
+	# Inspeccionar: pido el equipo del anfitrión y llega saneado.
+	host.presence.inspect_provider = func() -> Dictionary:
+		return {"equipment": {"weapon": {"base": "espada_oxidada"}, "raro": "no es un objeto", 7: {}}, "boards": [{"skill": "x"}, null, "basura"], "otra_cosa": 1}
+	var seen := {"id": 0, "data": {}}
+	var on_seen := func(id: int, data: Dictionary) -> void:
+		seen["id"] = id
+		seen["data"] = data
+	guest.presence.inspected.connect(on_seen)
+	guest.presence.request_inspect(1)
+	ok = await _until(func() -> bool: return seen["id"] == 1)
+	_check(ok and seen["data"]["equipment"].keys() == ["weapon"] and seen["data"]["boards"] == [{"skill": "x"}, null, null] and not seen["data"].has("otra_cosa"),
+		"el equipo de un compañero llega, y solo con la forma esperada")
+	guest.presence.request_inspect(guest.my_id())
+	guest.presence.request_inspect(424242)
+	_check(NetPresence.clean_inspect("basura") == {"equipment": {}, "boards": []}, "pedir el mío, el de nadie o recibir basura no rompe nada")
+	host.presence.emoted.disconnect(he)
+	guest.presence.emoted.disconnect(ge)
+	host.presence.pinged.disconnect(hp)
+	guest.presence.pinged.disconnect(gp)
+	guest.presence.inspected.disconnect(on_seen)
+
+
 func _run() -> void:
 	# Textos y anuncios (sin red).
 	_check(NetSession.failure_text("version", "5.1.0", "5.2.0").contains("v5.1") and NetSession.failure_text("version", "5.1.0", "5.2.0").contains("v5.2"),
@@ -241,6 +343,7 @@ func _run() -> void:
 
 	await _test_presence(host, guest)
 	await _test_party(host, guest)
+	await _test_emotes(host, guest)
 
 	# Versión distinta.
 	var old := _session("Antiguo", "0.0.1")

@@ -5,6 +5,9 @@ extends VBoxContainer
 ## yo. La vida llegará con el combate en red (T259). Solo se ve con una partida abierta
 ## y alguien más dentro.
 
+## Se pulsó «Gestos» (abre la rueda).
+signal gestures_pressed
+
 const PORTRAIT := 40.0
 
 var session: NetSession
@@ -51,6 +54,13 @@ func refresh() -> void:
 	visible = not list.is_empty()
 	for p in list:
 		add_child(_row(p, here))
+	if not list.is_empty():
+		# La rueda de gestos (T252), a mano también con el dedo.
+		var gestures := UiStyle.button("Gestos" if Touch.shown() else "Gestos (G)", func() -> void: gestures_pressed.emit(), 0)
+		gestures.custom_minimum_size = Vector2(120, 44)
+		gestures.focus_mode = Control.FOCUS_NONE
+		gestures.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		add_child(gestures)
 
 
 func _process(_delta: float) -> void:

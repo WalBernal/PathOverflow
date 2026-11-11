@@ -149,6 +149,10 @@ func _run() -> void:
 		get_window().size = Vector2i(1600, 900)
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("gestos"):
+		await _capture_emotes()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("grupo"):
 		await _capture_party()
 		get_tree().quit()
@@ -3795,6 +3799,109 @@ func _capture_safe_area() -> void:
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 	world.queue_free()
+
+
+## Gestos, señales e inspeccionar (T252): en el campamento con una compañera, un bocadillo
+## sobre cada uno y una señal en el suelo (y en el minimapa); la rueda abierta; y la ventana
+## con el equipo de ella. PC y celular al 140 %.
+func _capture_emotes() -> void:
+	var gd: Node = get_node("/root/GameData")
+	var scale_was: float = GameSettings.get_value("interface", "scale", 1.0)
+	GameSettings.set_value("interface", "scale", 1.4)
+	var ids: Array = (gd.classes as Array).map(func(cd: Dictionary) -> StringName: return StringName(cd["id"]))
+	var bad := 0
+	for device in [["pc", Vector2i(1600, 900), false], ["tactil", Vector2i(2400, 1080), true]]:
+		var tag: String = device[0]
+		Touch.force = device[2]
+		get_window().size = device[1]
+		# El equipo que enseñará la compañera: el de un personaje de otra clase.
+		var other: CharacterData = gd.create_character("Lain", ids[3 % ids.size()], CharacterAppearance.default(), false)
+		var shown: Dictionary = other.inventory.to_dict()
+		var c: CharacterData = gd.create_character("Maven", ids[0], CharacterAppearance.default(), false)
+		c.set_level(9)
+		c.flags["zone"] = "campamento"
+		c.flags["tutorial_step"] = 99
+		c.flags["tutorial_seen_done"] = true
+		c.flags["llegada_campamento_vista"] = true
+		gd.current_character = c
+		var session: NetSession = gd.net()
+		session.me = gd.net_identity()
+		var problem := session.host()
+		if problem != "":
+			print("gestos: no se pudo abrir la partida: ", problem)
+			return
+		var world: Node = load("res://scenes/game/world.tscn").instantiate()
+		_swap(world)
+		await _wait(1.5)
+		var player: Node2D = world.get("player")
+		var friend := NetSession.new()
+		friend.name = "Amiga"
+		friend.me = {"name": "Lain", "class_id": String(ids[3 % ids.size()]), "level": 22, "zone": "campamento"}
+		add_child(friend)
+		friend.join("127.0.0.1")
+		var deadline := Time.get_ticks_msec() + 6000
+		while session.player_count() < 2 and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
+		friend.presence.set_look(CharacterAppearance.random(rng), {"weapon": "espada_oxidada"}, String(gd.get_class_def(StringName(friend.me["class_id"])).get("color", "2dd4bf")))
+		friend.presence.inspect_provider = func() -> Dictionary: return {"equipment": shown.get("equipment", {}), "boards": shown.get("boards", [])}
+		var friend_pos: Vector2 = player.global_position + Vector2(-230, 40)
+		var t0 := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t0 < 1200:
+			friend.presence.set_local("campamento", friend_pos, Vector2.RIGHT, {"state": "idle", "weapon": "sword"})
+			await get_tree().process_frame
+		var peers: PeerAvatars = world.get("peers")
+		var ui: GameUI = world.get("ui")
+		# Un gesto cada uno y una señal de ella.
+		friend.presence.send_emote(1)
+		session.presence.send_emote(4)
+		friend.presence.send_ping(2, player.global_position + Vector2(150, -70))
+		t0 = Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t0 < 700:
+			friend.presence.set_local("campamento", friend_pos, Vector2.RIGHT, {"state": "idle", "weapon": "sword"})
+			await get_tree().process_frame
+		var ok: bool = peers._bubbles.size() == 2 and peers.pings().size() == 1 and peers.map_marks().size() == 2
+		bad += 0 if ok else 1
+		print("gestos · %s · campamento: %s" % [tag, "dos bocadillos, una señal, y ella y la señal en el minimapa" if ok else "FALLA (%d bocadillos, %d señales, %d marcas)" % [peers._bubbles.size(), peers.pings().size(), peers.map_marks().size()]])
+		_save("252_gestos_" + tag)
+		# La rueda.
+		ui.emote_wheel.open()
+		await _wait(0.4)
+		var view := get_viewport().get_visible_rect()
+		var rects: Array = ui.emote_wheel.button_rects()
+		ok = ui.emote_wheel.is_open() and rects.size() == 11
+		for r in rects:
+			ok = ok and view.grow(1.0).encloses(r)
+		bad += 0 if ok else 1
+		print("gestos · %s · rueda: %s" % [tag, "abierta, los once botones dentro" if ok else "FALLA"])
+		_save("252_rueda_" + tag)
+		ui.emote_wheel.close()
+		# El equipo de ella.
+		ui.inspect_peer(friend.my_id())
+		var panel: InspectPanel = null
+		deadline = Time.get_ticks_msec() + 4000
+		while panel == null and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+			for n in ui.find_children("*", "CanvasLayer", true, false):
+				if n is InspectPanel:
+					panel = n
+		await _wait(0.5)
+		ok = panel != null and view.grow(1.0).encloses(panel.panel_rect())
+		bad += 0 if ok else 1
+		print("gestos · %s · inspeccionar: %s" % [tag, "su equipo a la vista, cabe" if ok else "FALLA"])
+		_save("252_inspeccionar_" + tag)
+		if panel != null:
+			panel.close()
+		friend.queue_free()
+		session.leave()
+		world.queue_free()
+		_current = null
+		await _wait(0.6)
+	print("gestos: %d con problemas" % bad)
+	GameSettings.set_value("interface", "scale", scale_was)
+	Touch.force = false
+	get_window().size = Vector2i(1600, 900)
 
 
 ## «Jugar con alguien» (T251): la ventana sin partida (con una de la red en la lista), ya

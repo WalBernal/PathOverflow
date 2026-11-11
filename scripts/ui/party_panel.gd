@@ -277,7 +277,18 @@ func _player_row(p: Dictionary) -> PanelContainer:
 		var tag := UiStyle.label("anfitrión", 13, UiStyle.WARN)
 		tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(tag)
+	if not bool(p["me"]) and inspect_requested.get_connections().size() > 0:
+		# T252: ver lo que lleva puesto (solo dentro de la partida, donde hay con qué comparar).
+		var peer_id := int(p["id"])
+		var look := UiStyle.button("Ver equipo", func() -> void: inspect_requested.emit(peer_id), 120)
+		look.custom_minimum_size.y = 46
+		look.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(look)
 	return card
+
+
+## Se pidió ver el equipo del compañero `id`.
+signal inspect_requested(id: int)
 
 
 ## Mi apariencia, para mi retrato: func() -> Dictionary (opcional).

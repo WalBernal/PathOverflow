@@ -100,6 +100,7 @@ func setup(player: Player, enemies: EnemyManager, character: CharacterData, loot
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.menu_requested.connect(_on_menu_requested)
 	_add_party_hud()
+	_add_emotes()
 
 	# Joystick y mira táctiles (T107), encima del HUD y debajo de las ventanas.
 	touch_controls = TouchControls.new()
@@ -1223,7 +1224,53 @@ func _add_party_hud() -> void:
 func open_party() -> void:
 	var panel := PartyPanel.new(GameData.net(), GameData.net_identity, class_cards())
 	panel.my_appearance = func() -> Dictionary: return GameData.current_character.appearance if GameData.current_character else {}
+	panel.inspect_requested.connect(inspect_peer)
+	panel.refresh()   # (ya con «Ver equipo» en cada compañero)
 	_root.add_child(panel)
+
+
+# --- Gestos, señales e inspeccionar (T252) ---
+
+var emote_wheel: EmoteWheel
+var _inspect_wait := 0
+
+
+## La rueda de gestos (tecla G, botón «Gestos» del grupo o mantener el dedo sobre tu
+## personaje) y la respuesta al pedir ver el equipo de un compañero.
+func _add_emotes() -> void:
+	var session := GameData.net()
+	emote_wheel = EmoteWheel.new()
+	emote_wheel.can_open = func() -> bool: return session.active() and not UiModal.is_open()
+	emote_wheel.player_screen_pos = func() -> Vector2:
+		return hud.player.get_global_transform_with_canvas().origin if is_instance_valid(hud.player) else Vector2.INF
+	_root.add_child(emote_wheel)
+	emote_wheel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	emote_wheel.emote_chosen.connect(func(index: int) -> void: session.presence.send_emote(index))
+	emote_wheel.ping_chosen.connect(func(index: int) -> void:
+		# Con ratón, donde apunta; con el dedo, a mis pies.
+		var p: Player = hud.player
+		if is_instance_valid(p):
+			session.presence.send_ping(index, p.global_position if Touch.shown() else p.get_global_mouse_position()))
+	if party_hud != null:
+		party_hud.gestures_pressed.connect(emote_wheel.toggle)
+	var shown := func(id: int, data: Dictionary) -> void:
+		if id != _inspect_wait or not is_instance_valid(_root):
+			return
+		_inspect_wait = 0
+		var info: Dictionary = session.roster.get(id, {})
+		var line := PartyPanel.player_line(info, class_cards())
+		_root.add_child(InspectPanel.new(String(info.get("name", "?")), data, GameData.items, GameData.current_character, line))
+	session.presence.inspected.connect(shown)
+	tree_exiting.connect(func() -> void:
+		if session.presence.inspected.is_connected(shown):
+			session.presence.inspected.disconnect(shown))
+
+
+## Pide ver el equipo del compañero `id`; la ventana se abre cuando responde.
+func inspect_peer(id: int) -> void:
+	_inspect_wait = id
+	GameData.net().presence.request_inspect(id)
+	hud.flash("Pidiendo su equipo…", UiStyle.MUTED, 1.0)
 
 
 ## Reasignar teclas y botones (desde la pausa).

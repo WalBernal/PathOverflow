@@ -20,8 +20,79 @@ var _sprites: Dictionary = {}   # id → HeroSprite
 var _shown: Dictionary = {}     # id → {pos, name, level, color}
 
 
+## Dónde estoy yo (para mi propio bocadillo): func() -> Vector2.
+var local_pos := Callable()
+## Alguien tocó a un compañero (para ver su equipo).
+signal peer_clicked(id: int)
+
+var _bubbles: Dictionary = {}   # id → {index, t}
+var _pings: Array = []          # [{id, pos, index, t}]
+var _hooked: NetPresence
+
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS   # con un menú abierto (árbol en pausa) los compañeros siguen moviéndose
+	_hook()
+
+
+## Escucha los gestos y las señales de la sesión (T252).
+func _hook() -> void:
+	if presence == null or _hooked == presence:
+		return
+	_hooked = presence
+	presence.emoted.connect(_on_emoted)
+	presence.pinged.connect(_on_pinged)
+
+
+func _on_emoted(id: int, index: int) -> void:
+	_bubbles[id] = {"index": index, "t": 0.0}
+	if is_inside_tree():
+		Sfx.play("ui_hover", -9.0, float(Emotes.emote(index).get("pitch", 1.0)))
+
+
+func _on_pinged(id: int, zone: String, pos: Vector2, index: int) -> void:
+	if zone != zone_id:
+		return
+	_pings.append({"id": id, "pos": pos, "index": index, "t": 0.0})
+	while _pings.size() > 8:
+		_pings.pop_front()
+	if is_inside_tree():
+		Sfx.play("ui_open", -8.0, 1.6 if index != 1 else 0.7)
+
+
+## Las señales vivas de esta zona: [{pos, index, color}] (para el minimapa).
+func pings() -> Array:
+	return _pings.map(func(p: Dictionary) -> Dictionary:
+		return {"pos": p["pos"], "index": p["index"], "color": Color(String(Emotes.ping(int(p["index"]))["color"]))})
+
+
+## Lo que va al minimapa: los compañeros a la vista y las señales vivas.
+func map_marks() -> Array:
+	var out: Array = []
+	for id in _shown:
+		out.append({"pos": _shown[id]["pos"], "color": _shown[id]["color"], "kind": "peer"})
+	for p in pings():
+		out.append({"pos": p["pos"], "color": p["color"], "kind": "ping"})
+	return out
+
+
+## El compañero que hay en `world_pos` (0 si ninguno).
+func peer_at(world_pos: Vector2, radius := 34.0) -> int:
+	for id in _shown:
+		if ((_shown[id]["pos"] as Vector2) + Vector2(0, -24)).distance_to(world_pos) <= radius:
+			return int(id)
+	return 0
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not enabled or _shown.is_empty():
+		return
+	var click := event as InputEventMouseButton
+	if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
+		var id := peer_at(get_global_mouse_position())
+		if id != 0:
+			peer_clicked.emit(id)
+			get_viewport().set_input_as_handled()
 
 
 ## Cuántos compañeros se ven ahora mismo.
@@ -33,7 +104,16 @@ func shown() -> Dictionary:
 	return _shown
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_hook()
+	for id in _bubbles.keys():
+		_bubbles[id]["t"] = float(_bubbles[id]["t"]) + delta
+		if float(_bubbles[id]["t"]) > Emotes.EMOTE_TIME:
+			_bubbles.erase(id)
+	for i in range(_pings.size() - 1, -1, -1):
+		_pings[i]["t"] = float(_pings[i]["t"]) + delta
+		if float(_pings[i]["t"]) > Emotes.PING_TIME:
+			_pings.remove_at(i)
 	var ids: Array = presence.in_zone(zone_id) if (enabled and presence != null and presence.session != null and presence.session.active()) else []
 	for id in _sprites.keys():
 		if not ids.has(id):
@@ -79,6 +159,45 @@ func _draw() -> void:
 		var at := feet + Vector2(-110.0, -label_height())
 		draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, 220.0, size, 5, Color(0, 0, 0, 0.85))
 		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, 220.0, size, Color(p["color"]).lightened(0.65))
+	# Señales en el suelo (T252): un anillo que late, con su texto y quién la puso.
+	for ping in _pings:
+		var def := Emotes.ping(int(ping["index"]))
+		var color := Color(String(def["color"]))
+		var k := float(ping["t"])
+		var fade := clampf((Emotes.PING_TIME - k) / 1.2, 0.0, 1.0)
+		var pulse := 0.5 + 0.5 * sin(k * 6.0)
+		var at: Vector2 = ping["pos"]
+		draw_set_transform(at, 0.0, Vector2(1.0, 0.45))
+		draw_arc(Vector2.ZERO, 26.0 + 8.0 * pulse, 0.0, TAU, 40, Color(color, 0.85 * fade), 3.0, true)
+		draw_arc(Vector2.ZERO, 12.0, 0.0, TAU, 28, Color(color, 0.6 * fade), 2.0, true)
+		draw_set_transform(Vector2.ZERO)
+		draw_line(at, at + Vector2(0, -46), Color(color, 0.7 * fade), 2.0)
+		var who := String(presence.session.roster.get(int(ping["id"]), {}).get("name", "")) if presence != null and presence.session != null else ""
+		var label := String(def["text"]) if who == "" else "%s · %s" % [def["text"], who]
+		draw_string_outline(font, at + Vector2(-110, -52), label, HORIZONTAL_ALIGNMENT_CENTER, 220.0, NAME_SIZE, 5, Color(0, 0, 0, 0.85 * fade))
+		draw_string(font, at + Vector2(-110, -52), label, HORIZONTAL_ALIGNMENT_CENTER, 220.0, NAME_SIZE, Color(color.lightened(0.4), fade))
+	# Bocadillos de los gestos (T252): sobre la cabeza de quien lo hizo, también la mía.
+	for id in _bubbles:
+		var feet := Vector2.INF
+		if _shown.has(id):
+			feet = _shown[id]["pos"]
+		elif presence != null and presence.session != null and int(id) == presence.session.my_id() and local_pos.is_valid():
+			feet = local_pos.call()
+		if not feet.is_finite():
+			continue
+		var b: Dictionary = _bubbles[id]
+		var e := Emotes.emote(int(b["index"]))
+		var t := float(b["t"])
+		var pop := minf(1.0, t / 0.12) * (1.0 + 0.18 * maxf(0.0, 1.0 - t / 0.3))   # aparece de golpe y se asienta
+		var alpha := clampf((Emotes.EMOTE_TIME - t) / 0.5, 0.0, 1.0)
+		var text_size := int(round(20.0 * pop))
+		var w := font.get_string_size(String(e["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, text_size).x + 22.0
+		var top := feet + Vector2(0, -label_height() - 44.0 - minf(8.0, t * 6.0))
+		var box := Rect2(top + Vector2(-w / 2.0, -22.0), Vector2(w, 32.0))
+		draw_rect(box, Color(UiStyle.PANEL, 0.92 * alpha))
+		draw_rect(box, Color(Color(String(e["color"])), alpha), false, 2.0)
+		draw_colored_polygon(PackedVector2Array([top + Vector2(-7, 10), top + Vector2(7, 10), top + Vector2(0, 20)]), Color(Color(String(e["color"])), alpha))
+		draw_string(font, box.position + Vector2(11, 23), String(e["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, text_size, Color(Color(String(e["color"])).lightened(0.45), alpha))
 
 
 static func label_text(player_name: String, level: int) -> String:
