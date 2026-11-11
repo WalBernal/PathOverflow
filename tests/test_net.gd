@@ -305,6 +305,163 @@ func _test_emotes(host: NetSession, guest: NetSession) -> void:
 	guest.presence.inspected.disconnect(on_seen)
 
 
+## Distancia media entre dónde está cada enemigo en el anfitrión y dónde lo enseña el espejo.
+func _mirror_error(em: EnemyManager, mirror: EnemyManager) -> float:
+	var total := 0.0
+	var n := 0
+	for i in em.ids.size():
+		var j := mirror.index_of(em.ids[i])
+		if j != -1:
+			total += em.positions[i].distance_to(mirror.positions[j])
+			n += 1
+	return total / n if n > 0 else INF
+
+
+## El combate por la red (T258): el gestor del anfitrión y un gestor espejo en el invitado,
+## unidos por la sesión. Lo que aparece, se mueve, pierde vida, muere o se va en uno, pasa
+## en el otro; también con retraso y pérdidas; y lo que llega mal no rompe nada.
+func _test_combat(host: NetSession, guest: NetSession) -> void:
+	_check(host.combat != null and guest.combat != null and host.combat.name == "Combat" and guest.combat.name == "Combat", "cada sesión lleva su canal de combate, con el mismo nombre en todos")
+	Sim.seed_session(258)
+	var em := EnemyManager.new()
+	root.add_child(em)
+	em.bounds = Rect2(-3000, -3000, 6000, 6000)
+	var mirror := EnemyManager.new()
+	root.add_child(mirror)
+	var bug := em.type_index_of("bug")
+	for k in 60:
+		em.spawn(Vector2.from_angle(TAU * k / 60.0) * (300.0 + (k % 5) * 120.0), [Rarity.Enemy.NORMAL, Rarity.Enemy.NORMAL, Rarity.Enemy.SPECIAL, Rarity.Enemy.ELITE][k % 4] as Rarity.Enemy, bug)
+	host.combat.players_provider = func() -> Array: return [{"id": 1, "life": 80.0, "max_life": 120.0, "alive": true}, {"id": guest.my_id(), "life": 0.0, "max_life": 90.0, "alive": false}]
+	var opened: Array = []
+	var on_open := func(key: String) -> void: opened.append(key)
+	guest.combat.combat_changed.connect(on_open)
+	host.combat.host_begin(em, "zona_prueba")
+	var ok := await _until(func() -> bool: return guest.combat.open_key == "zona_prueba")
+	_check(ok and opened == ["zona_prueba"], "el invitado se entera de que el anfitrión tiene un combate abierto")
+	guest.combat.attend(mirror)
+	ok = await _until(func() -> bool: return mirror.count() == 60)
+	var same := ok and mirror.mirror
+	for i in em.ids.size():
+		var j := mirror.index_of(em.ids[i])
+		same = same and j != -1 and mirror.names[j] == em.names[i] and mirror.rarities[j] == em.rarities[i] and mirror.types[j] == em.types[i] \
+			and is_equal_approx(mirror.max_lives[j], em.max_lives[i]) and (mirror.traits[j] as Dictionary).get("affixes", []) == (em.traits[i] as Dictionary).get("affixes", [])
+	_check(same, "al asistir llegan todos los enemigos, cada uno con su nombre, su rareza y sus afijos")
+	# Se mueven y pierden vida en el anfitrión: el espejo los sigue.
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 1500:
+		for i in em.positions.size():
+			em.positions[i] += Vector2(60.0, 20.0) * (1.0 / 60.0)
+		await physics_frame
+	em.lives[0] = em.max_lives[0] * 0.5
+	em.stuns[1] = 5.0
+	var caught_up := func() -> bool:
+		var a := mirror.index_of(em.ids[0])
+		var b := mirror.index_of(em.ids[1])
+		return a != -1 and b != -1 and _mirror_error(em, mirror) < 12.0 and absf(mirror.lives[a] / mirror.max_lives[a] - 0.5) < 0.01 and mirror.stuns[b] > 0.0
+	ok = await _until(caught_up)
+	_check(ok, "el espejo sigue la posición, la vida y el estado de cada enemigo (error medio %.1f px)" % _mirror_error(em, mirror))
+	_check(guest.combat.player_states.size() == 2 and is_equal_approx(guest.combat.player_states[1]["life"], 80.0) and not guest.combat.player_states[guest.my_id()]["alive"],
+		"con cada instantánea llega la vida de los jugadores")
+	# Un golpe local en el espejo no decide nada.
+	var j0 := mirror.index_of(em.ids[5])
+	var life_before := mirror.lives[j0]
+	mirror.hit_in_radius(mirror.positions[j0], 20.0, 1.0e9, 1.0e9, 0.0, 100.0)
+	_check(mirror.count() == 60 and is_equal_approx(mirror.lives[mirror.index_of(em.ids[5])], life_before), "en el invitado un golpe no mata ni quita vida: eso lo decide el anfitrión")
+	# Muere uno en el anfitrión.
+	var died: Array = []
+	var on_died := func(id: int, _pos: Vector2, _rarity: int, _type: String) -> void: died.append(id)
+	mirror.mirror_died.connect(on_died)
+	var victim := em.ids[7]
+	em.hit_in_radius(em.positions[7], 6.0, 1.0e9, 1.0e9, 0.0, 100.0)
+	ok = await _until(func() -> bool: return died == [victim])
+	_check(ok and em.count() == 59 and mirror.count() == 59 and mirror.index_of(victim) == -1, "una muerte en el anfitrión es una muerte en el invitado")
+	# Aparece uno nuevo, y cosas que vuelan y que avisan.
+	var late := em.spawn(Vector2(1200, -400), Rarity.Enemy.ELITE, bug)
+	em.projectiles.append({"pos": Vector2(900, 900), "vel": Vector2(40, 0), "damage": 0.0, "radius": 9.0, "life": 30.0, "color": Color("e0c040")})
+	em.hazards.append({"pos": Vector2(-900, 900), "radius": 140.0, "time": 0.0, "delay": 30.0, "damage": 0.0, "color": Color("ff5030")})
+	em.pools.append({"pos": Vector2(-900, -900), "radius": 70.0, "life": 30.0, "total": 30.0, "dps": 0.0, "kind": "chaos", "color": Color("6fd36b")})
+	ok = await _until(func() -> bool: return mirror.index_of(late) != -1 and mirror.projectiles.size() == 1 and mirror.hazards.size() == 1 and mirror.pools.size() == 1)
+	_check(ok and mirror.names[mirror.index_of(late)] == em.names[em.index_of(late)] and (mirror.projectiles[0]["pos"] as Vector2).distance_to(em.projectiles[0]["pos"]) < 30.0
+		and is_equal_approx(mirror.hazards[0]["radius"], 140.0) and mirror.pools[0]["color"] == Color("6fd36b"),
+		"los que aparecen después, los proyectiles, los avisos y los charcos también llegan")
+	# Mala red: 150 ms de retraso y una de cada cinco instantáneas perdida.
+	host.combat.debug_delay = 0.15
+	host.combat.debug_loss = 0.2
+	t0 = Time.get_ticks_msec()
+	var worst := 0.0
+	while Time.get_ticks_msec() - t0 < 2500:
+		for i in em.positions.size():
+			em.positions[i] += Vector2(-70.0, 30.0) * (1.0 / 60.0)
+		await physics_frame
+		if Time.get_ticks_msec() - t0 > 800:
+			worst = maxf(worst, _mirror_error(em, mirror))
+	_check(worst < 45.0 and mirror.count() == em.count(), "con 150 ms de retraso y un 20 %% de pérdida el espejo sigue de cerca (peor error medio %.0f px, a 76 px/s)" % worst)
+	host.combat.debug_delay = 0.0
+	host.combat.debug_loss = 0.0
+	ok = await _until(func() -> bool: return _mirror_error(em, mirror) < 12.0)
+	_check(ok, "y al volver la red buena, se pone al día")
+	# Presupuesto: una oleada grande (150 enemigos, 30 proyectiles), cerca de un jugador.
+	var anchor := Node2D.new()
+	root.add_child(anchor)
+	for k in 90:
+		em.spawn(Vector2.from_angle(TAU * k / 90.0) * 700.0, Rarity.Enemy.NORMAL, bug)
+	for k in 29:
+		em.projectiles.append({"pos": Vector2(k * 20.0, 0), "vel": Vector2(0, 30), "damage": 0.0, "radius": 7.0, "life": 30.0, "color": Color.WHITE})
+	await _until(func() -> bool: return mirror.count() == em.count())
+	# Quietos: solo viaja lo que cambia (y una instantánea completa por segundo).
+	host.combat.reset_stats()
+	await _until(func() -> bool: return false, 2.0)
+	var quiet := host.combat.bytes_per_second()
+	# El peor caso: los 150 moviéndose a la vez.
+	host.combat.reset_stats()
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 2000:
+		for i in em.positions.size():
+			em.positions[i] += Vector2(50.0, -35.0) * (1.0 / 60.0)
+		await physics_frame
+	var rate := host.combat.bytes_per_second()
+	var one := NetCombat.encode_snapshot(em, 3, host.combat.players_provider.call()).size()
+	print("red · presupuesto: %d enemigos y %d proyectiles = %d bytes la instantánea completa; %.1f KB/s por invitado con todos moviéndose, %.1f KB/s con todos quietos" % [
+		em.count(), em.projectiles.size(), one, rate / 1024.0, quiet / 1024.0])
+	_check(mirror.count() == em.count() and em.count() == 150 and rate > 2000.0 and rate < 26000.0, "una oleada de 150 moviéndose cabe en el presupuesto (%.1f KB/s por invitado)" % (rate / 1024.0))
+	_check(quiet < rate * 0.6, "lo que no cambia no viaja: quietos, %.1f KB/s" % (quiet / 1024.0))
+	ok = await _until(func() -> bool: return _mirror_error(em, mirror) < 12.0)
+	_check(ok, "y con el ahorro el espejo sigue en su sitio")
+	anchor.queue_free()
+	# Lo que llega mal no rompe nada.
+	var before := mirror.count()
+	var junk := PackedByteArray()
+	for k in 300:
+		junk.append((k * 37 + 11) % 256)
+	var good := NetCombat.encode_snapshot(em, 9, [])
+	_check(not guest.combat.apply_snapshot(mirror, junk.slice(0, 5)) and not mirror.mirror_add("basura") and not mirror.mirror_add({"id": 999999, "pos": Vector2.ZERO, "type": "no_existe"})
+		and not mirror.mirror_add({"id": -4, "pos": Vector2.ZERO, "type": "bug"}) and not mirror.mirror_add({"id": 999998, "pos": Vector2(INF, 0), "type": "bug"}),
+		"lo que no cuadra se rechaza")
+	guest.combat.apply_snapshot(mirror, junk)
+	guest.combat.apply_snapshot(mirror, good.slice(0, good.size() / 2))
+	guest.combat._last_seq = -1
+	_check(mirror.count() == before and guest.combat.apply_snapshot(mirror, good), "una instantánea rota o cortada no tira el juego, y la siguiente buena se aplica")
+	guest.combat._last_seq = 100
+	_check(not guest.combat.apply_snapshot(mirror, NetCombat.encode_snapshot(em, 90, [])) and guest.combat.apply_snapshot(mirror, NetCombat.encode_snapshot(em, 101, [])),
+		"una instantánea que llega tarde (más vieja que la última) no se aplica")
+	_check(NetCombat._clean_marks([{"pos": Vector2.ZERO, "kind": "otra_cosa"}, "x", {"pos": "no"}, {"pos": Vector2(1, 1), "radius": 1.0e30, "kind": "beam", "dir": "x"}], "hazard").size() == 1
+		and is_equal_approx(NetCombat._clean_marks([{"pos": Vector2(1, 1), "radius": 1.0e30, "kind": "beam", "dir": "x"}], "hazard")[0]["radius"], 6000.0), "los avisos que llegan se sanean")
+	# Se van sin morir, y el combate se cierra.
+	em.clear_all()
+	ok = await _until(func() -> bool: return mirror.count() == 0)
+	_check(ok and died.size() == 1, "si el anfitrión limpia la zona, en el invitado desaparecen sin «morir»")
+	host.combat.host_end()
+	ok = await _until(func() -> bool: return guest.combat.open_key == "")
+	_check(ok and host.combat.attendees.is_empty(), "el anfitrión cierra el combate y el invitado se entera")
+	guest.combat.leave()
+	_check(not mirror.mirror and guest.combat.mirror == null, "al salir, el gestor del invitado vuelve a ser uno normal")
+	guest.combat.combat_changed.disconnect(on_open)
+	host.combat.players_provider = Callable()
+	em.queue_free()
+	mirror.queue_free()
+	await process_frame
+
+
 func _run() -> void:
 	# Textos y anuncios (sin red).
 	_check(NetSession.failure_text("version", "5.1.0", "5.2.0").contains("v5.1") and NetSession.failure_text("version", "5.1.0", "5.2.0").contains("v5.2"),
@@ -346,6 +503,7 @@ func _run() -> void:
 	await _test_presence(host, guest)
 	await _test_party(host, guest)
 	await _test_emotes(host, guest)
+	await _test_combat(host, guest)
 
 	# Versión distinta.
 	var old := _session("Antiguo", "0.0.1")

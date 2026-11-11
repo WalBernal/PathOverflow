@@ -1,0 +1,502 @@
+class_name NetCombat
+extends Node
+## El combate por la red (T258). Cuelga de NetSession, como NetPresence. Manda el anfitrión:
+## su EnemyManager simula y este nodo cuenta lo que pasa a los invitados que están en su
+## zona, que lo enseñan en un EnemyManager «espejo» (no simula, solo dibuja).
+##
+## Lo que viaja, del anfitrión a cada invitado:
+## - `_spawned` (fiable): lo que hace falta para dibujar a un enemigo, una vez por enemigo.
+## - `_snap` (10 por segundo): dónde está cada uno, su vida y qué hace, en 10 u 11 bytes por
+##   enemigo; los que están lejos de todos los jugadores, uno de cada tres envíos. Con
+##   ellos, los proyectiles enemigos, los avisos en el suelo, los charcos y la vida de los
+##   jugadores.
+## - `_died` (fiable): murió, y de qué (para su muerte con estilo). `_gone`: se fue sin morir.
+## Cada instantánea es el estado entero de lo que nombra: si una se pierde o llega tarde,
+## la siguiente lo arregla. El espejo va hacia donde dice la última con suavidad.
+
+## El anfitrión abrió (o cerró: "") el combate de la zona `key`.
+signal combat_changed(key: String)
+## Llegó la vida de los jugadores: {id de sesión: {life, max_life, alive}}.
+signal players_updated
+
+const SNAP_EVERY := 0.1
+## Más lejos que esto de todos los jugadores, un enemigo viaja uno de cada FAR_EVERY envíos.
+const FAR := 1500.0
+const FAR_EVERY := 3
+## Cada cuántas instantáneas va una completa (las demás solo llevan lo que cambió).
+const KEY_EVERY := 10
+const MAX_SNAP_BYTES := 96_000
+const MAX_INFO_BYTES := 400_000
+const MAX_ENEMIES := 1200
+const MAX_PROJECTILES := 400
+const MAX_MARKS := 80
+const HAZARD_KINDS := ["", "beam", "safe_zones", "break"]
+
+var session: NetSession
+
+# --- Anfitrión ---
+## El gestor de verdad (null: no hay combate abierto).
+var source: EnemyManager
+var zone_key := ""
+## Invitados que están en mi zona y ya tienen la lista de enemigos: {id de sesión: true}.
+var attendees := {}
+## Quién es cada jugador para la red: func() -> [{id, life, max_life, alive}].
+var players_provider := Callable()
+var _known := {}
+var _memo := {}
+var _snap_time := 0.0
+var _seq := 0
+## «Mala red» de pruebas: segundos de retraso y fracción de instantáneas que se pierden.
+var debug_delay := 0.0
+var debug_loss := 0.0
+var _outbox: Array = []
+var _clock := 0.0
+## Para medir: bytes e instantáneas enviadas a cada invitado desde `reset_stats`.
+var bytes_sent := 0
+var snaps_sent := 0
+var _stats_since := 0.0
+
+# --- Invitado ---
+## El gestor espejo donde enseño lo del anfitrión (null: no estoy en su combate).
+var mirror: EnemyManager
+## La zona de combate que tiene abierta el anfitrión ("" si ninguna).
+var open_key := ""
+var player_states := {}
+var snaps_received := 0
+var _last_seq := -1
+var _pending := {}   # ids de una instantánea que aún no sé dibujar (falta su `_spawned`)
+
+
+func _ready() -> void:
+	session = get_parent() as NetSession
+	if session:
+		session.roster_changed.connect(_on_roster_changed)
+
+
+func _on_roster_changed() -> void:
+	for id in attendees.keys():
+		if not session.roster.has(id):
+			attendees.erase(id)
+	if session.is_host() and source != null:
+		_open.rpc(zone_key)   # quien acaba de entrar se entera de que hay combate abierto
+	if not session.active():
+		host_end()
+		leave()
+		open_key = ""
+
+
+# --- Anfitrión ---
+
+## Abro el combate de mi zona: los invitados pueden asistir.
+func host_begin(enemies: EnemyManager, key: String) -> void:
+	host_end()
+	source = enemies
+	zone_key = key
+	_known.clear()
+	_memo.clear()
+	attendees.clear()
+	_seq = 0
+	source.enemy_killed.connect(_on_enemy_killed)
+	if session != null and session.is_host():
+		_open.rpc(key)
+
+
+func host_end() -> void:
+	if source == null:
+		return
+	if is_instance_valid(source) and source.enemy_killed.is_connected(_on_enemy_killed):
+		source.enemy_killed.disconnect(_on_enemy_killed)
+	source = null
+	zone_key = ""
+	attendees.clear()
+	_known.clear()
+	_outbox.clear()
+	if session != null and session.is_host():
+		_open.rpc("")
+
+
+func reset_stats() -> void:
+	bytes_sent = 0
+	snaps_sent = 0
+	_stats_since = _clock
+
+
+## Bytes por segundo que se envían a cada invitado (media desde `reset_stats`).
+func bytes_per_second() -> float:
+	var seconds := _clock - _stats_since
+	return float(bytes_sent) / maxf(1.0, float(attendees.size())) / seconds if seconds > 0.2 else 0.0
+
+
+func _on_enemy_killed(_rarity: int, _xp: int, _pos: Vector2, _type_id: String) -> void:
+	var id := source.last_killed_id
+	if id == 0 or not _known.has(id):
+		return
+	_known.erase(id)
+	_memo.erase(id)
+	for peer in attendees:
+		_died.rpc_id(peer, id, source.last_kill_kind)
+
+
+func _physics_process(delta: float) -> void:
+	_clock += delta
+	_flush_outbox()
+	if source == null or not is_instance_valid(source) or session == null or not session.is_host():
+		return
+	if attendees.is_empty():
+		return
+	# Los nuevos y los que se fueron sin morir, por el canal fiable.
+	var fresh: Array = []
+	var here := {}
+	for i in source.ids.size():
+		here[source.ids[i]] = true
+		if not _known.has(source.ids[i]):
+			_known[source.ids[i]] = true
+			fresh.append(source.mirror_info(i))
+	if not fresh.is_empty():
+		var info := var_to_bytes(fresh).compress(FileAccess.COMPRESSION_DEFLATE)
+		for peer in attendees:
+			_spawned.rpc_id(peer, info)
+	var gone := PackedInt32Array()
+	for id in _known.keys():
+		if not here.has(id):
+			_known.erase(id)
+			_memo.erase(id)
+			gone.append(id)
+	if not gone.is_empty():
+		for peer in attendees:
+			_gone.rpc_id(peer, gone)
+	_snap_time += delta
+	if _snap_time >= SNAP_EVERY:
+		_snap_time = 0.0
+		_seq = (_seq + 1) & 0xffff
+		var bytes := encode_snapshot(source, _seq, players_provider.call() if players_provider.is_valid() else [], _memo)
+		for peer in attendees:
+			snaps_sent += 1
+			if debug_loss > 0.0 and Sim.fx.randf() < debug_loss:
+				continue
+			bytes_sent += bytes.size()
+			if debug_delay > 0.0:
+				_outbox.append({"at": _clock + debug_delay, "peer": peer, "bytes": bytes})
+			else:
+				_snap.rpc_id(peer, bytes)
+
+
+func _flush_outbox() -> void:
+	while not _outbox.is_empty() and float(_outbox[0]["at"]) <= _clock:
+		var out: Dictionary = _outbox.pop_front()
+		if attendees.has(out["peer"]):
+			_snap.rpc_id(out["peer"], out["bytes"])
+
+
+## Un invitado está en mi zona y quiere ver el combate: le mando todos los enemigos.
+@rpc("any_peer", "call_remote", "reliable")
+func _attend(key: String) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if session == null or not session.is_host() or source == null or key != zone_key or not session.roster.has(id):
+		return
+	attendees[id] = true
+	var all: Array = []
+	for i in source.ids.size():
+		_known[source.ids[i]] = true
+		all.append(source.mirror_info(i))
+	_spawned.rpc_id(id, var_to_bytes(all).compress(FileAccess.COMPRESSION_DEFLATE))
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _unattend() -> void:
+	attendees.erase(multiplayer.get_remote_sender_id())
+
+
+## La instantánea: [seq u16][origen f32×2][n u16][enemigos…][m u8][jugadores…][p u16]
+## [proyectiles…][var: avisos, charcos y destellos].
+## Con `memo` (lo último enviado de cada enemigo: {id: Vector4i}), el que no ha cambiado no
+## viaja, salvo en las instantáneas completas (una de cada KEY_EVERY), que lo llevan todo.
+static func encode_snapshot(em: EnemyManager, seq: int, players: Array, memo: Variant = null) -> PackedByteArray:
+	var buf := StreamPeerBuffer.new()
+	var origin := em.bounds.position if em.bounds.size.x < 60000.0 else Vector2.ZERO
+	buf.put_u16(seq)
+	buf.put_float(origin.x)
+	buf.put_float(origin.y)
+	var count_at := buf.get_position()
+	buf.put_u16(0)
+	var key_frame := memo == null or seq % KEY_EVERY == 0
+	var all_far := seq % FAR_EVERY != 0 and not key_frame
+	var sent := 0
+	for i in em.ids.size():
+		if sent >= MAX_ENEMIES:
+			break
+		var pos := em.positions[i]
+		if memo != null:
+			var now := Vector4i(roundi(pos.x), roundi(pos.y), ceili(em.lives[i] / maxf(1.0, em.max_lives[i]) * 255.0), em.mirror_flags(i))
+			if not key_frame and memo.get(em.ids[i]) == now:
+				continue
+			memo[em.ids[i]] = now
+		if all_far and em.players.size() > 0:
+			var near := false
+			for p in em.players:
+				if is_instance_valid(p) and p.global_position.distance_squared_to(pos) < FAR * FAR:
+					near = true
+					break
+			if not near:
+				continue
+		var flags := em.mirror_flags(i)
+		buf.put_u32(em.ids[i])
+		buf.put_16(clampi(roundi(pos.x - origin.x), -32768, 32767))
+		buf.put_16(clampi(roundi(pos.y - origin.y), -32768, 32767))
+		buf.put_u8(clampi(ceili(em.lives[i] / maxf(1.0, em.max_lives[i]) * 255.0), 0, 255))
+		buf.put_u8(flags)
+		if flags & (EnemyManager.MIRROR_FLAG_WINDUP | EnemyManager.MIRROR_FLAG_DASH):
+			buf.put_u8(int(fposmod(em.attack_dirs[i].angle(), TAU) / TAU * 255.0))
+		sent += 1
+	var after := buf.get_position()
+	buf.seek(count_at)
+	buf.put_u16(sent)
+	buf.seek(after)
+	buf.put_u8(mini(players.size(), 8))
+	for k in mini(players.size(), 8):
+		var p: Dictionary = players[k]
+		buf.put_32(int(p.get("id", 0)))
+		buf.put_float(float(p.get("life", 0.0)))
+		buf.put_float(float(p.get("max_life", 1.0)))
+		buf.put_u8(1 if bool(p.get("alive", true)) else 0)
+	var shots := mini(em.projectiles.size(), MAX_PROJECTILES)
+	buf.put_u16(shots)
+	for k in shots:
+		var pr: Dictionary = em.projectiles[k]
+		var c: Color = pr.get("color", Color.WHITE)
+		buf.put_16(clampi(roundi(pr["pos"].x - origin.x), -32768, 32767))
+		buf.put_16(clampi(roundi(pr["pos"].y - origin.y), -32768, 32767))
+		buf.put_16(clampi(roundi(pr["vel"].x), -32768, 32767))
+		buf.put_16(clampi(roundi(pr["vel"].y), -32768, 32767))
+		buf.put_u8(clampi(roundi(float(pr.get("radius", 7.0))), 1, 255))
+		buf.put_u8(c.r8)
+		buf.put_u8(c.g8)
+		buf.put_u8(c.b8)
+		buf.put_u8(clampi(roundi(float(pr.get("life", 1.0)) * 10.0), 0, 255))
+		buf.put_u8(1 if pr.has("orb") else 0)
+	# Lo que avisa en el suelo: pocos y variados, así que van como diccionarios.
+	var marks := {"h": [], "p": [], "f": []}
+	for h in em.hazards.slice(0, MAX_MARKS):
+		var lite := {"pos": h["pos"], "radius": h["radius"], "time": h["time"], "delay": h["delay"], "color": h.get("color", Color.WHITE), "kind": h.get("kind", "")}
+		for key in ["dir", "length", "safe", "spin", "seed"]:
+			if h.has(key):
+				lite[key] = h[key]
+		marks["h"].append(lite)
+	for pool in em.pools.slice(0, MAX_MARKS):
+		var lite := {"pos": pool["pos"], "radius": pool["radius"], "life": pool["life"], "total": pool.get("total", pool["life"]), "color": pool.get("color", Color.WHITE)}
+		if pool.has("pit"):
+			lite["pit"] = true
+			lite["seed"] = pool.get("seed", 0)
+		marks["p"].append(lite)
+	for fx in em._flashes_fx:
+		if float(fx["time"]) < SNAP_EVERY and marks["f"].size() < MAX_MARKS:   # solo los nuevos desde la última
+			marks["f"].append(fx)
+	buf.put_var(marks)
+	return buf.data_array
+
+
+# --- Invitado ---
+
+## Empiezo a ver el combate del anfitrión en este gestor espejo.
+func attend(enemies: EnemyManager) -> void:
+	leave()
+	mirror = enemies
+	mirror.mirror = true
+	mirror.clear_all()
+	_last_seq = -1
+	_pending.clear()
+	if session != null and session.state == NetSession.State.JOINED:
+		_attend.rpc_id(1, open_key)
+
+
+func leave() -> void:
+	if mirror == null:
+		return
+	if is_instance_valid(mirror):
+		mirror.mirror = false
+	mirror = null
+	player_states = {}
+	if session != null and session.state == NetSession.State.JOINED:
+		_unattend.rpc_id(1)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _open(key: String) -> void:
+	key = key.left(60)
+	if key == open_key:
+		return
+	open_key = key
+	if key == "" and mirror != null and is_instance_valid(mirror):
+		mirror.clear_all()
+	combat_changed.emit(key)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _spawned(packed: PackedByteArray) -> void:
+	if mirror == null or not is_instance_valid(mirror) or packed.size() > MAX_INFO_BYTES:
+		return
+	var raw := packed.decompress_dynamic(MAX_INFO_BYTES * 8, FileAccess.COMPRESSION_DEFLATE)
+	var list: Variant = bytes_to_var(raw) if not raw.is_empty() else null
+	if not (list is Array):
+		return
+	for info in list:
+		if mirror.count() >= MAX_ENEMIES:
+			break
+		mirror.mirror_add(info)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _gone(ids: PackedInt32Array) -> void:
+	if mirror == null or not is_instance_valid(mirror):
+		return
+	for id in ids:
+		mirror.mirror_remove(id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _died(id: int, kind: String) -> void:
+	if mirror != null and is_instance_valid(mirror):
+		mirror.mirror_kill(id, kind.left(16))
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _snap(bytes: PackedByteArray) -> void:
+	if mirror == null or not is_instance_valid(mirror):
+		return
+	apply_snapshot(mirror, bytes)
+
+
+## Aplica una instantánea al espejo. Lo que llega es de otro equipo: si no cuadra, se deja.
+## Devuelve si se aplicó.
+func apply_snapshot(em: EnemyManager, bytes: PackedByteArray) -> bool:
+	if bytes.size() < 12 or bytes.size() > MAX_SNAP_BYTES:
+		return false
+	var buf := StreamPeerBuffer.new()
+	buf.data_array = bytes
+	var seq := buf.get_u16()
+	# Una más vieja que la última (llegó tarde) no se aplica; el contador da la vuelta.
+	if _last_seq != -1 and ((seq - _last_seq) & 0xffff) > 0x8000:
+		return false
+	var origin := Vector2(buf.get_float(), buf.get_float())
+	if not origin.is_finite():
+		return false
+	var n := buf.get_u16()
+	if n > MAX_ENEMIES:
+		return false
+	for k in n:
+		if buf.get_available_bytes() < 10:
+			return false
+		var id := buf.get_u32()
+		var pos := origin + Vector2(buf.get_16(), buf.get_16())
+		var life := buf.get_u8() / 255.0
+		var flags := buf.get_u8()
+		var dir := Vector2.ZERO
+		if flags & (EnemyManager.MIRROR_FLAG_WINDUP | EnemyManager.MIRROR_FLAG_DASH):
+			if buf.get_available_bytes() < 1:
+				return false
+			dir = Vector2.from_angle(buf.get_u8() / 255.0 * TAU)
+		em.mirror_state(id, pos, life, flags, dir)
+	if buf.get_available_bytes() < 1:
+		return false
+	var states := {}
+	for k in buf.get_u8():
+		if buf.get_available_bytes() < 13:
+			return false
+		var pid := buf.get_32()
+		var life := buf.get_float()
+		var max_life := buf.get_float()
+		var alive := buf.get_u8() == 1
+		if is_finite(life) and is_finite(max_life) and max_life > 0.0:
+			states[pid] = {"life": clampf(life, 0.0, max_life), "max_life": max_life, "alive": alive}
+	if buf.get_available_bytes() < 2:
+		return false
+	var shots := buf.get_u16()
+	if shots > MAX_PROJECTILES or buf.get_available_bytes() < shots * 14:
+		return false
+	var projectiles: Array[Dictionary] = []
+	for k in shots:
+		var pos := origin + Vector2(buf.get_16(), buf.get_16())
+		var vel := Vector2(buf.get_16(), buf.get_16())
+		var radius := float(buf.get_u8())
+		var color := Color8(buf.get_u8(), buf.get_u8(), buf.get_u8())
+		var life := buf.get_u8() / 10.0
+		var pr := {"pos": pos, "vel": vel, "radius": radius, "color": color, "life": maxf(life, 0.05), "damage": 0.0}
+		if buf.get_u8() == 1:
+			pr["orb"] = true
+		projectiles.append(pr)
+	em.projectiles = projectiles
+	var marks: Variant = buf.get_var() if buf.get_available_bytes() > 4 else {}
+	if marks is Dictionary:
+		em.hazards = _clean_marks(marks.get("h"), "hazard")
+		em.pools = _clean_marks(marks.get("p"), "pool")
+		em._flashes_fx.append_array(_clean_marks(marks.get("f"), "flash"))
+	_last_seq = seq
+	snaps_received += 1
+	player_states = states
+	players_updated.emit()
+	return true
+
+
+## Avisos, charcos y destellos que llegan de fuera: solo los campos conocidos y del tipo
+## que el dibujo espera.
+static func _clean_marks(raw: Variant, what: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not (raw is Array):
+		return out
+	for item in raw:
+		if out.size() >= MAX_MARKS or not (item is Dictionary) or not (item.get("pos") is Vector2) or not (item["pos"] as Vector2).is_finite():
+			continue
+		var d := {"pos": item["pos"], "radius": _num(item.get("radius"), 40.0, 1.0, 6000.0),
+			"color": item["color"] if item.get("color") is Color else Color.WHITE}
+		match what:
+			"hazard":
+				var kind := String(item["kind"]) if item.get("kind") is String else ""
+				if not kind in HAZARD_KINDS:
+					continue
+				d["time"] = _num(item.get("time"), 0.0, 0.0, 600.0)
+				d["delay"] = _num(item.get("delay"), 1.0, 0.0, 600.0)
+				d["damage"] = 0.0
+				if kind != "":
+					d["kind"] = kind
+				if kind == "beam":
+					d["dir"] = (item["dir"] as Vector2).normalized() if item.get("dir") is Vector2 and (item["dir"] as Vector2).is_finite() else Vector2.RIGHT
+					d["length"] = _num(item.get("length"), 2600.0, 0.0, 20000.0)
+					d["boss_id"] = 0
+					d["self_damage"] = 0.0
+				elif kind == "safe_zones":
+					var safe: Array = []
+					if item.get("safe") is Array:
+						for s in (item["safe"] as Array).slice(0, 12):
+							if s is Dictionary:
+								safe.append({"angle": _num(s.get("angle"), 0.0, -1.0e6, 1.0e6), "dist": _num(s.get("dist"), 0.0, 0.0, 6000.0), "radius": _num(s.get("radius"), 60.0, 1.0, 6000.0)})
+					d["safe"] = safe
+					d["spin"] = _num(item.get("spin"), 0.0, -20.0, 20.0)
+				elif kind == "break":
+					d["seed"] = int(_num(item.get("seed"), 0.0, 0.0, 100000.0))
+					d["hole_time"] = 0.0
+					d["hole_dps"] = 0.0
+			"pool":
+				d["life"] = _num(item.get("life"), 1.0, 0.0, 600.0)
+				d["total"] = _num(item.get("total"), 1.0, 0.01, 600.0)
+				d["dps"] = 0.0
+				d["kind"] = "chaos"
+				if item.get("pit") == true:
+					d["pit"] = true
+					d["seed"] = int(_num(item.get("seed"), 0.0, 0.0, 100000.0))
+			"flash":
+				var type := String(item["type"]) if item.get("type") is String else "circle"
+				if not type in ["circle", "cone", "beam"]:
+					continue
+				d["type"] = type
+				d["time"] = 0.0
+				if type == "cone":
+					d["dir"] = (item["dir"] as Vector2).normalized() if item.get("dir") is Vector2 and (item["dir"] as Vector2).is_finite() else Vector2.RIGHT
+					d["half"] = _num(item.get("half"), 0.5, 0.0, PI)
+				elif type == "beam":
+					d["end"] = item["end"] if item.get("end") is Vector2 and (item["end"] as Vector2).is_finite() else d["pos"]
+		out.append(d)
+	return out
+
+
+static func _num(v: Variant, fallback: float, low: float, high: float) -> float:
+	return clampf(float(v), low, high) if (v is float or v is int) and is_finite(float(v)) else fallback

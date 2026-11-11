@@ -1462,6 +1462,9 @@ func tick_combat_time(delta: float) -> void:
 
 
 func _damage(i: int, min_damage: float, max_damage: float, crit_chance: float, crit_multiplier: float) -> void:
+	if mirror:
+		flashes[i] = FLASH_TIME * 0.5   # el daño de verdad lo decide el anfitrión; aquí, solo el parpadeo
+		return
 	if immune[i] == 1:
 		flashes[i] = FLASH_TIME * 0.5
 		immune_hit.emit(positions[i])
@@ -1674,10 +1677,152 @@ func is_in_safe_zone(pos: Vector2) -> bool:
 	return safe_radius > 0.0 and pos.distance_to(safe_center) < safe_radius
 
 
+# --- Espejo (T258): los enemigos del anfitrión, en la pantalla del invitado ---
+
+## Este gestor no simula: enseña lo que le llega del anfitrión (NetCombat). Ni IA, ni
+## daño, ni muertes propias; los golpes locales solo hacen parpadear al enemigo.
+var mirror := false
+## El id del último enemigo que murió por `_kill` (0 fuera de ese momento): NetCombat lo
+## usa para decirles a los invitados cuál fue.
+var last_killed_id := 0
+var last_kill_kind := ""
+## Murió en el anfitrión un enemigo que yo enseñaba (para el sonido y lo que haga el mundo).
+signal mirror_died(id: int, pos: Vector2, rarity: int, type_id: String)
+## Hacia dónde va cada enemigo espejo: {id: posición del anfitrión}.
+var _mirror_goal := {}
+const MIRROR_SMOOTH := 14.0
+## Más lejos que esto de donde dice el anfitrión, salta en vez de deslizarse.
+const MIRROR_SNAP := 260.0
+const MIRROR_FLAG_LEFT := 1
+const MIRROR_FLAG_STUN := 2
+const MIRROR_FLAG_FROZEN := 4
+const MIRROR_FLAG_WINDUP := 8
+const MIRROR_FLAG_DASH := 16
+const MIRROR_FLAG_IMMUNE := 32
+
+
+## Lo que un invitado necesita saber de un enemigo para dibujarlo (una vez por enemigo).
+func mirror_info(i: int) -> Dictionary:
+	var all_types := enemy_types()
+	var tr: Dictionary = traits[i]
+	return {"id": ids[i], "pos": positions[i], "life": lives[i], "max_life": max_lives[i], "radius": radii[i], "rarity": rarities[i],
+		"type": String(all_types[types[i]].get("id", "")) if types[i] < all_types.size() else "", "name": names[i],
+		"affixes": tr.get("affixes", []).duplicate(), "role": String(tr.get("role", ""))}
+
+
+## El estado de un enemigo en una instantánea: banderas de MIRROR_FLAG_*.
+func mirror_flags(i: int) -> int:
+	return (MIRROR_FLAG_LEFT if facings[i] > 0.5 else 0) | (MIRROR_FLAG_STUN if stuns[i] > 0.0 else 0) \
+		| (MIRROR_FLAG_FROZEN if freeze_time[i] > 0.0 else 0) | (MIRROR_FLAG_WINDUP if windups[i] > 0.0 else 0) \
+		| (MIRROR_FLAG_DASH if dashes[i] > 0.0 else 0) | (MIRROR_FLAG_IMMUNE if immune[i] == 1 or phase_shield.has(ids[i]) else 0)
+
+
+## Pone un enemigo del anfitrión (lo que llega de `mirror_info`, de otro equipo: se sanea).
+func mirror_add(info: Variant) -> bool:
+	if not (info is Dictionary) or not (info.get("pos") is Vector2) or not (info["pos"] as Vector2).is_finite():
+		return false
+	var id := int(info.get("id", 0)) if (info.get("id") is int or info.get("id") is float) else 0
+	if id <= 0 or index_of(id) != -1:
+		return false
+	var type_index := type_index_of(String(info.get("type", ""))) if info.get("type") is String else -1
+	if type_index < 0:
+		return false
+	var number := func(key: String, fallback: float, low: float, high: float) -> float:
+		var v: Variant = info.get(key)
+		return clampf(float(v), low, high) if (v is float or v is int) and is_finite(float(v)) else fallback
+	var tr := {}
+	var affixes: Array = []
+	if info.get("affixes") is Array:
+		for aid in info["affixes"]:
+			if aid is String and affix_defs().has(aid) and affixes.size() < 8:
+				affixes.append(aid)
+	if not affixes.is_empty():
+		tr["affixes"] = affixes
+	if info.get("role") is String and ROLES.has(info["role"]):
+		tr["role"] = info["role"]
+	var max_life: float = number.call("max_life", 1.0, 1.0, 1.0e12)
+	restore([{"pos": info["pos"], "life": number.call("life", max_life, 0.0, max_life), "max_life": max_life, "damage": 0.0, "speed": 0.0,
+		"radius": number.call("radius", 14.0, 4.0, 400.0), "rarity": int(number.call("rarity", 0.0, 0.0, 3.0)), "type": type_index,
+		"name": String(info.get("name", "")).left(80) if info.get("name") is String else "", "immune": 0, "traits": tr}])
+	ids[ids.size() - 1] = id
+	_mirror_goal[id] = info["pos"]
+	return true
+
+
+## Lo que dice la última instantánea de un enemigo que ya enseño.
+func mirror_state(id: int, pos: Vector2, life_fraction: float, flags: int, dir: Vector2) -> void:
+	var i := index_of(id)
+	if i == -1 or not pos.is_finite():
+		return
+	_mirror_goal[id] = pos
+	var life := clampf(life_fraction, 0.0, 1.0) * max_lives[i]
+	if life < lives[i] - 0.5:
+		flashes[i] = FLASH_TIME
+		if number_events.size() < 200:
+			number_events.append([positions[i], lives[i] - life, false, id, ""])
+	lives[i] = life
+	facings[i] = 1.0 if flags & MIRROR_FLAG_LEFT else 0.0
+	stuns[i] = 0.3 if flags & MIRROR_FLAG_STUN else 0.0
+	freeze_time[i] = 0.3 if flags & MIRROR_FLAG_FROZEN else 0.0
+	windups[i] = 0.3 if flags & MIRROR_FLAG_WINDUP else 0.0
+	dashes[i] = 0.3 if flags & MIRROR_FLAG_DASH else 0.0
+	immune[i] = 1 if flags & MIRROR_FLAG_IMMUNE else 0
+	if dir.is_finite() and dir != Vector2.ZERO:
+		attack_dirs[i] = dir.normalized()
+
+
+## Se fue sin morir (cambio de zona, limpieza): desaparece sin más.
+func mirror_remove(id: int) -> void:
+	var i := index_of(id)
+	_mirror_goal.erase(id)
+	if i != -1:
+		_remove(i)
+
+
+## Murió en el anfitrión: aquí cae con su muerte de siempre (efecto, cadáver y sonido).
+func mirror_kill(id: int, kind: String) -> void:
+	var i := index_of(id)
+	_mirror_goal.erase(id)
+	if i == -1:
+		return
+	var all_types := enemy_types()
+	var type_id := String(all_types[types[i]].get("id", "")) if types[i] < all_types.size() else ""
+	var pos := positions[i]
+	var rarity := rarities[i]
+	_kill_type = kind if kind in RESIST_TYPES else "physical"
+	_death_feedback(i)
+	_remove(i)
+	mirror_died.emit(id, pos, rarity, type_id)
+
+
+func _mirror_step(delta: float) -> void:
+	var k := 1.0 - exp(-MIRROR_SMOOTH * delta)
+	for i in positions.size():
+		var goal: Vector2 = _mirror_goal.get(ids[i], positions[i])
+		positions[i] = goal if positions[i].distance_squared_to(goal) > MIRROR_SNAP * MIRROR_SNAP else positions[i].lerp(goal, k)
+		flashes[i] = maxf(0.0, flashes[i] - delta)
+	# Lo que vuela y lo que avisa sigue su curso entre dos instantáneas (sin hacer daño).
+	for pr in projectiles:
+		pr["pos"] += pr["vel"] * delta
+		pr["life"] -= delta
+	projectiles.assign(projectiles.filter(func(pr: Dictionary) -> bool: return pr["life"] > 0.0))
+	for h in hazards:
+		h["time"] += delta
+	for pool in pools:
+		pool["life"] -= delta
+	pools.assign(pools.filter(func(pool: Dictionary) -> bool: return pool["life"] > 0.0))
+	for fx in _flashes_fx:
+		fx["time"] += delta
+	_flashes_fx.assign(_flashes_fx.filter(func(fx: Dictionary) -> bool: return fx["time"] < 0.25))
+
+
 func _physics_process(delta: float) -> void:
 	if frozen:
 		return
 	_clock += delta
+	if mirror:
+		_mirror_step(delta)
+		return
 	tick_combat_time(delta)
 	var n := positions.size()
 	_update_projectiles(delta)
@@ -3432,9 +3577,12 @@ func _kill(i: int) -> void:
 	boss_phases.erase(ids[i])
 	phase_shield.erase(ids[i])
 	var was_nemesis: bool = (traits[i] as Dictionary).get("nemesis", false)
+	last_killed_id = ids[i]
+	last_kill_kind = _kill_type if _kill_type != "" else "physical"
 	_death_feedback(i)
 	_remove(i)
 	enemy_killed.emit(rarity, xp, pos, type_id)
+	last_killed_id = 0
 	if was_nemesis:
 		nemesis_killed.emit(pos)
 

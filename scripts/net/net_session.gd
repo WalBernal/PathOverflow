@@ -63,6 +63,7 @@ var beacon_address := "255.255.255.255"
 
 ## Posición y aspecto de los jugadores de la sesión (T250).
 var presence: NetPresence
+var combat: NetCombat
 
 var _api: SceneMultiplayer
 var _join_time := 0.0
@@ -92,6 +93,10 @@ func _enter_tree() -> void:
 		presence = NetPresence.new()
 		presence.name = "Presence"
 		add_child(presence)
+	if combat == null:
+		combat = NetCombat.new()   # el combate del anfitrión, hacia los invitados (T258)
+		combat.name = "Combat"
+		add_child(combat)
 
 
 func _exit_tree() -> void:
