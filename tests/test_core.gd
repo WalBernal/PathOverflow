@@ -5523,6 +5523,16 @@ func _test_touch_controls() -> void:
 	for path in ["res://scripts/ui/main_menu.gd", "res://scripts/ui/title_screen.gd", "res://scripts/autoload/game_data.gd"]:
 		no_native = no_native and not FileAccess.get_file_as_string(path).contains("ConfirmationDialog")
 	_check(no_native, "borrar y salir ya no usan la ventana nativa")
+	# Pantalla de inicio con botones (4.6.1): ya no vale «cualquier tecla» (las de volumen
+	# del celular contaban) y de la lista de personajes se vuelve al inicio.
+	var title_src := FileAccess.get_file_as_string("res://scripts/ui/title_screen.gd")
+	_check(not title_src.contains("func _input(") and not title_src.contains("event is InputEventKey and event.pressed"),
+		"el título no reacciona a cualquier tecla")
+	for word in ["\"Entrar\"", "\"Opciones\"", "\"Salir\"", "continue_label"]:
+		_check(title_src.contains(word), "el título tiene el botón %s" % word)
+	var menu_src := FileAccess.get_file_as_string("res://scripts/ui/main_menu.gd")
+	_check(menu_src.contains("GameData.TITLE_SCENE") and menu_src.contains("Inicio") and not menu_src.contains("get_tree().quit()"),
+		"la lista de personajes vuelve al inicio (y ya no sale del juego de un toque)")
 	# Ventanas con el estilo del juego (T234): ninguna del sistema en scripts/ y siempre caben.
 	var native_left: Array[String] = []
 	for dir in ["res://scripts/ui", "res://scripts/game", "res://scripts/autoload", "res://scripts/core", "res://scripts/passives",
@@ -5556,6 +5566,21 @@ func _test_touch_controls() -> void:
 	_check(not UpdateCheck.looks_like_apk(fake_apk) and not UpdateCheck.looks_like_apk("user://no_existe.apk"), "una página de error no se instala")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(fake_apk))
 	_check(not UpdateCheck.installs_itself() or OS.get_name() == "Android", "en PC no se instala solo")
+	# El permiso se recuerda cuando la versión que se mandó instalar es la que arranca
+	# (Godot no sabe preguntar si está dado: en la 4.5 el panel se quedaba en «DAR PERMISO»).
+	var cfg_before := FileAccess.get_file_as_string(GameSettings.PATH)
+	GameSettings.set_value("interface", "install_permission", false)
+	GameSettings.set_value("interface", "pending_update", "9.9.0")
+	_check(not UpdateCheck.confirm_installed("9.8.0") and not UpdateCheck.has_install_permission(), "la actualización no entró: el permiso sigue sin darse por hecho")
+	GameSettings.set_value("interface", "pending_update", "9.9.0")
+	_check(UpdateCheck.confirm_installed("9.9.0") and UpdateCheck.has_install_permission(), "arranca la versión que se mandó instalar: permiso recordado")
+	_check(not UpdateCheck.confirm_installed("9.9.0"), "sin instalación pendiente: nada")
+	var cfg_restore := FileAccess.open(GameSettings.PATH, FileAccess.WRITE)
+	cfg_restore.store_string(cfg_before)
+	cfg_restore.close()
+	_check(not FileAccess.get_file_as_string("res://scripts/ui/update_panel.gd").contains("get_granted_permissions")
+		and not FileAccess.get_file_as_string("res://scripts/core/update_check.gd").contains("in OS.get_granted_permissions"),
+		"el permiso de instalar no se consulta con get_granted_permissions (nunca lo lista)")
 	var example_preset := FileAccess.get_file_as_string("res://export_presets.example.cfg")
 	# (Godot 4.7 no lo trae en su lista: va como permiso propio.)
 	_check(example_preset.contains("android.permission.REQUEST_INSTALL_PACKAGES"), "el APK lleva el permiso para instalar actualizaciones")

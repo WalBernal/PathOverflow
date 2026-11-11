@@ -24,7 +24,7 @@ var _play_button: Button
 var _delete_button: Button
 var _status: Label
 var _confirm: UiModal
-var _quit_dialog: UiModal
+var _leaving := false
 var _card_group := ButtonGroup.new()
 ## Piezas que entran escalonadas al abrir el menú (T184).
 var _entrance: Array[Control] = []
@@ -61,14 +61,25 @@ func _notification(what: int) -> void:
 		queue_redraw()
 
 
-## Botón Atrás de Android (T141): preguntar antes de salir.
+## Botón Atrás de Android y Esc: de la lista de personajes se vuelve a la pantalla de
+## inicio (que es donde está «Salir»; antes aquí se preguntaba si salir del juego).
 func ask_quit() -> void:
-	_quit_dialog = GameData.quit_dialog(self)
+	to_title()
+
+
+func to_title() -> void:
+	if _leaving:
+		return
+	_leaving = true
+	ScreenTransition.change_scene(get_tree(), GameData.TITLE_SCENE)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"ui_accept") and _selected != -1:
 		_play()
+	elif event.is_action_pressed(&"ui_cancel") and not UiModal.is_open():
+		get_viewport().set_input_as_handled()
+		to_title()
 
 
 static func _closest_scale(v: float) -> float:
@@ -188,6 +199,7 @@ func _build() -> void:
 	root.add_child(footer)
 	_status = UiStyle.label("", 16, UiStyle.DANGER)
 	footer.add_child(_status)
+	footer.add_child(UiStyle.button("◀ Inicio", to_title, 140))   # «Salir» está en la pantalla de inicio
 	var mute := UiStyle.button("Música: no" if MusicPlayer.muted else "Música: sí", func() -> void: pass, 140)
 	mute.pressed.connect(func() -> void: mute.text = "Música: no" if MusicPlayer.toggle_mute() else "Música: sí")
 	footer.add_child(mute)
@@ -202,7 +214,6 @@ func _build() -> void:
 		ScreenTransition.change_scene(get_tree(), scene_file_path))   # con el barrido, no un corte (T184)
 	refresh_size.call()
 	footer.add_child(ui_size)
-	footer.add_child(UiStyle.button("Salir", func() -> void: get_tree().quit(), 140))
 
 	# Pantalla baja (el celular con la interfaz grande): logo y figura más chicos y sin subtítulo.
 	var compact := func() -> void:

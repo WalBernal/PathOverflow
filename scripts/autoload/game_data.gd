@@ -178,6 +178,8 @@ func go_back() -> void:
 		return
 	var scene := get_tree().current_scene
 	if scene and scene.has_method("ask_quit"):
+		if UiWindow.close_top(get_tree()):
+			return   # Opciones abierta en el título: Atrás la cierra
 		scene.call("ask_quit")
 		return
 	for pressed in [true, false]:

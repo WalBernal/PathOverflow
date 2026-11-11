@@ -203,5 +203,17 @@ func _is_top() -> bool:
 	return top == null or top == self
 
 
+## Cierra la ventana de más arriba, si hay alguna (para el Atrás de Android en el título).
+static func close_top(tree: SceneTree) -> bool:
+	var top: UiWindow = null
+	for w in tree.get_nodes_in_group(&"ui_windows"):
+		if (w as UiWindow).visible and not w.is_queued_for_deletion():
+			top = w
+	if top == null:
+		return false
+	top.close()
+	return true
+
+
 func _enter_tree() -> void:
 	add_to_group(&"ui_windows")

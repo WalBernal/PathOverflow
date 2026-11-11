@@ -2,8 +2,8 @@ class_name TitleScreen
 extends Control
 ## Pantalla de título: logo de «Path Overflow», lluvia de binario, snippets de
 ## código flotando, un grafo de git roto, bugs cruzando la pantalla, un rack de
-## servidores echando vapor y un café humeante. Con música. Cualquier tecla,
-## click o toque continúa a la lista de personajes.
+## servidores echando vapor y un café humeante. Con música. Abajo, los botones:
+## «Continuar», «Entrar» (la lista de personajes), «Opciones» y «Salir».
 
 const SNIPPETS := [
 	"console.log('hola, egresado');", "git push --force origin main", "sudo rm -rf /bugs",
@@ -25,9 +25,11 @@ var _city: Array = [[], []]
 const CITY_SPEED := [6.0, 14.0]
 var _logo: GameLogo
 var _leaving := false
-var _mute: Button
 var _update: UpdatePanel
 var _continue: Button
+var _enter: Button
+var _buttons: VBoxContainer
+var _options: UiWindow
 var _quit_dialog: UiModal
 
 
@@ -40,20 +42,15 @@ func _ready() -> void:
 	_logo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_logo.offset_bottom = -120.0
 	_logo.logo_scale = 1.15
-	var mute := UiStyle.button("Música: sí" if not MusicPlayer.muted else "Música: no", func() -> void: pass, 130)
-	mute.pressed.connect(func() -> void: mute.text = "Música: no" if MusicPlayer.toggle_mute() else "Música: sí")
-	mute.focus_mode = Control.FOCUS_NONE
-	add_child(mute)
-	_mute = mute
-	mute.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
 	GameVersion.add_label(self)   # «v3.1» abajo a la derecha (T139)
 	# ¿Hay una versión más nueva? (T140): el panel «Nueva versión» encima de la versión (T232).
+	UpdateCheck.confirm_installed(GameVersion.full())   # ¿entró la que se mandó instalar? (permiso dado)
 	UpdateCheck.cleanup()   # el APK de la actualización que ya se instaló (T232)
 	var updates := UpdateCheck.new()
 	add_child(updates)
 	updates.found.connect(show_update)
 	updates.check()
-	_add_continue()
+	_add_buttons()
 	_init_effects()
 	_fade_in()
 
@@ -73,26 +70,115 @@ func _fade_in() -> void:
 	tw.tween_callback(veil.queue_free)
 
 
-## «Continuar» de un toque (T154): el último personaje jugado, donde lo dejaste,
-## sin pasar por la lista de personajes. Sin personajes no aparece.
-func _add_continue() -> void:
+## Botones del título (antes, «pulsa cualquier tecla»: en el celular las teclas de
+## volumen contaban como pulsar y te sacaban de aquí). «Continuar» (T154: el último
+## personaje jugado, donde lo dejaste; sin personajes no aparece), y debajo «Entrar»
+## (la lista de personajes), «Opciones» y «Salir». El principal, dorado y con el foco:
+## Enter, Espacio o el botón A del mando lo pulsan.
+func _add_buttons() -> void:
+	_buttons = VBoxContainer.new()
+	_buttons.add_theme_constant_override("separation", 12)
+	add_child(_buttons)
 	var saves := CharacterSaves.list_all()
-	if saves.is_empty():
+	if not saves.is_empty():
+		var id := String(saves[0].get("id", ""))
+		_continue = UiStyle.button(CharacterSaves.continue_label(saves[0], GameData.zones), func() -> void: _continue_with(id), 0)
+		_continue.custom_minimum_size = Vector2(440, 58)
+		_continue.add_theme_font_size_override("font_size", 20)
+		TouchPointer.gold(_continue)
+		_buttons.add_child(_continue)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_buttons.add_child(row)
+	_enter = _menu_button("Entrar", _go_menu)
+	if _continue == null:
+		TouchPointer.gold(_enter)
+	row.add_child(_enter)
+	row.add_child(_menu_button("Opciones", open_options))
+	row.add_child(_menu_button("Salir", ask_quit))
+	_buttons.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 54)
+	_buttons.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_buttons.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	# Entran cuando la pantalla ya salió de negro (T183).
+	_buttons.modulate.a = 0.0
+	var tw := _buttons.create_tween()
+	tw.tween_interval(FADE_IN * 0.6)
+	tw.tween_property(_buttons, "modulate:a", 1.0, 0.35)
+	primary_button().grab_focus.call_deferred()
+
+
+func _menu_button(text: String, callback: Callable) -> Button:
+	var b := UiStyle.button(text, callback, 160)
+	b.custom_minimum_size.y = 52
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.add_theme_font_size_override("font_size", 18)
+	return b
+
+
+## El botón que pulsa Enter: «Continuar» si hay partida; si no, «Entrar».
+func primary_button() -> Button:
+	return _continue if _continue != null else _enter
+
+
+func _go_menu() -> void:
+	if _leaving or _downloading():
 		return
-	var id := String(saves[0].get("id", ""))
-	_continue = UiStyle.button(CharacterSaves.continue_label(saves[0], GameData.zones), func() -> void: _continue_with(id), 0)
-	_continue.focus_mode = Control.FOCUS_NONE
-	_continue.custom_minimum_size = Vector2(380, 56)
-	_continue.add_theme_font_size_override("font_size", 20)
-	TouchPointer.gold(_continue)
-	add_child(_continue)
-	# Centrado, encima de «toca la pantalla para continuar».
-	_continue.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 170)
-	_continue.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_leaving = true
+	ScreenTransition.change_scene(get_tree(), GameData.MAIN_MENU_SCENE)   # barrido de píxeles (T96)
+
+
+## Opciones desde el título: sonido, tamaño de interfaz y avisos de versión (lo demás
+## sigue en la pausa, dentro de la partida).
+func open_options() -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	box.custom_minimum_size.x = 420
+	box.add_child(UiStyle.section_header("Sonido"))
+	box.add_child(UiStyle.slider_row("Música", 0.0 if MusicPlayer.muted else MusicPlayer.music_volume,
+		func(v: float) -> void:
+			if MusicPlayer.muted and v > 0.0:
+				MusicPlayer.toggle_mute()
+			MusicPlayer.set_volume(v), 420))
+	box.add_child(UiStyle.slider_row("Efectos", Sfx.sfx_volume(), func(v: float) -> void: Sfx.set_volume("sfx", v), 420))
+	box.add_child(UiStyle.slider_row("Ambiente", Sfx.ambient_volume(), func(v: float) -> void: Sfx.set_volume("ambient", v), 420))
+	box.add_child(UiStyle.slider_row("Voces", DialogueBox.voice_volume(),
+		func(v: float) -> void: GameSettings.set_value("dialogue", "voice_volume", v), 420))
+	box.add_child(UiStyle.section_header("Pantalla"))
+	var ui_size := UiStyle.button("Interfaz: %d %%" % roundi(GameUI.ui_scale() * 100.0), func() -> void: pass, 0)
+	ui_size.custom_minimum_size.y = 46
+	ui_size.tooltip_text = "Agranda o achica los menús, el HUD y los textos (el mundo se ve igual)."
+	ui_size.pressed.connect(func() -> void:
+		var k := GameUI.UI_SCALES.find(MainMenu._closest_scale(GameUI.ui_scale()))
+		GameSettings.set_value("interface", "scale", GameUI.UI_SCALES[(k + 1) % GameUI.UI_SCALES.size()])
+		ui_size.text = "Interfaz: %d %%" % roundi(GameUI.ui_scale() * 100.0)
+		_options._fit())   # la propia ventana enseña el tamaño nuevo
+	box.add_child(ui_size)
+	var updates := UiStyle.button("", func() -> void: pass, 0)
+	updates.custom_minimum_size.y = 46
+	var refresh := func() -> void: updates.text = "Buscar actualizaciones: " + ("sí" if UpdateCheck.enabled() else "no")
+	updates.pressed.connect(func() -> void:
+		UpdateCheck.set_enabled(not UpdateCheck.enabled())
+		refresh.call())
+	refresh.call()
+	box.add_child(updates)
+	box.add_child(UiStyle.label("Controles, gráficos y accesibilidad están en la pausa, dentro de la partida.", 13, UiStyle.MUTED))
+	_options = UiWindow.new()
+	_options.title = "Opciones"
+	_options.set_content(box)
+	_options.close_requested.connect(func() -> void:
+		_options.queue_free()
+		primary_button().grab_focus.call_deferred())
+	add_child(_options)
+
+
+## T232: salir del título a media descarga la cortaría.
+func _downloading() -> bool:
+	return _update != null and _update.state == UpdatePanel.State.DOWNLOADING
 
 
 func _continue_with(id: String) -> void:
-	if _leaving:
+	if _leaving or _downloading():
 		return
 	var c := GameData.load_character(id)
 	if c == null:
@@ -210,24 +296,12 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
-## En _input (no _unhandled_input): la propia pantalla es un Control y se quedaba el
-## click. En el celular continúa al tocar; tocar el botón de música no cuenta.
-func _input(event: InputEvent) -> void:
-	if UiModal.is_open():
-		return   # «¿Salir del juego?» abierta: sus botones mandan
-	var pressed: bool = (event is InputEventKey and event.pressed and not event.echo) \
-		or (event is InputEventMouseButton and event.pressed) \
-		or (event is InputEventScreenTouch and event.pressed)
-	if pressed and (event is InputEventMouseButton or event is InputEventScreenTouch) \
-			and (_mute.get_global_rect().has_point(event.position) or (_update != null and _update.get_global_rect().has_point(event.position)) \
-				or (_continue != null and _continue.get_global_rect().has_point(event.position))):
-		return   # (la música, el aviso de actualización y «Continuar» son botones, no «continuar»)
-	if pressed and _update != null and _update.state == UpdatePanel.State.DOWNLOADING:
-		return   # T232: salir de aquí cortaría la descarga
-	if pressed and not _leaving:
-		_leaving = true
-		Sfx.play("ui_open", -10.0)   # T183: pulsar para continuar suena
-		ScreenTransition.change_scene(get_tree(), GameData.MAIN_MENU_SCENE)   # barrido de píxeles (T96)
+## Ya no se sale de aquí con cualquier tecla o toque (las de volumen del celular
+## contaban): solo con los botones. Esc pregunta si salir, como el Atrás de Android.
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"ui_cancel") and not UiModal.is_open() and not _leaving:
+		get_viewport().set_input_as_handled()
+		ask_quit()
 
 
 func _draw() -> void:
@@ -264,13 +338,6 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2(0, view.y - 26.0 * (8 - k)), Vector2(view.x, 26.0 * (8 - k))), Color(0, 0, 0, a))
 	# Indicación parpadeante y versión.
 	draw_string(font, Vector2(16, view.y - 16), "compilado con café · inestable, como el código", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UiStyle.MUTED)
-	if _time < FADE_IN:
-		return   # el aviso entra cuando la pantalla ya salió de negro
-	var cursor := "_" if fmod(_time, 1.0) < 0.5 else " "
-	var prompt := ("> toca la pantalla" if GameSettings.is_mobile() else "> pulsa cualquier tecla") \
-		+ (" para ver tus personajes" if _continue != null else " para continuar") + cursor
-	var pw := font.get_string_size(prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
-	draw_string(font, Vector2((view.x - pw) / 2.0, view.y - 120.0), prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, UiStyle.ACCENT)
 
 
 ## Ciudad de servidores (T96): siluetas de racks-rascacielos con ventanas (LEDs) que

@@ -1,5 +1,14 @@
 # Prueba en el celular · versión 4.6 (T233-T235)
 
+> **4.6.1.** En la 4.5 y la 4.6 el panel se quedaba en «DAR PERMISO» aunque el permiso ya estuviera dado. Está arreglado en
+> la 4.6.1, pero las versiones ya instaladas tienen el fallo: **a la 4.6.1 se pasa una última vez por el navegador**
+> (descargar el APK de la release y abrirlo). La actualización desde el juego se prueba con la versión siguiente.
+> Además, en la 4.6.1:
+> - [ ] El título tiene «Continuar», «Entrar», «Opciones» y «Salir». Tocar el fondo o subir y bajar el volumen no hace nada.
+> - [ ] «Opciones»: los cuatro volúmenes, «Interfaz» y «Buscar actualizaciones» funcionan; se cierra con ✕, «Cerrar» y Atrás.
+> - [ ] «Salir» pregunta antes de cerrar.
+> - [ ] En la lista de personajes, «◀ Inicio» y el botón Atrás vuelven al título.
+
 APK: release `v4.6.0` de WalBernal/PathOverflow (código 37, misma clave de siempre: se instala encima sin perder partidas).
 Abajo a la derecha del título debe decir **v4.6**. Windows: `build/PathOverflow-Setup.exe`.
 

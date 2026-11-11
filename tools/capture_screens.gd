@@ -147,6 +147,35 @@ func _run() -> void:
 		get_window().size = Vector2i(1600, 900)
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("inicio"):
+		# Botones del título (4.6.1): Continuar, Entrar, Opciones y Salir, con el panel de
+		# actualización al lado; la ventana de Opciones; y «◀ Inicio» en la lista de personajes.
+		for touch in [true, false]:
+			var tag: String = "tactil" if touch else "pc"
+			Touch.force = touch
+			get_window().size = Vector2i(2400, 1080) if touch else Vector2i(1600, 900)
+			var title: Node = load("res://scenes/menu/title_screen.tscn").instantiate()
+			_swap(title)
+			await _wait(1.6)
+			title.call("show_update", UpdateCheck.newer('{"version": "9.2.0", "url": "https://example.invalid/PathOverflow.apk", "notes": "Notas de la versión nueva."}', GameVersion.full()))
+			await _wait(0.8)
+			var buttons: Control = title.get("_buttons")
+			var panel: Control = title.get("_update")
+			print("inicio · %s: botones %s, panel %s: %s" % [tag, buttons.get_global_rect(), panel.get_global_rect(),
+				"SE PISAN" if buttons.get_global_rect().intersects(panel.get_global_rect()) else "sin pisarse"])
+			_save("461_inicio_" + tag)
+			title.call("open_options")
+			await _wait(0.6)
+			_save("461_opciones_" + tag)
+			(title.get("_options") as UiWindow).close()
+			var menu: Node = load("res://scenes/menu/main_menu.tscn").instantiate()
+			_swap(menu)
+			await _wait(1.4)
+			_save("461_personajes_" + tag)
+		Touch.force = false
+		get_window().size = Vector2i(1600, 900)
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("continuar"):
 		# «Continuar» de un toque en el título (T154), con los personajes de este equipo.
 		for touch in [true, false]:
@@ -3814,7 +3843,7 @@ func _capture_modals() -> void:
 						continue
 					menu.call("_ask_delete")
 				else:
-					menu.call("ask_quit")
+					get_node("/root/GameData").quit_dialog(menu)   # el de la pantalla de inicio
 				await _wait(0.6)
 				var view := get_viewport().get_visible_rect()
 				var rect: Rect2 = UiModal.current.panel_rect()
@@ -3837,13 +3866,13 @@ func _capture_modals() -> void:
 func _capture_back_button() -> void:
 	var gd: Node = get_node("/root/GameData")
 	Touch.force = true
-	var menu: Node = load("res://scenes/menu/main_menu.tscn").instantiate()
+	var menu: Node = load("res://scenes/menu/title_screen.tscn").instantiate()   # (en la lista de personajes, Atrás vuelve aquí)
 	_swap(menu)
 	await _wait(0.8)
 	menu.call("ask_quit")
 	await _wait(0.4)
 	var dialog: UiModal = menu.get("_quit_dialog")
-	print("atrás en el menú: «%s» %s" % [dialog.options.get("text", ""), "a la vista" if UiModal.is_open() else "NO SE VE"])
+	print("atrás en el título: «%s» %s" % [dialog.options.get("text", ""), "a la vista" if UiModal.is_open() else "NO SE VE"])
 	_save("141_menu_salir")
 	dialog.cancel()
 	var c: CharacterData = gd.create_character("Atrás", &"guerrero", CharacterAppearance.default(), false)

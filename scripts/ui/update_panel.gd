@@ -19,6 +19,7 @@ var _button: Button
 var _bar: ProgressBar
 var _status: Label
 var _icon: Control
+var _asked := false   # ya se mandó al jugador al ajuste de Android del permiso
 
 
 func _init(update_info: Dictionary) -> void:
@@ -120,7 +121,11 @@ func _on_button() -> void:
 			else:
 				OS.shell_open(UpdateCheck.release_page(String(info.get("url", ""))))
 		State.PERMISSION:
-			UpdateCheck.request_install_permission()
+			# Ya dado (p. ej. al volver de los ajustes): directo a instalar. Si no, se
+			# abre el ajuste de Android y al volver se sigue solo (_notification).
+			_asked = true
+			if UpdateCheck.request_install_permission():
+				_install()
 		State.READY:
 			_install()
 
@@ -168,15 +173,18 @@ func _after_download() -> void:
 
 
 func _install() -> void:
-	if UpdateCheck.open_installer():
+	if UpdateCheck.open_installer(String(info.get("version", ""))):
 		_show_state(State.READY, "Toca «Actualizar» en el aviso de Android. Tus partidas se conservan.")
 	else:
 		_show_state(State.ERROR, "No se pudo abrir el instalador. Inténtalo otra vez.")
 
 
-## Al volver de los ajustes de Android con el permiso dado, se instala solo.
+## Al volver de los ajustes de Android se abre el instalador sin tocar nada más. No se
+## puede saber desde aquí si el permiso se dio (ver UpdateCheck.has_install_permission):
+## si no se dio, el propio instalador de Android lo dice y ofrece ir al ajuste.
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_IN and state == State.PERMISSION and UpdateCheck.has_install_permission():
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN and state == State.PERMISSION and _asked:
+		_asked = false
 		_install()
 
 

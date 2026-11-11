@@ -83,19 +83,43 @@ static func installs_itself() -> bool:
 	return OS.get_name() == "Android"
 
 
-## ¿Android ya deja que el juego instale actualizaciones? (Se da una sola vez.)
+## ¿Android ya dejó una vez que el juego instale actualizaciones? Godot no sabe
+## preguntarlo sin más (`OS.get_granted_permissions` nunca lo lista, aunque esté dado:
+## en la 4.5 y la 4.6 el panel se quedaba en «DAR PERMISO» para siempre), así que se
+## recuerda cuando `request_install_permission` dice que sí. Si el jugador lo quita
+## después, el instalador de Android lo vuelve a pedir él mismo.
 static func has_install_permission() -> bool:
-	return INSTALL_PERMISSION in OS.get_granted_permissions()
+	return bool(GameSettings.get_value("interface", "install_permission", false))
 
 
-## Abre el ajuste de Android «permitir de esta fuente» del juego.
-static func request_install_permission() -> void:
-	OS.request_permission(INSTALL_PERMISSION)
+## Pide el permiso: si ya está dado devuelve true (y lo recuerda) sin abrir nada; si no,
+## abre el ajuste de Android «Permitir de esta fuente» del juego y devuelve false.
+static func request_install_permission() -> bool:
+	var granted := OS.request_permission(INSTALL_PERMISSION)
+	if granted:
+		GameSettings.set_value("interface", "install_permission", true)
+	return granted
 
 
 ## Abre el aviso de Android «¿Quieres actualizar esta app?» con el APK descargado.
-static func open_installer() -> bool:
+## `version`: la que se va a instalar, para saber al volver a abrir si entró.
+static func open_installer(version := "") -> bool:
+	if version != "":
+		GameSettings.set_value("interface", "pending_update", version)
 	return OS.shell_open(ProjectSettings.globalize_path(APK_PATH)) == OK
+
+
+## Al abrir el juego: si esta versión es la que se mandó instalar desde aquí, el permiso
+## está dado (la próxima vez no hace falta explicarlo). Devuelve si fue así.
+static func confirm_installed(current: String) -> bool:
+	var pending := String(GameSettings.get_value("interface", "pending_update", ""))
+	if pending == "":
+		return false
+	GameSettings.set_value("interface", "pending_update", "")
+	if compare(current, pending) < 0:
+		return false   # no llegó a instalarse
+	GameSettings.set_value("interface", "install_permission", true)
+	return true
 
 
 ## Borra el APK de una actualización ya instalada (ocupa espacio).
