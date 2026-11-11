@@ -47,6 +47,7 @@ func _initialize() -> void:
 	_test_sets()
 	_test_character_round_trip()
 	_test_save_package()
+	_test_cloud_client()
 	_test_passive_load_validation()
 	_test_save_files()
 	_test_name_validation()
@@ -622,6 +623,132 @@ func _test_save_package() -> void:
 	for dir in [root, other, copies + "/"]:
 		SavePackage._remove_dir(dir.trim_suffix("/"))
 	_check(not DirAccess.dir_exists_absolute(copies), "las pruebas del paquete no dejan archivos")
+
+
+## Cliente de la nube (T238) contra el servidor de mentira: cuenta, sesión que se
+## renueva sola, piezas que suben y bajan, y cada fallo con su nombre y su mensaje.
+## (Las llamadas van con call(): con el servidor de mentira ninguna espera de verdad.)
+func _test_cloud_client() -> void:
+	var server := FakeCloud.new()
+	var session_file := "user://test_sesion.dat"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(session_file))
+	var now := [1_000_000]
+	var make := func() -> CloudClient:
+		var cc := CloudClient.new(null, FakeCloud.URL, FakeCloud.KEY)
+		cc.transport = server.handle
+		cc.session_path = session_file
+		cc.clock = func() -> int: return now[0]
+		return cc
+	var nube: CloudClient = make.call()
+	_check(nube.configured() and not CloudClient.new(null, "https://x.supabase.co", "sb_secret_abc").configured()
+		and not CloudClient.new(null, "http://x", "k").configured(), "nube: configurada solo con https y clave pública (una secreta no arranca)")
+	_check(CloudClient.check_credentials("sin-arroba", "12345678") == "correo" and CloudClient.check_credentials("a@b.co", "corta") == "clave_corta"
+		and CloudClient.check_credentials("a@b.co", "12345678") == "", "nube: correo y contraseña se revisan antes de enviar")
+	for key in CloudClient.ERRORS:
+		_check(String(CloudClient.ERRORS[key]).length() > 10, "nube: el error «%s» tiene su mensaje" % key)
+	# Cuenta.
+	var r: Dictionary = nube.call("list_pieces")
+	_check(not r["ok"] and r["error"] == "sin_sesion" and server.requests.is_empty(), "nube: sin entrar no se pide nada")
+	r = nube.call("sign_up", "ana@ejemplo.com", "corta")
+	_check(r["error"] == "clave_corta" and server.requests.is_empty(), "nube: una contraseña corta ni se envía")
+	r = nube.call("sign_up", "ana@ejemplo.com", "password")
+	_check(r["error"] == "clave_debil", "nube: contraseña débil según el servicio")
+	r = nube.call("sign_up", "ana@ejemplo.com", "clave-de-ana")
+	_check(r["ok"] and nube.signed_in() and nube.email() == "ana@ejemplo.com" and nube.user_id() != "", "nube: crear cuenta deja la sesión abierta")
+	r = (make.call() as CloudClient).call("sign_up", "ana@ejemplo.com", "otra-clave-1")
+	_check(r["error"] == "correo_registrado" and r["message"].contains("cuenta"), "nube: correo ya registrado")
+	r = (make.call() as CloudClient).call("sign_in", "ana@ejemplo.com", "no-es-esta")
+	_check(r["error"] == "credenciales" and r["message"].begins_with("401"), "nube: contraseña incorrecta")
+	# La sesión se guarda cifrada y otra instancia la recupera sin la contraseña.
+	var raw := FileAccess.get_file_as_bytes(session_file).get_string_from_ascii()
+	_check(FileAccess.file_exists(session_file) and not raw.contains("refresh-") and not raw.contains("clave-de-ana"), "nube: la sesión se guarda cifrada y sin la contraseña")
+	var again: CloudClient = make.call()
+	_check(again.load_session() and again.email() == "ana@ejemplo.com", "nube: la sesión se recupera al volver a abrir")
+	# Piezas: subir, listar sin datos, bajar entera y sustituir.
+	var c := _new_character()
+	c.id = "nube_1"
+	c.character_name = "Nubia"
+	c.set_level(12)
+	c.sync = SaveMeta.next({}, "aaa", "PC de casa", 5000)
+	var piece := SavePackage.piece("character", c.id, JSON.parse_string(JSON.stringify(c.to_dict())))
+	r = again.call("upload_piece", piece)
+	_check(r["ok"], "nube: subir una pieza")
+	r = again.call("list_pieces")
+	_check(r["ok"] and r["pieces"].size() == 1 and r["pieces"][0]["summary"]["name"] == "Nubia" and r["pieces"][0]["sync"]["revision"] == 1
+		and r["pieces"][0]["sync"]["device_name"] == "PC de casa" and not r["pieces"][0].has("data"), "nube: la lista trae resumen y sello, no los datos")
+	r = again.call("download_piece", "character", "nube_1")
+	_check(r["ok"] and SavePackage.hash_of(r["piece"]["data"]) == piece["hash"] and r["piece"]["hash"] == piece["hash"], "nube: la pieza baja idéntica")
+	_check(SavePackage.validate({"format": 1, "pieces": [r["piece"]]}) == "", "nube: lo bajado es un paquete válido")
+	c.set_level(13)
+	c.sync = SaveMeta.next(c.sync, "aaa", "PC de casa", 6000)
+	again.call("upload_piece", SavePackage.piece("character", c.id, JSON.parse_string(JSON.stringify(c.to_dict()))))
+	r = again.call("list_pieces")
+	_check(r["pieces"].size() == 1 and r["pieces"][0]["sync"]["revision"] == 2 and r["pieces"][0]["summary"]["level"] == 13, "nube: volver a subir sustituye la pieza")
+	r = again.call("download_piece", "character", "no_esta")
+	_check(r["error"] == "no_existe", "nube: pedir lo que no hay")
+	# Cada cuenta solo ve lo suyo.
+	var beto: CloudClient = make.call()
+	beto.session_path = "user://test_sesion_beto.dat"
+	beto.call("sign_up", "beto@ejemplo.com", "clave-de-beto")
+	r = beto.call("list_pieces")
+	_check(r["ok"] and r["pieces"].is_empty() and beto.call("download_piece", "character", "nube_1")["error"] == "no_existe", "nube: otra cuenta no ve mis piezas")
+	# Sesión: se renueva sola antes de caducar y también si el servicio dice 401.
+	var refreshes := server.count("/auth/v1/token")
+	now[0] += 3600 - CloudClient.REFRESH_MARGIN + 1
+	r = again.call("list_pieces")
+	_check(r["ok"] and server.count("/auth/v1/token") == refreshes + 1, "nube: la sesión por caducar se renueva antes de pedir")
+	server.expire_access_tokens()
+	r = again.call("list_pieces")
+	_check(r["ok"] and server.count("/auth/v1/token") == refreshes + 2, "nube: un 401 renueva la sesión y reintenta sin que se note")
+	var third: CloudClient = make.call()
+	_check(third.load_session() and third.call("list_pieces")["ok"], "nube: la sesión renovada es la que queda guardada")
+	# Fallos de red: con nombre, y sin perder la sesión.
+	server.fail_result = HTTPRequest.RESULT_CANT_CONNECT
+	server.fail_times = 1
+	r = third.call("list_pieces")
+	_check(r["error"] == "sin_red" and third.signed_in(), "nube: sin red, error con nombre y la sesión sigue")
+	server.fail_result = HTTPRequest.RESULT_TIMEOUT
+	server.fail_times = 1
+	r = third.call("upload_piece", piece)
+	_check(r["error"] == "tiempo", "nube: espera agotada")
+	server.force_code = 429
+	_check(third.call("list_pieces")["error"] == "cuota", "nube: demasiadas peticiones")
+	server.force_code = 500
+	_check(third.call("list_pieces")["error"] == "servidor", "nube: error del servicio")
+	server.max_pieces = 1
+	_check(third.call("upload_piece", SavePackage.piece("stash", "stash", {"version": 3, "tabs": []}))["error"] == "demasiado", "nube: tope de piezas")
+	server.max_pieces = 64
+	# Sin red al renovar: no se cierra la sesión (se podrá cuando vuelva la red).
+	now[0] += 7200
+	server.fail_result = HTTPRequest.RESULT_CANT_CONNECT
+	server.fail_times = 1
+	r = third.call("list_pieces")
+	_check(r["error"] == "sin_red" and third.signed_in(), "nube: sin red al renovar no se pierde la sesión")
+	_check(third.call("list_pieces")["ok"], "nube: al volver la red, sigue funcionando")
+	# Sesión revocada en el servicio: se cierra aquí y se dice.
+	server.revoke_all()
+	r = third.call("list_pieces")
+	_check(r["error"] == "sesion" and not third.signed_in() and not FileAccess.file_exists(session_file), "nube: sesión revocada = cerrada y borrada del dispositivo")
+	# Borrar, salir y recuperar la contraseña.
+	r = (make.call() as CloudClient).call("sign_in", "ana@ejemplo.com", "clave-de-ana")
+	var fourth: CloudClient = make.call()
+	fourth.load_session()
+	_check(fourth.call("delete_piece", "character", "nube_1")["ok"] and fourth.call("list_pieces")["pieces"].is_empty(), "nube: borrar una pieza")
+	_check(fourth.call("sign_out")["ok"] and not fourth.signed_in() and not FileAccess.file_exists(session_file), "nube: cerrar sesión la borra del dispositivo")
+	_check(fourth.call("recover", "ana@ejemplo.com")["ok"] and fourth.call("recover", "nada")["error"] == "correo", "nube: «olvidé mi contraseña»")
+	# Correo sin confirmar.
+	server.confirm_required = true
+	r = (make.call() as CloudClient).call("sign_up", "cata@ejemplo.com", "clave-de-cata")
+	_check(r["error"] == "correo_sin_confirmar", "nube: cuenta creada pero falta confirmar el correo")
+	r = (make.call() as CloudClient).call("sign_in", "cata@ejemplo.com", "clave-de-cata")
+	_check(r["error"] == "correo_sin_confirmar", "nube: entrar sin haber confirmado")
+	var unset := CloudClient.new(null, "", "")
+	unset._url = ""
+	unset._key = ""
+	_check(unset.call("sign_in", "a@b.co", "12345678")["error"] == "config", "nube: sin configurar, el juego lo dice y sigue")
+	for f in [session_file, "user://test_sesion_beto.dat"]:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 
 
 func _test_character_round_trip() -> void:
