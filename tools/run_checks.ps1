@@ -1,4 +1,4 @@
-# Corre las comprobaciones del proyecto: scripts, pruebas de lógica, sesión de red (un anfitrión
+﻿# Corre las comprobaciones del proyecto: scripts, pruebas de lógica, sesión de red (un anfitrión
 # y sus invitados en el mismo proceso, por 127.0.0.1) y prueba de integración.
 # Uso:  powershell -File tools/run_checks.ps1 [-Rapida] [-Zonas id1,id2] [-Clases id1,id2]
 #   -Rapida: integración de 5 s por zona en vez de 30 (~5 min en total; la estándar de cada tarea).
@@ -39,5 +39,11 @@ foreach ($c in $checks) {
 		Get-Content $log, "$log.err" -Encoding utf8 | Where-Object { $_ -match "FALL|ERROR|Error|error" } | Select-Object -First 30 | ForEach-Object { Write-Host "    $_" }
 	}
 }
+# Dos juegos de verdad en este equipo (T258b): un anfitrión y un invitado peleando la misma oleada.
+& powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "prueba_dos_juegos.ps1") -Segundos 25 > (Join-Path $out "dos_juegos.txt") 2>&1
+$ok = $LASTEXITCODE -eq 0
+if (-not $ok) { $failed = $true }
+Write-Host ("[{0}] dos_juegos" -f $(if ($ok) { "OK" } else { "FALLA" }))
+if (-not $ok) { Get-Content (Join-Path $out "dos_juegos.txt") -Encoding utf8 | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" } }
 if ($failed) { exit 1 }
 exit 0

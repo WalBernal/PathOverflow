@@ -1,0 +1,69 @@
+﻿# Prueba del combate por la red con dos juegos de verdad en este equipo, sin ventana (T258b):
+# un anfitrión que abre el banco de oleadas y un invitado que entra con él, cada uno con su
+# piloto (WorldNet). Comprueba que el invitado entra, ve a los enemigos del anfitrión, pega,
+# le llega la vida, la experiencia y el botín, y que no hay errores de script.
+#
+# Uso:  powershell -ExecutionPolicy Bypass -File tools/prueba_dos_juegos.ps1 [-Segundos 30] [-MalaRed "150,2"]
+# Sale con código 1 si algo falla. La salida de cada juego queda en %TEMP%\path_overflow_checks\.
+param([int]$Segundos = 30, [string]$MalaRed = "")
+
+$godot = $env:GODOT
+if (-not $godot) {
+	foreach ($c in "$env:USERPROFILE\OneDrive\Desktop\Godot_v4.7.2-stable_win64.exe", "$env:USERPROFILE\Downloads\Godot_v4.7.2-stable_win64.exe") {
+		if (Test-Path $c) { $godot = $c; break }
+	}
+}
+if (-not $godot) { Write-Host "No encuentro Godot 4.7.2: define la variable GODOT con su ruta."; exit 1 }
+$root = Split-Path $PSScriptRoot -Parent
+$out = Join-Path $env:TEMP "path_overflow_checks"
+New-Item -ItemType Directory -Force $out | Out-Null
+
+$comun = @("--headless", "--path", $root, "res://scenes/game/world.tscn", "--")
+$hostArgs = $comun + @("red=anfitrion", "prueba_red=$Segundos")
+if ($MalaRed -ne "") { $hostArgs += "mala_red=$MalaRed" }
+$guestArgs = $comun + @("red=invitado", "prueba_red=$($Segundos - 3)")
+$hostLog = Join-Path $out "dos_anfitrion.txt"
+$guestLog = Join-Path $out "dos_invitado.txt"
+$h = Start-Process $godot -ArgumentList $hostArgs -NoNewWindow -PassThru -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err"
+Start-Sleep -Seconds 3   # el anfitrión abre la partida antes de que el invitado la busque
+$g = Start-Process $godot -ArgumentList $guestArgs -NoNewWindow -PassThru -RedirectStandardOutput $guestLog -RedirectStandardError "$guestLog.err"
+$limit = ($Segundos + 45) * 1000
+if (-not $h.WaitForExit($limit)) { $h.Kill() }
+if (-not $g.WaitForExit(15000)) { $g.Kill() }
+
+function Leer($log, $quien) {
+	$line = Get-Content $log -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match "^PRUEBA_RED $quien " } | Select-Object -Last 1
+	if (-not $line) { return $null }
+	return ($line -replace "^PRUEBA_RED $quien ", "") | ConvertFrom-Json
+}
+$a = Leer $hostLog "anfitrion"
+$i = Leer $guestLog "invitado"
+$fallos = @()
+if (-not $a) { $fallos += "el anfitrión no terminó la prueba" }
+if (-not $i) { $fallos += "el invitado no terminó la prueba" }
+if ($a -and $i) {
+	Write-Host ("anfitrión: {0} jugadores, {1} títere(s), oleada {2}, {3} bajas ({4} cerca del invitado), {5} habilidades del invitado ejecutadas, {6} premios enviados, {7} KB/s" -f `
+		$a.players, $a.puppets, $a.wave, $a.kills, $a.puppet_kills, $a.casts_run, $a.rewards_sent, $a.kbps)
+	Write-Host ("invitado:  en la arena: {0}, hasta {1} enemigos a la vista, {2} instantáneas, {3} habilidades enviadas, {4} premios (+{5} exp, {6} objetos, {7} tokens), vida mínima {8:P0}" -f `
+		$i.in_arena, $i.mirror_max, $i.snaps, $i.casts_sent, $i.rewards_got, $i.xp_got, $i.items_got, $i.tokens_got, $i.min_life)
+	if ($a.players -ne 2) { $fallos += "el anfitrión no vio a dos jugadores" }
+	if ($a.puppets -ne 1) { $fallos += "el anfitrión no tiene un títere para el invitado" }
+	if ($a.wave -lt 1 -or $a.kills -lt 3) { $fallos += "no hubo combate en el anfitrión (oleada $($a.wave), $($a.kills) bajas)" }
+	if (-not $i.in_arena) { $fallos += "el invitado no entró a la arena" }
+	if ($i.mirror_max -lt 3) { $fallos += "el invitado no vio a los enemigos del anfitrión" }
+	if ($i.snaps -lt $Segundos * 3) { $fallos += "al invitado le llegaron pocas instantáneas ($($i.snaps))" }
+	if ($i.casts_sent -lt 3 -or $a.casts_run -lt 3) { $fallos += "las habilidades del invitado no llegaron al anfitrión ($($i.casts_sent) enviadas, $($a.casts_run) ejecutadas)" }
+	if ($a.rewards_sent -lt 1 -or $i.rewards_got -lt 1 -or $i.xp_got -le 0) { $fallos += "al invitado no le llegó su parte de las bajas" }
+	if ($i.min_life -ge 1.0) { $fallos += "la vida del invitado no bajó nunca (¿no llega del anfitrión?)" }
+}
+foreach ($log in $hostLog, "$hostLog.err", $guestLog, "$guestLog.err") {
+	$errs = Get-Content $log -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match "SCRIPT ERROR|Parse Error" } | Select-Object -First 5
+	foreach ($e in $errs) { $fallos += "$(Split-Path $log -Leaf): $e" }
+}
+if ($fallos.Count -gt 0) {
+	Write-Host "FALLOS:"
+	$fallos | ForEach-Object { Write-Host "  $_" }
+	exit 1
+}
+Write-Host "OK: dos juegos, un combate."
+exit 0

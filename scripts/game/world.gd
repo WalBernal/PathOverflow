@@ -113,6 +113,61 @@ var _controllers := {}
 var members: Array[PartyMember] = []
 ## A un jugador que no es el local le tocó botín (el anfitrión se lo entrega; con la red, T258).
 signal loot_granted(member: PartyMember, drops: Array)
+## La parte entera de una baja de un jugador que no es el local: experiencia y botín (T258b).
+signal reward_granted(member: PartyMember, experience: int, drops: Array)
+var net_link: WorldNet
+## Estoy de invitado en el combate de otro (T258b): esta zona es la suya, los enemigos son un
+## espejo de los del anfitrión y aquí no se simula ni se guarda nada de ella.
+var remote_guest := false
+var _remote_pending := false
+var _forced_seed := -1
+var _remote_return := ""
+
+
+## Entro al banco de oleadas del anfitrión: la misma zona (`from`), con su nivel y su
+## semilla. False si no tengo esa zona.
+func enter_remote_arena(info: Dictionary) -> bool:
+	var from := String(info.get("from", ""))
+	if from == "" or not GameData.zones.has(from) or zone == null:
+		return false
+	var def := Ladder.build_arena(GameData.zones, int(info.get("level", 1)), zone.id, _rng, from)
+	if def.is_empty():
+		return false
+	def["level"] = int(info.get("level", def["level"]))
+	GameData.zones[Ladder.ZONE_ID] = def
+	_remote_return = zone.id
+	_remote_pending = true
+	_forced_seed = int(info.get("seed", 0))
+	travel_to(Ladder.ZONE_ID, "")
+	return true
+
+
+## A dónde vuelvo al salir del combate de otro.
+func remote_return() -> String:
+	return _remote_return if GameData.zones.has(_remote_return) else GameData.town_for_zone("")
+
+
+## (Invitado) Mi parte de una baja, que decide el anfitrión: mi experiencia, y mi botín en
+## mi suelo, con mi filtro.
+func apply_reward(experience: int, drops: Array) -> void:
+	if experience > 0:
+		character.add_experience(experience)
+		character.flags["stat_kills"] = int(character.flags.get("stat_kills", 0)) + 1
+	for d in drops:
+		var at: Vector2 = d["pos"] if (d["pos"] as Vector2).is_finite() else player.global_position
+		match String(d["kind"]):
+			"tokens":
+				if int(d["amount"]) > 0:
+					loot.drop_tokens(int(d["amount"]), zone.free_spot_near(at + Vector2(Sim.fx.randf_range(-24.0, 24.0), Sim.fx.randf_range(-16.0, 16.0))))
+			"patch":
+				if Crafting.NAMES.has(d["id"]):
+					Crafting.add(character, d["id"])
+					ui.hud.flash("+1 %s (mesa de crafteo de Mario)." % Crafting.NAMES[d["id"]].to_lower(), Crafting.COLORS[d["id"]])
+			"item":
+				var item := Item.from_dict(d["item"], GameData.items)
+				if item != null:
+					loot.drop_item(item, zone.free_spot_near(at + Vector2(Sim.fx.randf_range(-30.0, 30.0), Sim.fx.randf_range(-20.0, 20.0))))
+	_mark_dirty()
 var _markers: PartyMarkers
 
 
@@ -218,6 +273,7 @@ func _kill_for_other(m: PartyMember, rarity: int, experience: int, pos: Vector2)
 	if not got.is_empty():
 		m.drops.append_array(got)
 		loot_granted.emit(m, got)
+	reward_granted.emit(m, xp, got)
 
 
 ## El controlador de habilidades de un jugador (el del local, `skills`).
@@ -299,6 +355,10 @@ func _ready() -> void:
 	skills.setup(player, enemies, character)
 	skills.spot_fixer = func(p: Vector2) -> Vector2: return p if zone == null else zone.free_spot_near(p, 18.0)
 	_add_local_member()
+	net_link = WorldNet.new()   # el combate por la red (T258b)
+	net_link.world = self
+	net_link.name = "Red"
+	add_child(net_link)
 	# Después del jugador: reciben los clicks antes que él (recoger, hablar).
 	loot = LootManager.new()
 	loot.player = player
@@ -646,7 +706,8 @@ func travel_to(zone_id: String, entry := "") -> void:
 	_close_visit(true)
 	_shop_refreshes = 0
 	if zone:
-		_store_instance()   # antes de olvidar a los gemelos: no se guardan (ver _spawn_race_condition)
+		if not remote_guest:   # (la zona de otro no se guarda aquí)
+			_store_instance()   # antes de olvidar a los gemelos: no se guardan (ver _spawn_race_condition)
 		if peers.get_parent() != null:
 			peers.get_parent().remove_child(peers)   # los compañeros no se van con la zona vieja
 		remove_child(zone)
@@ -655,15 +716,23 @@ func travel_to(zone_id: String, entry := "") -> void:
 	enemies.clear_all()
 	loot.clear_all()
 	# La instancia de la zona (T118): la misma si volvemos antes de que caduque.
-	var saved := instances.peek(zone_id, _now())
+	remote_guest = _remote_pending   # T258b: ¿esta zona es la del anfitrión?
+	_remote_pending = false
+	var saved: Dictionary = {} if remote_guest else instances.peek(zone_id, _now())
 	zone = Zone.new()
-	zone.setup(def, player, character, quests, int(saved["seed"]) if saved.has("seed") else Sim.randi() & 0x7fffffff)
+	var zone_seed := int(saved["seed"]) if saved.has("seed") else Sim.randi() & 0x7fffffff
+	if remote_guest and _forced_seed >= 0:
+		zone_seed = _forced_seed
+	_forced_seed = -1
+	zone.setup(def, player, character, quests, zone_seed)
 	add_child(zone)
 	move_child(zone, 0)  # debajo de todo lo demás
 	# T250: en los campamentos (sin enemigos) se ve a los compañeros de la sesión, dentro
 	# de la zona como los NPC. En las de combate, todavía cada juego tiene su instancia.
 	peers.zone_id = zone_id
-	peers.enabled = GameData.is_town(zone_id)
+	# (De invitado en el combate de otro también: así veo al anfitrión y a los demás, T258b.
+	# El anfitrión ve a sus invitados como títeres, no por aquí.)
+	peers.enabled = GameData.is_town(zone_id) or remote_guest
 	zone.add_child(peers)
 	var emitters := AmbientEmitters.new()   # racks, goteo y viento que suenan cerca
 	zone.add_child(emitters)
@@ -687,6 +756,8 @@ func travel_to(zone_id: String, entry := "") -> void:
 		ui.hud.flash("¡Emboscada en el camino! Despeja al proceso para que siga.", Color("ff6a5a"))
 		_spawn_event_wave(e["walker"], 7, 0.3, 0.08, 240.0))
 	zone.events.enemies = enemies
+	if remote_guest:
+		zone.events.events.clear()   # los sucesos de la zona los lleva el anfitrión
 	_event_fights.clear()
 	zone.exit_reached.connect(_on_exit_reached)
 	zone.quest_item_picked.connect(_on_quest_item_picked)
@@ -725,7 +796,9 @@ func travel_to(zone_id: String, entry := "") -> void:
 	enemies.obstacles.clear()
 	for o in zone.obstacles:
 		enemies.obstacles.append(Vector3(o["pos"].x, o["pos"].y, o["radius"]))
-	if zone.layout and saved.has("enemies"):
+	if remote_guest:
+		pass   # los enemigos llegan del anfitrión (NetCombat → espejo)
+	elif zone.layout and saved.has("enemies"):
 		# Instancia viva (T119): los que quedaban, donde estaban; los muertos no vuelven.
 		enemies.restore(saved["enemies"])
 		_spawn_race_condition()
@@ -765,6 +838,8 @@ func travel_to(zone_id: String, entry := "") -> void:
 	MusicPlayer.set_intensity(0)
 	MusicPlayer.play_zone(String(zone.def.get("incident", {}).get("from", zone.id)))   # el incidente suena como su zona
 	_check_zone_cutscene.call_deferred()
+	if net_link != null:
+		net_link.on_zone_changed()
 
 
 ## Instancias que duran 10 minutos (T118, ZoneInstances): solo las zonas generadas.
@@ -1458,7 +1533,8 @@ func _on_player_died() -> void:
 func respawn() -> void:
 	player.refill()
 	ui.hide_death()
-	travel_to(GameData.town_for_zone(zone.id if zone else ""), "waypoint")
+	# (De invitado en el combate de otro, a mi campamento, no al del anfitrión: T258b.)
+	travel_to(remote_return() if remote_guest else GameData.town_for_zone(zone.id if zone else ""), "waypoint")
 
 
 ## Botón de usar táctil (T134): alcance y, al mantenerlo, hasta dónde recoge todo.

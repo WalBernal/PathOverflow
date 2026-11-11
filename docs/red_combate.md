@@ -47,9 +47,38 @@ no persiguen a nadie, o ids de 2 bytes.
 habría sido una pérdida llega **tarde**. El «canal no fiable» de la tabla es, en la práctica, fiable y ordenado. La
 «mala red» de las pruebas (`NetCombat.debug_delay`, `debug_loss`) retrasa y descarta instantáneas antes de enviarlas.
 
+## El invitado dentro (T258b, `WorldNet`)
+
+De momento solo en el **banco de oleadas** (las oleadas primero, T247).
+
+- El anfitrión abre el banco (Aída → banco de oleadas) y con `_open` dice qué zona es, su nivel y su semilla. El
+  invitado que esté libre en un campamento **entra solo** en la misma arena, con su gestor de enemigos en modo espejo.
+  Si sale por su cuenta (portal o caída), no se le vuelve a meter en ese mismo banco. Si el anfitrión lo cierra o se
+  va, el invitado vuelve a su campamento.
+- Al entrar, el invitado manda **su personaje** (como un guardado, comprimido). El anfitrión lo convierte en un títere
+  (`World.add_puppet`): está donde dice la posición que ya viajaba con la presencia y lanza lo que el invitado manda
+  (`_cast(índice, objetivo, mantener)`, hasta 30 por segundo). El ritmo, el maná y los enfriamientos los lleva el
+  invitado en su juego; el anfitrión no le hace esperar otra vez por lo que tardó el mensaje.
+- El invitado **se mueve y lanza al instante** en su pantalla (sus efectos son los de siempre); el daño de verdad lo
+  hace su títere en el anfitrión y vuelve como vida de los enemigos.
+- **Su vida** es la que dice el anfitrión en cada instantánea; si cae allí, cae aquí. Las pociones se piden (`_flask`).
+- **Su parte de cada baja** (`_reward`, fiable): la experiencia entera y su botín tirado con sus dados; los objetos
+  viajan con `Item.to_dict` y caen en **su** suelo, con su filtro.
+- El invitado ve al anfitrión (y a otros invitados) como a los compañeros del campamento; el anfitrión ve a cada
+  invitado como su títere, con nombre y barra de vida.
+
+Probado con dos juegos de verdad en este equipo, sin ventana (`tools/prueba_dos_juegos.ps1`, dentro de `run_checks`
+como «dos_juegos»): en 30 s con 150 ms de retraso y un 2 % de pérdida, oleada 3, 29 bajas, 70 habilidades del
+invitado ejecutadas en el anfitrión, y al invitado le llegan 29 premios (+652 de experiencia, 2 objetos, 82 tokens) y
+su vida (mínimo 32 %). El envío fue de **1,2 KB/s** (oleadas de 8 a 12 enemigos). Para verlo:
+`tools/dos_ventanas.ps1 -Piloto 60 -MalaRed "150,2"` (docs/capturas/red/258b_*.png).
+
 ## Lo que todavía no viaja
 
 - Los avisos de las habilidades de jefe mientras se cargan (`casting`), las fases de jefe y sus frases.
-- Los efectos de las habilidades de los compañeros (T259).
-- Todo lo del invitado dentro del mundo: seguir al anfitrión a la zona, enviar sus habilidades, recibir su vida, su
-  experiencia y su botín (T258b).
+- Los efectos de las habilidades de los compañeros y sus invocaciones: el invitado ve las suyas en su pantalla (las de
+  verdad pelean en el anfitrión) y no ve las del anfitrión (T259).
+- El escudo de energía y el maná del invitado no se corrigen desde el anfitrión (solo la vida).
+- El texto de la oleada («OLEADAS · 3 · Enemigos: 5») en la pantalla del invitado, la sala de espera y el informe de
+  equipo (T260).
+- Las zonas de la historia: solo el banco de oleadas admite invitados (T267).

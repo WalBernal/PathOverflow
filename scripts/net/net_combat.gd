@@ -18,6 +18,19 @@ extends Node
 signal combat_changed(key: String)
 ## Llegó la vida de los jugadores: {id de sesión: {life, max_life, alive}}.
 signal players_updated
+## (Anfitrión) Un invitado entró en mi combate con este personaje / se fue.
+signal attendee_joined(id: int, character: Dictionary)
+signal attendee_left(id: int)
+## (Anfitrión) Un invitado lanza una habilidad (index -1: suelta la que mantenía) / usa una poción.
+signal cast_requested(id: int, index: int, target: Vector2, hold: bool)
+signal flask_requested(id: int, index: int)
+## (Invitado) El anfitrión me da mi parte de una baja: experiencia y mi botín.
+signal reward_received(experience: int, drops: Array)
+
+const MAX_CHARACTER_BYTES := 400_000
+const MAX_REWARD_BYTES := 60_000
+## Habilidades por segundo que se aceptan de un invitado.
+const CAST_RATE := 30
 
 const SNAP_EVERY := 0.1
 ## Más lejos que esto de todos los jugadores, un enemigo viaja uno de cada FAR_EVERY envíos.
@@ -40,8 +53,11 @@ var source: EnemyManager
 var zone_key := ""
 ## Invitados que están en mi zona y ya tienen la lista de enemigos: {id de sesión: true}.
 var attendees := {}
+## Lo que un invitado necesita para montar la misma zona: {from, level, seed}.
+var zone_info: Dictionary = {}
 ## Quién es cada jugador para la red: func() -> [{id, life, max_life, alive}].
 var players_provider := Callable()
+var _cast_times := {}
 var _known := {}
 var _memo := {}
 var _snap_time := 0.0
@@ -61,6 +77,8 @@ var _stats_since := 0.0
 var mirror: EnemyManager
 ## La zona de combate que tiene abierta el anfitrión ("" si ninguna).
 var open_key := ""
+## La zona del combate abierto, para montarla igual: {from, level, seed}.
+var open_info: Dictionary = {}
 var player_states := {}
 var snaps_received := 0
 var _last_seq := -1
@@ -77,8 +95,9 @@ func _on_roster_changed() -> void:
 	for id in attendees.keys():
 		if not session.roster.has(id):
 			attendees.erase(id)
+			attendee_left.emit(id)
 	if session.is_host() and source != null:
-		_open.rpc(zone_key)   # quien acaba de entrar se entera de que hay combate abierto
+		_open.rpc(zone_key, zone_info)   # quien acaba de entrar se entera de que hay combate abierto
 	if not session.active():
 		host_end()
 		leave()
@@ -88,17 +107,18 @@ func _on_roster_changed() -> void:
 # --- Anfitrión ---
 
 ## Abro el combate de mi zona: los invitados pueden asistir.
-func host_begin(enemies: EnemyManager, key: String) -> void:
+func host_begin(enemies: EnemyManager, key: String, info: Dictionary = {}) -> void:
 	host_end()
 	source = enemies
 	zone_key = key
+	zone_info = info
 	_known.clear()
 	_memo.clear()
 	attendees.clear()
 	_seq = 0
 	source.enemy_killed.connect(_on_enemy_killed)
 	if session != null and session.is_host():
-		_open.rpc(key)
+		_open.rpc(key, zone_info)
 
 
 func host_end() -> void:
@@ -108,11 +128,15 @@ func host_end() -> void:
 		source.enemy_killed.disconnect(_on_enemy_killed)
 	source = null
 	zone_key = ""
+	zone_info = {}
+	var were := attendees.keys()
 	attendees.clear()
 	_known.clear()
 	_outbox.clear()
+	for id in were:
+		attendee_left.emit(id)
 	if session != null and session.is_host():
-		_open.rpc("")
+		_open.rpc("", {})
 
 
 func reset_stats() -> void:
@@ -190,11 +214,18 @@ func _flush_outbox() -> void:
 
 ## Un invitado está en mi zona y quiere ver el combate: le mando todos los enemigos.
 @rpc("any_peer", "call_remote", "reliable")
-func _attend(key: String) -> void:
+func _attend(key: String, packed_character: PackedByteArray) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if session == null or not session.is_host() or source == null or key != zone_key or not session.roster.has(id):
 		return
+	var was_here := attendees.has(id)
 	attendees[id] = true
+	if not was_here:
+		var character: Variant = null
+		if not packed_character.is_empty() and packed_character.size() <= MAX_CHARACTER_BYTES:
+			var raw := packed_character.decompress_dynamic(MAX_CHARACTER_BYTES * 10, FileAccess.COMPRESSION_DEFLATE)
+			character = bytes_to_var(raw) if not raw.is_empty() else null
+		attendee_joined.emit(id, character if character is Dictionary else {})
 	var all: Array = []
 	for i in source.ids.size():
 		_known[source.ids[i]] = true
@@ -204,7 +235,38 @@ func _attend(key: String) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _unattend() -> void:
-	attendees.erase(multiplayer.get_remote_sender_id())
+	var id := multiplayer.get_remote_sender_id()
+	if attendees.erase(id):
+		attendee_left.emit(id)
+
+
+## (Invitado → anfitrión) Lanzo la habilidad `index` hacia `target`.
+@rpc("any_peer", "call_remote", "reliable")
+func _cast(index: int, target: Vector2, hold: bool) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not attendees.has(id) or not target.is_finite() or index < -1 or index >= SkillController.ACTIONS.size():
+		return
+	var times: Array = _cast_times.get_or_add(id, [])
+	while not times.is_empty() and _clock - float(times[0]) > 1.0:
+		times.pop_front()
+	if times.size() >= CAST_RATE:
+		return
+	times.append(_clock)
+	cast_requested.emit(id, index, target, hold)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _flask(index: int) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if attendees.has(id) and index >= 0 and index < Inventory.FLASK_SLOTS:
+		flask_requested.emit(id, index)
+
+
+## (Anfitrión) La parte de una baja de un invitado: su experiencia y su botín, ya en
+## diccionarios (los objetos, con `Item.to_dict`).
+func send_reward(peer: int, experience: int, drops: Array) -> void:
+	if attendees.has(peer):
+		_reward.rpc_id(peer, experience, var_to_bytes(drops))
 
 
 ## La instantánea: [seq u16][origen f32×2][n u16][enemigos…][m u8][jugadores…][p u16]
@@ -298,7 +360,7 @@ static func encode_snapshot(em: EnemyManager, seq: int, players: Array, memo: Va
 # --- Invitado ---
 
 ## Empiezo a ver el combate del anfitrión en este gestor espejo.
-func attend(enemies: EnemyManager) -> void:
+func attend(enemies: EnemyManager, character: Dictionary = {}) -> void:
 	leave()
 	mirror = enemies
 	mirror.mirror = true
@@ -306,7 +368,40 @@ func attend(enemies: EnemyManager) -> void:
 	_last_seq = -1
 	_pending.clear()
 	if session != null and session.state == NetSession.State.JOINED:
-		_attend.rpc_id(1, open_key)
+		_attend.rpc_id(1, open_key, var_to_bytes(character).compress(FileAccess.COMPRESSION_DEFLATE) if not character.is_empty() else PackedByteArray())
+
+
+func send_cast(index: int, target: Vector2, hold := false) -> void:
+	if mirror != null and session != null and session.state == NetSession.State.JOINED:
+		_cast.rpc_id(1, index, target, hold)
+
+
+func send_flask(index: int) -> void:
+	if mirror != null and session != null and session.state == NetSession.State.JOINED:
+		_flask.rpc_id(1, index)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _reward(experience: int, packed: PackedByteArray) -> void:
+	if mirror == null or packed.size() > MAX_REWARD_BYTES:
+		return
+	var raw: Variant = bytes_to_var(packed)
+	var drops: Array = []
+	if raw is Array:
+		for d in (raw as Array).slice(0, 40):
+			if not (d is Dictionary) or not (d.get("kind") is String):
+				continue
+			var pos: Vector2 = d["pos"] if d.get("pos") is Vector2 and (d["pos"] as Vector2).is_finite() else Vector2.INF
+			match String(d["kind"]):
+				"tokens":
+					drops.append({"kind": "tokens", "amount": int(_num(d.get("amount"), 0.0, 0.0, 1.0e7)), "pos": pos})
+				"patch":
+					if d.get("id") is String:
+						drops.append({"kind": "patch", "id": String(d["id"]).left(40), "pos": pos})
+				"item":
+					if d.get("item") is Dictionary:
+						drops.append({"kind": "item", "item": d["item"], "pos": pos})
+	reward_received.emit(clampi(experience, 0, 100_000_000), drops)
 
 
 func leave() -> void:
@@ -321,11 +416,13 @@ func leave() -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _open(key: String) -> void:
+func _open(key: String, info: Dictionary) -> void:
 	key = key.left(60)
 	if key == open_key:
 		return
 	open_key = key
+	open_info = {"from": String(info["from"]).left(60) if info.get("from") is String else "", "level": int(_num(info.get("level"), 1.0, 1.0, 200.0)),
+		"seed": int(_num(info.get("seed"), 0.0, 0.0, 2147483647.0))}
 	if key == "" and mirror != null and is_instance_valid(mirror):
 		mirror.clear_all()
 	combat_changed.emit(key)

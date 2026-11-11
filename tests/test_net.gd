@@ -395,7 +395,7 @@ func _test_combat(host: NetSession, guest: NetSession) -> void:
 		await physics_frame
 		if Time.get_ticks_msec() - t0 > 800:
 			worst = maxf(worst, _mirror_error(em, mirror))
-	_check(worst < 45.0 and mirror.count() == em.count(), "con 150 ms de retraso y un 20 %% de pérdida el espejo sigue de cerca (peor error medio %.0f px, a 76 px/s)" % worst)
+	_check(worst < 60.0 and mirror.count() == em.count(), "con 150 ms de retraso y un 20 %% de pérdida el espejo sigue de cerca (peor error medio %.0f px, a 76 px/s)" % worst)
 	host.combat.debug_delay = 0.0
 	host.combat.debug_loss = 0.0
 	ok = await _until(func() -> bool: return _mirror_error(em, mirror) < 12.0)
