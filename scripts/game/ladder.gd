@@ -102,7 +102,13 @@ static func load_board(path := BOARD_PATH) -> Dictionary:
 	return board
 
 
+## Formato de la tabla (T237: antes no llevaba versión ni sello de sincronización).
+const BOARD_VERSION := 1
+
+
 static func save_board(board: Dictionary, path := BOARD_PATH) -> void:
+	board["version"] = BOARD_VERSION
+	board["sync"] = SaveMeta.next(SaveMeta.sanitize(board.get("sync", {})))
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(board, "\t"))

@@ -19,7 +19,12 @@ const TAB_COLORS := [Color("8a8293"), Color("d9a441"), Color("6fd36b"), Color("4
 const DEFAULT_COLORS := [0, 3, 4, 0, 1]
 const DEFAULT_PATH := "user://stash.json"
 
+## Formato del archivo. 3 (T237): `sync`, el sello de sincronización (SaveMeta).
+const SAVE_VERSION := 3
+
 var path := DEFAULT_PATH
+## Sello de sincronización: revisión, fecha y dispositivo del último guardado.
+var sync: Dictionary = {}
 ## tabs[t][i] -> Item o null
 var tabs: Array = []
 ## Nombre e índice de color (TAB_COLORS) de cada pestaña.
@@ -150,10 +155,11 @@ func to_dict() -> Dictionary:
 		for item in tab:
 			row.append(Item.serialize(item))
 		data.append(row)
-	return {"version": 2, "tabs": data, "names": names, "colors": colors}
+	return {"version": SAVE_VERSION, "sync": sync, "tabs": data, "names": names, "colors": colors}
 
 
 func load_dict(d: Dictionary, db: ItemDatabase) -> void:
+	sync = SaveMeta.sanitize(d.get("sync", {}))
 	var saved_names: Array = d.get("names", [])
 	var saved_colors: Array = d.get("colors", [])
 	for t in TABS:
@@ -177,6 +183,7 @@ func save() -> void:
 	if f == null:
 		push_warning("No se pudo guardar el alijo en %s" % path)
 		return
+	sync = SaveMeta.next(sync)   # T237: cada guardado sube la revisión
 	f.store_string(JSON.stringify(to_dict()))
 	f.close()
 	if FileAccess.file_exists(path):   # copia de la versión anterior

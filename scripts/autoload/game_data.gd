@@ -143,6 +143,7 @@ func save_character(c: CharacterData) -> Error:
 	if c == null or c.id == "":
 		return OK
 	c.last_played = int(Time.get_unix_time_from_system())
+	c.sync = SaveMeta.next(c.sync)   # T237: cada guardado sube la revisión
 	var err := CharacterSaves.write(c.to_dict())
 	if err != OK:
 		push_error("No se pudo guardar a %s: %s" % [c.character_name, error_string(err)])

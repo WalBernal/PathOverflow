@@ -23,7 +23,9 @@ const UNARMED := {"physical": [2.0, 5.0], "aps": 1.2, "crit": 5.0}
 
 ## Versión del formato de guardado. Súbela si cambia la estructura de to_dict()
 ## y añade la migración correspondiente en from_dict().
-const SAVE_VERSION := 2
+## 3 (T237): `sync`, el sello de sincronización (SaveMeta). Los de antes no lo traen y
+## empiezan en la revisión 0; el primer guardado les pone la 1.
+const SAVE_VERSION := 3
 
 ## Identificador del archivo de guardado ("" = personaje temporal, no se guarda).
 var id := ""
@@ -38,6 +40,8 @@ var experience := 0
 var appearance := CharacterAppearance.default()
 var created_at := 0
 var last_played := 0
+## Sello de sincronización (T237, SaveMeta): revisión, fecha y dispositivo del último guardado.
+var sync: Dictionary = {}
 ## Segundos jugados.
 var play_time := 0.0
 ## Banderas de progreso: diálogos vistos, regalos recibidos, paso del tutorial...
@@ -532,6 +536,7 @@ func to_dict() -> Dictionary:
 		"created_at": created_at,
 		"last_played": last_played,
 		"play_time": play_time,
+		"sync": sync,
 		"flags": flags,
 		"tokens": tokens,
 	}
@@ -549,6 +554,7 @@ static func from_dict(d: Dictionary, p_class_def: Dictionary, tree: PassiveTree,
 	c.created_at = int(d.get("created_at", 0))
 	c.last_played = int(d.get("last_played", 0))
 	c.play_time = float(d.get("play_time", 0.0))
+	c.sync = SaveMeta.sanitize(d.get("sync", {}))
 	c.tokens = maxi(0, int(d.get("tokens", 0)))
 	var saved_flags = d.get("flags", {})
 	c.flags = saved_flags if saved_flags is Dictionary else {}

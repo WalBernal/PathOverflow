@@ -46,6 +46,7 @@ func _initialize() -> void:
 	_test_inventory_and_equipment()
 	_test_sets()
 	_test_character_round_trip()
+	_test_save_package()
 	_test_passive_load_validation()
 	_test_save_files()
 	_test_name_validation()
@@ -503,6 +504,124 @@ func _test_sets() -> void:
 	_check(c.stats.get_breakdown(Stat.ATTACK_SPEED)["increased"] >= 15.0, "bonus de 3 piezas activo")
 	var saved := Item.from_dict(c.inventory.equipped("body").to_dict(), _db)
 	_check(saved.display_name() == c.inventory.equipped("body").display_name() and saved.evasion == c.inventory.equipped("body").evasion, "to_dict/from_dict de una pieza de conjunto")
+
+
+## Paquete de partida (T237): sello de sincronización, ida y vuelta sin perder nada,
+## paquetes rotos o de una versión futura rechazados, y copia antes de pisar.
+func _test_save_package() -> void:
+	# Sello: la revisión sube en uno y recuerda quién y cuándo.
+	var s1 := SaveMeta.next({}, "aaa", "PC de casa", 1000)
+	var s2 := SaveMeta.next(s1, "aaa", "PC de casa", 2000)
+	_check(s1["revision"] == 1 and s2["revision"] == 2 and s2["device_name"] == "PC de casa" and s2["updated_at"] == 2000, "sello: la revisión sube en cada guardado")
+	_check(SaveMeta.compare(s2, s1) == "newer" and SaveMeta.compare(s1, s2) == "older" and SaveMeta.compare(s2, s2) == "same", "sello: cuál es más nueva")
+	_check(SaveMeta.compare(s2, SaveMeta.next(s1, "bbb", "Celular", 2100)) == "conflict", "sello: misma revisión en dos dispositivos = conflicto")
+	_check(SaveMeta.compare({}, {}) == "same" and SaveMeta.sanitize("basura").is_empty() and SaveMeta.sanitize({"revision": 3.0})["revision"] == 3, "sello: datos viejos o raros")
+	_check(SaveMeta.default_device_name("Android", "Pixel 8") == "Celular (Pixel 8)" and SaveMeta.default_device_name("Windows", "GenericDevice") == "PC (Windows)", "nombre del dispositivo por defecto")
+	_check(SaveMeta.new_device_id().length() == 16 and SaveMeta.new_device_id() != SaveMeta.new_device_id(), "id de dispositivo al azar")
+	# Formato 3 del personaje: el sello va y vuelve; uno del formato 2 empieza en la revisión 0.
+	var c := _new_character()
+	c.id = "pkg_1"
+	c.character_name = "Paquete"
+	c.set_level(9)
+	c.flags["zone"] = "campamento"
+	c.play_time = 600.0
+	c.sync = SaveMeta.next({}, "aaa", "PC de casa", 1000)
+	var d := c.to_dict()
+	_check(int(d["save_version"]) == 3 and int(d["sync"]["revision"]) == 1, "formato 3: el personaje guarda su sello")
+	var back := CharacterData.from_dict(JSON.parse_string(JSON.stringify(d)), _classes[0], _tree, _db)
+	_check(back.sync["revision"] == 1 and back.sync["device_id"] == "aaa", "formato 3: el sello sobrevive a guardar y cargar")
+	var old := d.duplicate(true)
+	old.erase("sync")
+	old["save_version"] = 2
+	var migrated := CharacterData.from_dict(old, _classes[0], _tree, _db)
+	_check(migrated.sync.is_empty() and migrated.character_name == "Paquete" and migrated.level == 9, "formato 2: se carga igual y empieza sin sello")
+	_check(SaveMeta.next(migrated.sync, "aaa", "x", 5)["revision"] == 1, "formato 2: su primer guardado es la revisión 1")
+	# Un espacio de mentira en disco: dos personajes, alijo y clasificación.
+	var root := "user://test_paquete/"
+	var other := "user://test_paquete_destino/"
+	var copies := "user://test_paquete_copias"
+	for dir in [root, other, copies + "/"]:
+		SavePackage._remove_dir(dir.trim_suffix("/"))
+	CharacterSaves.write(d, root + "characters")
+	var d2 := d.duplicate(true)
+	d2["id"] = "pkg_2"
+	d2["name"] = "Segundo"
+	CharacterSaves.write(d2, root + "characters")
+	var stash := Stash.new(root + "stash.json")
+	stash.tabs[0][0] = ItemGenerator.new(_db, 5).generate(10, Rarity.Item.RARE)
+	stash.save()
+	var board := Ladder.load_board(root + "ladder.json")
+	Ladder.submit_waves(board, Ladder.entry(c, 7, 80.0))
+	Ladder.save_board(board, root + "ladder.json")
+	_check(int(Ladder.load_board(root + "ladder.json").get("version", 0)) == Ladder.BOARD_VERSION, "la clasificación lleva versión")
+	var pkg := SavePackage.pack(root, root + "ladder.json")
+	_check(pkg["pieces"].size() == 4 and SavePackage.validate(pkg) == "", "el paquete lleva los dos personajes, el alijo y la clasificación")
+	var first: Dictionary = pkg["pieces"].filter(func(p: Dictionary) -> bool: return p["id"] == "pkg_1")[0]
+	_check(first["summary"]["name"] == "Paquete" and first["summary"]["level"] == 9 and first["summary"]["zone"] == "campamento"
+		and first["sync"]["revision"] == 1 and first["version"] == 3, "cada pieza enseña su resumen y su sello sin abrirla")
+	var stash_piece: Dictionary = pkg["pieces"].filter(func(p: Dictionary) -> bool: return p["kind"] == "stash")[0]
+	_check(stash_piece["summary"]["items"] == 1 and stash_piece["sync"]["revision"] == 1, "el alijo también lleva resumen y sello")
+	# Viaja como texto (así irá a la nube) y llega igual.
+	var wire: Variant = JSON.parse_string(JSON.stringify(pkg))
+	_check(SavePackage.validate(wire) == "", "el paquete sobrevive a viajar como texto")
+	_check(SavePackage.hash_of({"b": 1, "a": [2.0, "x"]}) == SavePackage.hash_of({"a": [2, "x"], "b": 1.0})
+		and SavePackage.hash_of({"a": 1}) != SavePackage.hash_of({"a": 2}), "la huella no depende del orden ni de enteros leídos como decimales")
+	var r: Dictionary = SavePackage.unpack(wire, other, other + "ladder.json", [], copies)
+	_check(r["error"] == "" and r["written"].size() == 4 and DirAccess.dir_exists_absolute(r["backup"]), "desempaquetar escribe todo y deja una copia")
+	var again := SavePackage.pack(other, other + "ladder.json")
+	var same: bool = again["pieces"].size() == 4
+	for p in again["pieces"]:
+		var twin: Array = pkg["pieces"].filter(func(q: Dictionary) -> bool: return q["id"] == p["id"])
+		same = same and twin.size() == 1 and twin[0]["hash"] == p["hash"]
+	_check(same, "ida y vuelta: las cuatro piezas llegan idénticas")
+	var loaded := CharacterData.from_dict(CharacterSaves.read("pkg_1", other + "characters"), _classes[0], _tree, _db)
+	_check(loaded.character_name == "Paquete" and loaded.level == 9 and is_equal_approx(loaded.play_time, 600.0), "el personaje desempaquetado se carga")
+	# Paquetes que no deben entrar.
+	var broken: Dictionary = wire.duplicate(true)
+	broken["pieces"][0]["data"]["level"] = 99
+	_check(SavePackage.validate(broken).contains("dañada"), "una pieza cambiada por el camino se rechaza")
+	var future: Dictionary = wire.duplicate(true)
+	future["format"] = SavePackage.FORMAT + 1
+	_check(SavePackage.validate(future).contains("más nueva"), "un paquete de un formato futuro se rechaza")
+	var future_piece: Dictionary = wire.duplicate(true)
+	for p in future_piece["pieces"]:
+		if p["kind"] == "character":
+			p["data"]["save_version"] = CharacterData.SAVE_VERSION + 1
+			p["hash"] = SavePackage.hash_of(p["data"])
+	_check(SavePackage.validate(future_piece).contains("más nueva"), "un personaje de un formato futuro se rechaza")
+	var sneaky: Dictionary = wire.duplicate(true)
+	for p in sneaky["pieces"]:
+		if p["id"] == "pkg_1":
+			p["data"]["id"] = "../fuera"
+			p["id"] = "../fuera"
+			p["hash"] = SavePackage.hash_of(p["data"])
+	_check(SavePackage.validate(sneaky) != "", "un id que intenta salirse de la carpeta se rechaza")
+	_check(SavePackage.validate("hola") != "" and SavePackage.validate({}) != "", "lo que no es un paquete se rechaza")
+	var before := FileAccess.get_file_as_string(other + "characters/pkg_1.json")
+	_check(SavePackage.unpack(broken, other, other + "ladder.json", [], copies)["error"] != ""
+		and FileAccess.get_file_as_string(other + "characters/pkg_1.json") == before, "un paquete rechazado no toca nada")
+	# Pisar y volver: lo pisado queda en la copia y se puede restaurar. Lo que no viene no se borra.
+	var newer: Dictionary = d.duplicate(true)
+	newer["level"] = 30
+	newer["sync"] = SaveMeta.next(d["sync"], "bbb", "Celular", 3000)
+	CharacterSaves.write(newer, other + "characters")
+	var extra: Dictionary = d.duplicate(true)
+	extra["id"] = "pkg_3"
+	extra["name"] = "Solo aquí"
+	CharacterSaves.write(extra, other + "characters")
+	var r2: Dictionary = SavePackage.unpack(wire, other, other + "ladder.json", ["pkg_1"], copies)
+	_check(r2["error"] == "" and r2["written"] == ["pkg_1"] and int(CharacterSaves.read("pkg_1", other + "characters")["level"]) == 9
+		and not CharacterSaves.read("pkg_3", other + "characters").is_empty(), "traer solo una pieza: se pisa esa y lo demás sigue")
+	_check(int(CharacterSaves.read("pkg_1", String(r2["backup"]) + "/characters")["level"]) == 30, "lo pisado está en la copia")
+	_check(SavePackage.restore(r2["backup"], other, other + "ladder.json", copies) == ""
+		and int(CharacterSaves.read("pkg_1", other + "characters")["level"]) == 30, "restaurar la copia deja el personaje como estaba")
+	_check(SavePackage.list_backups(copies).size() == 3 and int(SavePackage.list_backups(copies)[0]["characters"]) >= 2, "las copias se listan, la más nueva primero")
+	for k in SavePackage.BACKUPS_KEPT + 3:
+		SavePackage.backup(other, other + "ladder.json", copies)
+	_check(SavePackage.list_backups(copies).size() == SavePackage.BACKUPS_KEPT, "solo se conservan las últimas copias")
+	for dir in [root, other, copies + "/"]:
+		SavePackage._remove_dir(dir.trim_suffix("/"))
+	_check(not DirAccess.dir_exists_absolute(copies), "las pruebas del paquete no dejan archivos")
 
 
 func _test_character_round_trip() -> void:
