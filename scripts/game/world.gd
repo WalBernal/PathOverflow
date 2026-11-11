@@ -366,7 +366,7 @@ func _share_presence() -> void:
 	session.presence.set_local(zone.id, player.global_position, player.net_state()["facing"], player.net_state())
 	session.presence.set_look(character.appearance, player.net_equipped(), String(character.class_def.get("color", "2dd4bf")))
 	# Mi ficha en la lista de jugadores: el nivel y la zona pueden cambiar jugando.
-	session.me = GameData.net_identity()
+	session.set_me(GameData.net_identity())
 
 
 ## Cerrar la ventana también guarda. En el celular (T141), salir de la app (inicio,
@@ -405,6 +405,7 @@ func _mark_dirty() -> void:
 func _return_to_menu() -> void:
 	_close_visit()
 	save_now()
+	GameData.net().presence.leave_world()   # T251: los compañeros dejan de verme en el campamento
 	Sfx.ambient("")
 	get_tree().paused = false
 	GameData.current_character = null

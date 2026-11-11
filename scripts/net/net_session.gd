@@ -138,6 +138,8 @@ func host() -> String:
 	_api.multiplayer_peer = peer
 	state = State.HOSTING
 	roster = {1: _clean(me)}
+	_known = [1]
+	_names = {1: String(roster[1]["name"])}
 	_start_beacon()
 	roster_changed.emit()
 	joined.emit()
@@ -173,9 +175,55 @@ func _hello(info: Dictionary) -> void:
 	_send_roster()
 
 
+## Mi ficha cambió (otro personaje, subí de nivel, cambié de zona): se actualiza para todos.
+func set_me(info: Dictionary) -> void:
+	var clean := _clean(info)
+	if clean == _clean(me):
+		return
+	me = clean
+	if state == State.HOSTING:
+		roster[1] = clean
+		_send_roster()
+	elif state == State.JOINED:
+		_update_me.rpc_id(1, clean)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _update_me(info: Dictionary) -> void:
+	var id := _api.get_remote_sender_id()
+	if state == State.HOSTING and roster.has(id):
+		roster[id] = _clean(info)
+		_send_roster()
+
+
 func _send_roster() -> void:
 	_roster.rpc(roster)
+	_announce(_known)
 	roster_changed.emit()
+
+
+## Alguien entró o salió del grupo: `name` y si entra (true) o sale (false).
+signal player_moved(player_name: String, entered: bool)
+
+var _known: Array = []
+
+
+## Compara con quién había antes y avisa de las entradas y las salidas (menos la mía).
+func _announce(before: Array) -> void:
+	var now := roster.keys()
+	for id in now:
+		if not before.has(id) and int(id) != my_id() and not before.is_empty():
+			player_moved.emit(String(roster[id]["name"]), true)
+	for id in before:
+		if not now.has(id) and int(id) != my_id():
+			player_moved.emit(String(_names.get(id, "Alguien")), false)
+	_known = now
+	_names = {}
+	for id in now:
+		_names[id] = String(roster[id]["name"])
+
+
+var _names: Dictionary = {}
 
 
 ## Corta a un par un instante después (para que le llegue antes el motivo).
@@ -228,9 +276,11 @@ func _on_connected() -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _roster(all: Dictionary) -> void:
+	var before := roster.keys()
 	roster = {}
 	for id in all:
 		roster[int(id)] = _clean(all[id])
+	_announce(before)
 	if state == State.JOINING:
 		state = State.JOINED
 		joined.emit()
@@ -286,6 +336,27 @@ func _close() -> void:
 		_api.multiplayer_peer = OfflineMultiplayerPeer.new()
 	state = State.OFF
 	roster = {}
+	_known = []
+	_names = {}
+
+
+## Las direcciones de este equipo en la red local (para dictarlas si la partida no
+## aparece sola en la lista del otro): 192.168.x.x, 10.x.x.x o 172.16-31.x.x.
+static func local_addresses() -> Array:
+	var out: Array = []
+	for a in IP.get_local_addresses():
+		if is_lan_address(a) and not out.has(a):
+			out.append(a)
+	return out
+
+
+static func is_lan_address(a: String) -> bool:
+	var parts := a.split(".")
+	if parts.size() != 4 or not a.is_valid_ip_address():
+		return false
+	var first := int(parts[0])
+	var second := int(parts[1])
+	return first == 10 or (first == 192 and second == 168) or (first == 172 and second >= 16 and second <= 31)
 
 
 # --- La red local: anunciarse y buscar ---

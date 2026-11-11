@@ -45,6 +45,15 @@ func set_local(zone: String, pos: Vector2, facing: Vector2, pose: Dictionary) ->
 		"phase": float(pose.get("phase", -1.0)), "weapon": String(pose.get("weapon", ""))}
 
 
+## Dejo de estar en el mundo (vuelvo al menú): los demás dejan de verme en su zona.
+func leave_world() -> void:
+	if _local.is_empty():
+		return
+	_local = {}
+	if session != null and session.active():
+		_state.rpc("", Vector2.ZERO, Vector2.DOWN, "idle", 0.0, -1.0, "")
+
+
 ## Mi aspecto: la apariencia del creador y la base de lo que llevo puesto por ranura.
 ## Solo viaja cuando cambia.
 func set_look(appearance: Dictionary, equipped: Dictionary, class_color: String) -> void:

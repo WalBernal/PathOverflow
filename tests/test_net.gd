@@ -119,6 +119,90 @@ func _test_presence(host: NetSession, guest: NetSession) -> void:
 	avatars.queue_free()
 
 
+## «Jugar con alguien» (T251): la ficha de cada jugador se pone al día, se avisa de quién
+## entra y sale, y la ventana y el HUD del grupo dicen lo que tienen que decir.
+func _test_party(host: NetSession, guest: NetSession) -> void:
+	var classes := {"guerrero": {"name": "Técnico de Soporte", "color": "e06c6c"}}
+	# Textos (sin red).
+	_check(PartyPanel.game_title({"name": "Alf"}) == "Partida de Alf" and PartyPanel.game_line({"players": 2, "max": 4, "same_version": true}) == "2 de 4 jugadores",
+		"una partida de la lista: de quién es y cuántos hay")
+	_check(PartyPanel.game_line({"players": 4, "max": 4, "same_version": true}).ends_with("llena")
+		and PartyPanel.game_line({"players": 1, "max": 4, "same_version": false, "version": "5.1.0"}).contains("v5.1"), "una partida llena o de otra versión lo dice")
+	_check(PartyPanel.player_line({"level": 12, "class_id": "guerrero"}, classes) == "Nivel 12 · Técnico de Soporte" and PartyPanel.player_line({"level": 3, "class_id": ""}, classes) == "Nivel 3",
+		"un jugador del grupo: nivel y clase")
+	_check(PartyHud.detail_line({"level": 22}, "campamento", {"bosque": "Bosque de Bugs"}, "campamento") == "nv 22"
+		and PartyHud.detail_line({"level": 22}, "campamento", {"bosque": "Bosque de Bugs"}, "bosque") == "nv 22 · en Bosque de Bugs", "el HUD dice dónde está un compañero si no es donde yo")
+	_check(PartyHud.move_text("Lain", true) == "Lain se ha unido (merge sin conflictos)." and PartyHud.move_text("Lain", false).contains("rama borrada"), "avisos de quién entra y sale")
+	_check(NetSession.is_lan_address("192.168.1.20") and NetSession.is_lan_address("10.0.0.5") and NetSession.is_lan_address("172.20.1.1")
+		and not NetSession.is_lan_address("8.8.8.8") and not NetSession.is_lan_address("172.40.1.1") and not NetSession.is_lan_address("hola"), "direcciones de la red de casa")
+
+	# La ficha se pone al día para todos (subir de nivel, cambiar de zona).
+	var guest_id := guest.my_id()
+	guest.set_me({"name": "Invitado", "class_id": "guerrero", "level": 40, "zone": "bosque"})
+	var ok := await _until(func() -> bool: return int(host.roster[guest_id]["level"]) == 40 and String(host.roster[guest_id]["zone"]) == "bosque")
+	_check(ok, "el invitado sube de nivel y cambia de zona: el anfitrión lo ve")
+	host.set_me({"name": "Anfitriona", "class_id": "guerrero", "level": 55, "zone": "campamento"})
+	ok = await _until(func() -> bool: return int(guest.roster[1]["level"]) == 55)
+	_check(ok, "y al revés")
+
+	# El HUD del grupo: los demás, sin mí.
+	var hud := PartyHud.new(host, classes, {"bosque": "Bosque de Bugs"})
+	hud.my_zone = func() -> String: return "campamento"
+	hud.refresh()
+	_check(hud.others().size() == 1 and hud.others()[0]["name"] == "Invitado" and hud.visible and hud.get_child_count() == 1, "el HUD enseña a los compañeros, no a mí")
+	hud.free()
+
+	# La ventana con una partida abierta: quién está, quién es el anfitrión y cómo salir.
+	var panel := PartyPanel.new(guest, func() -> Dictionary: return guest.me, classes)
+	_check(panel.subtitle.begins_with("En la partida de Anfitriona · 2 de 4"), "dentro de una partida: de quién es y cuántos sois")
+	var texts: Array = panel.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+	_check(texts.has("Salir del grupo") and not texts.has("CREAR PARTIDA"), "dentro de una partida se puede salir, no crear otra")
+	panel.free()
+	var host_panel := PartyPanel.new(host, func() -> Dictionary: return host.me, classes)
+	texts = host_panel.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+	_check(host_panel.subtitle.begins_with("Tu partida · 2 de 4") and texts.has("Cerrar la partida"), "el anfitrión ve su partida y puede cerrarla")
+	host_panel.free()
+
+	# Avisos: entra un tercero y se va; lo ven el anfitrión y el invitado.
+	var seen := {"host": [], "guest": []}
+	var on_host := func(n: String, entered: bool) -> void: seen["host"].append("%s%s" % ["+" if entered else "-", n])
+	var on_guest := func(n: String, entered: bool) -> void: seen["guest"].append("%s%s" % ["+" if entered else "-", n])
+	host.player_moved.connect(on_host)
+	guest.player_moved.connect(on_guest)
+	var third := _session("Tercera")
+	third.join("127.0.0.1")
+	ok = await _until(func() -> bool: return seen["host"].has("+Tercera") and seen["guest"].has("+Tercera"))
+	_check(ok, "entra alguien: todos reciben el aviso")
+	third.leave()
+	ok = await _until(func() -> bool: return seen["host"].has("-Tercera") and seen["guest"].has("-Tercera"))
+	_check(ok, "se va: todos reciben el aviso, con su nombre")
+	_check(not seen["host"].any(func(s: String) -> bool: return s.contains("Anfitriona")), "nadie recibe un aviso sobre sí mismo")
+	third.queue_free()
+	host.player_moved.disconnect(on_host)
+	guest.player_moved.disconnect(on_guest)
+
+	# Sin sesión: la ventana ofrece crear y busca partidas; una dirección mal escrita se dice.
+	var loner := _session("Sola")
+	var lobby := PartyPanel.new(loner, func() -> Dictionary: return loner.me, classes)
+	root.add_child(lobby)
+	await process_frame
+	texts = lobby.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+	_check(texts.has("CREAR PARTIDA") and texts.has("Unirse"), "sin partida: crear o unirse")
+	ok = await _until(func() -> bool: return loner.found_games().size() == 1)
+	_check(ok and loner.found_games()[0]["name"] == "Anfitriona", "con la ventana abierta, la partida de la red aparece en la lista")
+	lobby._address.text = "no es una ip"
+	lobby.join_address()
+	_check(lobby.status_text().contains("no parece una dirección") and loner.state == NetSession.State.OFF, "una dirección mal escrita se dice y no se intenta")
+	lobby.join_game(loner.found_games()[0])
+	ok = await _until(func() -> bool: return loner.state == NetSession.State.JOINED)
+	_check(ok and lobby.status_text().begins_with("Dentro"), "unirse desde la lista de la ventana")
+	lobby.leave()
+	_check(loner.state == NetSession.State.OFF and lobby.status_text() == "Has salido del grupo.", "salir del grupo desde la ventana")
+	lobby.close()
+	await _until(func() -> bool: return host.player_count() == 2)
+	loner.queue_free()
+
+
 func _run() -> void:
 	# Textos y anuncios (sin red).
 	_check(NetSession.failure_text("version", "5.1.0", "5.2.0").contains("v5.1") and NetSession.failure_text("version", "5.1.0", "5.2.0").contains("v5.2"),
@@ -156,6 +240,7 @@ func _run() -> void:
 	_check(host.players()[1]["name"] == "Invitado" and host.players()[1]["level"] == guest.me["level"], "el anfitrión ve el nombre y el nivel del invitado")
 
 	await _test_presence(host, guest)
+	await _test_party(host, guest)
 
 	# Versión distinta.
 	var old := _session("Antiguo", "0.0.1")

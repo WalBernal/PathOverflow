@@ -99,6 +99,7 @@ func setup(player: Player, enemies: EnemyManager, character: CharacterData, loot
 	_root.add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.menu_requested.connect(_on_menu_requested)
+	_add_party_hud()
 
 	# Joystick y mira táctiles (T107), encima del HUD y debajo de las ventanas.
 	touch_controls = TouchControls.new()
@@ -759,6 +760,7 @@ func _build_pause_menu() -> Control:
 			cloud_auto.run(false))
 		extra.add_child(cloud_button)
 	extra.add_child(UiStyle.section_header("Ventanas"))
+	extra.add_child(UiStyle.button("Jugar con alguien...", open_party, PAUSE_BUTTON_W))   # T251
 	var controls := UiStyle.button("Controles...", open_controls, PAUSE_BUTTON_W)
 	controls.tooltip_text = "Cambia la tecla o el botón del mando de cada acción."
 	extra.add_child(controls)
@@ -1175,6 +1177,53 @@ func open_ladder() -> void:
 	var panel := LadderPanel.new(GameData.current_character, GameData.cloud(), CharacterSaves.list_all(), boss_names, class_names)
 	_root.add_child(panel)
 	show_popup(panel)
+
+
+# --- Jugar con alguien (T251) ---
+
+var party_hud: PartyHud
+
+
+## {id de clase: {name, color}} para las ventanas y el HUD del grupo.
+static func class_cards() -> Dictionary:
+	var out := {}
+	for c in GameData.classes:
+		out[String(c.get("id", ""))] = {"name": String(c.get("name", "")), "color": String(c.get("color", "2dd4bf"))}
+	return out
+
+
+## Los compañeros del grupo, a la izquierda de la pantalla, y los avisos de quién entra y sale.
+func _add_party_hud() -> void:
+	var session := GameData.net()
+	var zone_names := {}
+	for id in GameData.zones:
+		zone_names[String(id)] = String(GameData.zones[id].get("name", id))
+	party_hud = PartyHud.new(session, class_cards(), zone_names)
+	party_hud.my_zone = func() -> String: return String(GameData.current_character.flags.get("zone", "")) if GameData.current_character else ""
+	_root.add_child(party_hud)
+	party_hud.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	party_hud.offset_left = 14.0
+	party_hud.offset_top = -40.0   # por debajo del registro (arriba a la izquierda) y por encima del medidor de vida
+	var moved := func(player_name: String, entered: bool) -> void:
+		if is_instance_valid(hud):
+			hud.flash(PartyHud.move_text(player_name, entered), UiStyle.ACCENT if entered else UiStyle.MUTED)
+	var ended := func(reason: String) -> void:
+		if is_instance_valid(hud):
+			hud.flash(String(NetSession.MESSAGES.get(reason, reason)), UiStyle.WARN, 3.0)
+	session.player_moved.connect(moved)
+	session.ended.connect(ended)
+	tree_exiting.connect(func() -> void:
+		if session.player_moved.is_connected(moved):
+			session.player_moved.disconnect(moved)
+		if session.ended.is_connected(ended):
+			session.ended.disconnect(ended))
+
+
+## La ventana «Jugar con alguien» (desde la pausa).
+func open_party() -> void:
+	var panel := PartyPanel.new(GameData.net(), GameData.net_identity, class_cards())
+	panel.my_appearance = func() -> Dictionary: return GameData.current_character.appearance if GameData.current_character else {}
+	_root.add_child(panel)
 
 
 ## Reasignar teclas y botones (desde la pausa).

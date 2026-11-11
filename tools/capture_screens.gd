@@ -149,6 +149,10 @@ func _run() -> void:
 		get_window().size = Vector2i(1600, 900)
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("grupo"):
+		await _capture_party()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("companeros"):
 		await _capture_peers()
 		get_tree().quit()
@@ -3791,6 +3795,98 @@ func _capture_safe_area() -> void:
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 	world.queue_free()
+
+
+## «Jugar con alguien» (T251): la ventana sin partida (con una de la red en la lista), ya
+## dentro del grupo, y el campamento con los compañeros a la izquierda de la pantalla.
+## Otra sesión de este mismo proceso hace de anfitrión, por 127.0.0.1. PC y celular al 140 %.
+func _capture_party() -> void:
+	var gd: Node = get_node("/root/GameData")
+	var scale_was: float = GameSettings.get_value("interface", "scale", 1.0)
+	GameSettings.set_value("interface", "scale", 1.4)
+	var ids: Array = (gd.classes as Array).map(func(cd: Dictionary) -> StringName: return StringName(cd["id"]))
+	var bad := 0
+	for device in [["pc", Vector2i(1600, 900), false], ["tactil", Vector2i(2400, 1080), true]]:
+		var tag: String = device[0]
+		Touch.force = device[2]
+		get_window().size = device[1]
+		# El anfitrión: otra sesión, que se anuncia solo a este equipo.
+		var friend := NetSession.new()
+		friend.name = "Amiga"
+		friend.beacon_address = "127.0.0.1"
+		friend.me = {"name": "Lain", "class_id": String(ids[3 % ids.size()]), "level": 22, "zone": "campamento"}
+		add_child(friend)
+		friend.host()
+		var extra := NetSession.new()
+		extra.name = "Otro"
+		extra.me = {"name": "Kernel Sanders", "class_id": String(ids[5 % ids.size()]), "level": 31, "zone": "bosque"}
+		add_child(extra)
+		extra.join("127.0.0.1")
+		var menu: Node = load("res://scenes/menu/main_menu.tscn").instantiate()
+		_swap(menu)
+		await _wait(1.2)
+		menu.call("open_party")
+		var session: NetSession = gd.net()
+		var deadline := Time.get_ticks_msec() + 5000
+		while (session.found_games().is_empty() or int(session.found_games()[0]["players"]) < 2) and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+		await _wait(0.4)
+		var panel: PartyPanel = null
+		for ch in menu.get_children():
+			if ch is PartyPanel:
+				panel = ch
+		var found := session.found_games()
+		var view := get_viewport().get_visible_rect()
+		var ok: bool = not found.is_empty() and found[0]["name"] == "Lain" and view.grow(1.0).encloses(panel.panel_rect())
+		bad += 0 if ok else 1
+		print("grupo · %s · sin partida: %s" % [tag, "la partida de Lain en la lista, cabe" if ok else "FALLA (%s)" % str(found)])
+		_save("251_buscar_" + tag)
+		panel.join_game(found[0])
+		deadline = Time.get_ticks_msec() + 5000
+		while session.player_count() < 3 and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+		await _wait(0.5)
+		ok = session.state == NetSession.State.JOINED and session.player_count() == 3 and view.grow(1.0).encloses(panel.panel_rect())
+		bad += 0 if ok else 1
+		print("grupo · %s · dentro: %s" % [tag, "tres en el grupo, cabe" if ok else "FALLA (%d jugadores)" % session.player_count()])
+		_save("251_grupo_" + tag)
+		panel.close()
+		# En el campamento: los compañeros a la izquierda.
+		var c: CharacterData = gd.create_character("Maven", ids[0], CharacterAppearance.default(), false)
+		c.set_level(9)
+		c.flags["zone"] = "campamento"
+		c.flags["tutorial_step"] = 99
+		c.flags["tutorial_seen_done"] = true
+		c.flags["llegada_campamento_vista"] = true
+		gd.current_character = c
+		var world: Node = load("res://scenes/game/world.tscn").instantiate()
+		_swap(world)
+		await _wait(1.2)
+		var player: Node2D = world.get("player")
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 11
+		friend.presence.set_look(CharacterAppearance.random(rng), {"weapon": "espada_oxidada"}, String(gd.get_class_def(StringName(friend.me["class_id"])).get("color", "2dd4bf")))
+		extra.presence.set_look(CharacterAppearance.random(rng), {}, String(gd.get_class_def(StringName(extra.me["class_id"])).get("color", "2dd4bf")))
+		var t0 := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t0 < 1800:
+			friend.presence.set_local("campamento", player.global_position + Vector2(-120, 30), Vector2.RIGHT, {"state": "idle", "weapon": "sword"})
+			extra.presence.set_local("bosque", Vector2(300, 300), Vector2.DOWN, {"state": "idle"})
+			await get_tree().process_frame
+		var ui: GameUI = world.get("ui")
+		ok = ui.party_hud.visible and ui.party_hud.others().size() == 2 and (world.get("peers") as PeerAvatars).visible_count() == 1
+		bad += 0 if ok else 1
+		print("grupo · %s · campamento: %s" % [tag, "dos compañeros en el HUD y uno a la vista (el otro está en otra zona)" if ok else "FALLA"])
+		_save("251_campamento_" + tag)
+		session.leave()
+		for s in [friend, extra]:
+			s.queue_free()
+		world.queue_free()
+		_current = null
+		await _wait(0.6)
+	print("grupo: %d con problemas" % bad)
+	GameSettings.set_value("interface", "scale", scale_was)
+	Touch.force = false
+	get_window().size = Vector2i(1600, 900)
 
 
 ## Verse en el campamento (T250): el mundo de verdad con una partida abierta y dos

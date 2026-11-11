@@ -202,6 +202,7 @@ func _build() -> void:
 	_status = UiStyle.label("", 16, UiStyle.DANGER)
 	footer.add_child(_status)
 	footer.add_child(UiStyle.button("◀ Inicio", to_title, 140))   # «Salir» está en la pantalla de inicio
+	footer.add_child(UiStyle.button("Jugar con alguien", open_party, 210))   # T251
 	var mute := UiStyle.button("Música: no" if MusicPlayer.muted else "Música: sí", func() -> void: pass, 140)
 	mute.pressed.connect(func() -> void: mute.text = "Música: no" if MusicPlayer.toggle_mute() else "Música: sí")
 	footer.add_child(mute)
@@ -271,6 +272,24 @@ func _refresh_account() -> void:
 func open_account() -> void:
 	var panel := AccountPanel.new(GameData.cloud(), open_sync, GameData.auto_sync(), open_backups)
 	add_child(panel)
+
+
+## «Jugar con alguien» (T251): crear una partida o unirse a una de la misma wifi, con el
+## personaje elegido en la lista. La sesión sigue abierta al entrar a jugar.
+func open_party() -> void:
+	var panel := PartyPanel.new(GameData.net(), _party_identity, GameUI.class_cards())
+	panel.my_appearance = func() -> Dictionary:
+		return CharacterAppearance.sanitize(_saves[_selected].get("appearance", {})) if _selected != -1 else {}
+	add_child(panel)
+
+
+## Quién soy para los demás desde el menú: el personaje elegido en la lista.
+func _party_identity() -> Dictionary:
+	if _selected == -1:
+		return {"name": "Egresado", "class_id": "", "level": 1, "zone": ""}
+	var data := _saves[_selected]
+	return {"name": String(data.get("name", "?")), "class_id": String(data.get("class_id", "")), "level": int(data.get("level", 1)),
+		"zone": String((data.get("flags", {}) as Dictionary).get("zone", ""))}
 
 
 ## «Copias» (T244): lo que había en este dispositivo antes de cada cambio que vino de la
