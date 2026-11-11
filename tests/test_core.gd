@@ -5527,7 +5527,8 @@ func _test_touch_controls() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(fake_apk))
 	_check(not UpdateCheck.installs_itself() or OS.get_name() == "Android", "en PC no se instala solo")
 	var example_preset := FileAccess.get_file_as_string("res://export_presets.example.cfg")
-	_check(example_preset.contains("permissions/request_install_packages=true"), "el APK lleva el permiso para instalar actualizaciones")
+	# (Godot 4.7 no lo trae en su lista: va como permiso propio.)
+	_check(example_preset.contains("android.permission.REQUEST_INSTALL_PACKAGES"), "el APK lleva el permiso para instalar actualizaciones")
 	# Ayudas para el dedo (T138): con controles táctiles, el texto «_touch» si lo hay.
 	var force_was := Touch.force
 	var tip := {"text": "Pulsa Espacio", "text_touch": "Toca la esquiva"}

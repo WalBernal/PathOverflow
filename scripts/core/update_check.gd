@@ -7,7 +7,8 @@ extends Node
 ## y la pantalla de título muestra el panel de UpdatePanel.
 ## T232: en Android el propio juego descarga el APK (APK_PATH) y abre el aviso de
 ## instalación de Android; el permiso «instalar apps de esta fuente» se pide una sola vez
-## desde el juego (el preset lleva permissions/request_install_packages). En PC se abre la
+## desde el juego (el preset lo declara en permissions/custom_permissions: Godot 4.7 no lo
+## trae en su lista). En PC se abre la
 ## página de la última versión en el navegador.
 ## Se apaga en Pausa → Gráficos y datos → «Buscar actualizaciones».
 
