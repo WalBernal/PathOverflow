@@ -11,7 +11,9 @@
 
 create table if not exists public.perfiles (
 	user_id uuid primary key default auth.uid() references auth.users (id) on delete cascade,
-	nombre text not null check (char_length(nombre) between 2 and 20 and nombre ~ '^[[:alnum:] _-]+$'),
+	-- (Qué letras valen lo decide el juego, OnlineLadder.check_name: aquí solo el largo y
+	-- que no traiga caracteres de control ni de marcado.)
+	nombre text not null check (char_length(nombre) between 2 and 20 and nombre !~ '[[:cntrl:]<>&]'),
 	updated_at timestamptz not null default now()
 );
 

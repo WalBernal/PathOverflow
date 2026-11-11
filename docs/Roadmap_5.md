@@ -72,6 +72,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (co
 - Revisión de la 4.5.0 (T232): `docs/prueba_celular_4.5.md`. La actualización desde el juego solo se puede probar de verdad al publicar la 4.6 encima.
 - Revisión de la 4.6.0 (T235 🛑): `docs/prueba_celular_4.6.md`. Lo primero, actualizar de la 4.5 a la 4.6 desde el propio juego.
 - Revisión de la 5.0.0 (T242 🛑): `docs/prueba_celular_5.0.md`. Actualizar de la 4.6.1 a la 5.0 desde el juego y traer al celular la partida guardada desde el PC.
+- Revisión de la 5.1.0 (T248 🛑): `docs/prueba_celular_5.1.md`. Sincronización sola entre PC y celular, un conflicto a propósito y la pestaña «Mundo».
 - Del usuario, fuera del juego: cambiar la clave secreta de Supabase que pegó en el chat y la contraseña de su cuenta; variables `NUBE_URL` y `NUBE_CLAVE_PUBLICA` en GitHub y el flujo en la rama principal (`tools/nube/README.md`); borrar la tabla `prueba`.
 
 ---
@@ -200,7 +201,7 @@ Origen: usuario
   - **Trampas**: es entre amigos; no se persigue, pero la clasificación en línea no acepta marcas de partidas en grupo hasta tener cómo validarlas.
 - Esta tarea va en la 5.1 para que la revisión de la versión y la del diseño sean una sola parada.
 
-### [ ] T248 · Versión 5.1.0 · S 🛑
+### [x] T248 · Versión 5.1.0 · S 🛑
 Origen: usuario
 
 ## Fase 51 — Dos juegos que se hablan
@@ -454,4 +455,5 @@ Ideas que no están en la cola. Se pasan a tareas cuando el usuario las elija.
 - 2026-11-11 · T246 · Clasificación en línea. `tools/nube/clasificacion.sql`: `perfiles` (nombre público, único sin distinguir mayúsculas), `marcas` (la mejor de cada cuenta por tabla y clase; el servidor rechaza lo imposible —una oleada no dura menos de 2 s, un jefe no cae en menos de 5— y solo acepta mejoras), la vista `clasificacion` con los permisos de quien pregunta y la función `puesto()`. `OnlineLadder`: nombre público con filtro, enviar las marcas de los personajes de este dispositivo (solo las hechas desde esta versión: `Ladder` las marca al registrarlas), leer los mejores de una tabla o de una clase y tu puesto. Récords gana la pestaña «Mundo»: podio de tres, lista hasta 20 con tu fila resaltada, «Tu puesto: n.º N», selector de tabla (oleadas y cada jefe), «Todas las clases / solo la mía» y el nombre público editable; sin cuenta, explica cómo entrar. Prueba `_test_online_ladder` y modo `-- tabla` de capture_screens (docs/capturas/interfaz/246_*.png). **Pendiente**: ejecutar `clasificacion.sql` en el proyecto con el visto bueno del usuario; hasta entonces «Mundo» dará error. Sin probar contra Supabase de verdad.
 - 2026-11-11 · T247 (en curso) · docs/coop_propuesta.md: diez puntos con lo que hace hoy el juego, las opciones y una recomendación en cada uno (manda el anfitrión; de 2 a 4; botín propio; la historia del anfitrión sin adelantar a quien va más atrás; +70 % de vida y +25 % de enemigos por jugador extra con el mismo daño; caer y que te levanten; en grupo el mundo no se para; marcas de grupo fuera de la clasificación individual; primero campamento, luego oleadas, luego internet y al final la historia), lo que cuesta de verdad y las ocho decisiones juntas para responder de un tirón. Pendiente de la decisión del usuario 🛑.
 - 2026-11-11 · T247 · Decidido por el usuario: **todo lo recomendado** de docs/coop_propuesta.md (las ocho decisiones). Las fases 51 a 57 quedan desbloqueadas tal como están escritas.
+- 2026-11-11 · T248 · `tools/nube/clasificacion.sql` ejecutado en el proyecto `Path-Overflow` con el visto bueno del usuario («Success»; comprobado desde fuera: sin sesión no se lee la clasificación ni se escribe una marca; el nombre público se valida en el servidor solo por largo y caracteres de control, las letras las decide el juego). Versión 5.1.0 publicada con su visto bueno: APK (código 40, 78 MB, con el permiso de instalar y `nube.cfg` solo con la clave pública) y latest.json en la release `v5.1.0`; Windows e instalador rehechos. Lista docs/prueba_celular_5.1.md. Todo lo de la fase 50 se probó contra el servidor de mentira: **esta es la primera prueba contra la nube de verdad**, pendiente del usuario 🛑.
 - 2026-11-10 · — · Llenada la cola a petición del usuario: fases 48-57 (T233-T273), de las ventanas con el estilo del juego (4.6) a las cuentas con partida en la nube (5.0-5.1) y el cooperativo en línea (5.2-6.1). Tres decisiones del usuario marcadas 🛑: servicio de cuentas (T236), diseño del cooperativo (T247) y conexión por internet (T262).
