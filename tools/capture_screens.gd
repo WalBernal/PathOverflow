@@ -149,6 +149,10 @@ func _run() -> void:
 		get_window().size = Vector2i(1600, 900)
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("rotacion"):
+		await _capture_puppet_skills()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("titere"):
 		await _capture_puppet()
 		get_tree().quit()
@@ -3807,6 +3811,99 @@ func _capture_safe_area() -> void:
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 	world.queue_free()
+
+
+## Cada jugador, sus habilidades (T256): el títere enciende un aura, invoca un golem y
+## dispara una rotación fija a los enemigos; los mata él, con su maná y sus enfriamientos,
+## sin tocar los números del jugador local, que se queda quieto a su lado.
+func _capture_puppet_skills() -> void:
+	var gd: Node = get_node("/root/GameData")
+	var items: ItemDatabase = gd.get("items")
+	var ids: Array = (gd.classes as Array).map(func(cd: Dictionary) -> StringName: return StringName(cd["id"]))
+	var c: CharacterData = gd.create_character("Maven", ids[0], CharacterAppearance.default(), false)
+	c.flags["zone"] = "zona1"
+	c.flags["tutorial_step"] = 99
+	c.flags["tutorial_seen_done"] = true
+	c.level = 12
+	gd.current_character = c
+	var world: Node = load("res://scenes/game/world.tscn").instantiate()
+	_swap(world)
+	world.set("_since_save", -9999.0)
+	await _wait(3.0)
+	var ui: GameUI = world.get("ui")
+	if ui.is_choosing():
+		ui.call("_on_choice_picked", "", func(_s: String) -> void: pass)
+	get_tree().paused = false
+	var player: Player = world.get("player")
+	var em: EnemyManager = world.get("enemies")
+	var zone: Zone = world.get("zone")
+	var mine: SkillController = world.get("skills")
+	em.clear_all()
+	player.invulnerable = true
+	var p := player.global_position
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var other_c: CharacterData = gd.create_character("Lain", ids[3 % ids.size()], CharacterAppearance.random(rng), false)
+	other_c.set_level(20)
+	other_c.inventory.set_board(0, Motherboard.new(items.skills.skills["ping_letal"], 12, []))
+	other_c.inventory.set_board(1, Motherboard.new(items.skills.skills["aura_blindaje"], 12, []))
+	other_c.inventory.set_board(2, Motherboard.new(items.skills.skills["golem_silicio"], 12, []))
+	gd.current_character = c
+	var puppet: Player = world.call("add_puppet", other_c, zone.free_spot_near(p + Vector2(150, 30)))
+	puppet.invulnerable = true
+	var theirs: SkillController = world.call("skills_of", puppet)
+	var bug := em.type_index_of("bug")
+	for k in 14:
+		var id := em.spawn(zone.free_spot_near(puppet.global_position + Vector2(260 + (k % 4) * 45, -100 + (k / 4) * 55)), Rarity.Enemy.NORMAL, bug)
+		em.lives[em.index_of(id)] *= 5.0   # (que la pelea dure lo que la captura)
+		em.max_lives[em.index_of(id)] *= 5.0
+	var kills := {"mine": 0, "theirs": 0}
+	em.enemy_killed.connect(func(_r: int, _xp: int, _pos: Vector2, _type: String) -> void:
+		kills["theirs" if em.last_killer == puppet else "mine"] += 1)
+	player.refill()
+	puppet.refill()
+	var mana_me := player.mana
+	var bad := 0
+	# La rotación: aura, golem y luego disparar al más cercano.
+	theirs.cast(1, puppet.global_position)
+	var t0 := Time.get_ticks_msec()
+	var summoned := false
+	var shots := 0
+	var saved := false
+	while Time.get_ticks_msec() - t0 < 7000 and em.count() > 0:
+		await get_tree().physics_frame
+		if not summoned:
+			summoned = theirs.cast(2, puppet.global_position + Vector2(90, 40))
+			continue
+		var near := em.nearest_index(puppet.global_position, 900.0)
+		if near != -1 and theirs.cast(0, em.positions[near]):
+			shots += 1
+		if not saved and shots >= 3:
+			saved = true
+			_save("256_rotacion")
+	var ok: bool = theirs.is_aura_active("aura_blindaje") and theirs._units.size() == 1 and mine._units.is_empty() and not mine.is_aura_active("aura_blindaje")
+	bad += 0 if ok else 1
+	print("rotación · aura y golem: %s" % ("son del títere (el mío: nada)" if ok else "FALLA"))
+	ok = shots >= 3 and int(kills["theirs"]) >= 5 and int(kills["mine"]) == 0
+	bad += 0 if ok else 1
+	print("rotación · bajas: %s" % ("%d disparos, %d bajas del títere y %d mías" % [shots, kills["theirs"], kills["mine"]] if ok else "FALLA (%d disparos, %s)" % [shots, str(kills)]))
+	var busy := true
+	for k in mine.cooldowns.size():
+		busy = busy and is_zero_approx(mine.cooldowns[k])
+	ok = is_equal_approx(player.mana, mana_me) and is_zero_approx(player.mana_reserved) and busy and puppet.mana_reserved > 0.0
+	bad += 0 if ok else 1
+	print("rotación · mis números: %s" % ("mi maná (%d), mi reserva y mis enfriamientos, intactos; él reserva el %d %%" % [player.mana, puppet.mana_reserved * 100.0] if ok else "FALLA (maná %d → %d)" % [mana_me, player.mana]))
+	ok = c.has_timed_effect("aura:aura_blindaje@%d" % puppet.get_instance_id())
+	bad += 0 if ok else 1
+	print("rotación · su aura: %s" % ("me alcanza estando a su lado" if ok else "FALLA"))
+	_save("256_despues")
+	world.call("remove_puppet", puppet)
+	await _wait(0.3)
+	ok = em.allies.is_empty() and (world.get("players") as Array).size() == 1
+	bad += 0 if ok else 1
+	print("rotación · se va: %s" % ("su golem se va con él" if ok else "FALLA (%d aliados)" % em.allies.size()))
+	world.set("_since_save", -9999.0)
+	print("rotación: %d con problemas" % bad)
 
 
 ## Los enemigos conocen a todos los jugadores (T255): una zona de combate con un segundo

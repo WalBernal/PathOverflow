@@ -41,6 +41,7 @@ func _initialize() -> void:
 	_test_enemies()
 	_test_sim_seed()
 	_test_many_players()
+	_test_skills_per_player()
 	_test_input_map()
 	_test_item_data()
 	_test_item_generation()
@@ -468,6 +469,102 @@ func _test_many_players() -> void:
 	for p in made:
 		p.queue_free()
 	em.free()
+
+
+## T256: cada jugador tiene su controlador de habilidades: su maná, sus enfriamientos y
+## sus invocaciones son suyos, sus golpes llevan su nombre y sus auras llegan al compañero.
+func _test_skills_per_player() -> void:
+	Sim.seed_session(21)
+	var skills: Dictionary = _db.skills.skills
+	var em := EnemyManager.new()
+	root.add_child(em)
+	var made: Array[Player] = []
+	var ctrl: Array[SkillController] = []
+	for k in 2:
+		var c := _new_character()
+		c.set_level(20)
+		c.inventory.set_board(0, Motherboard.new(skills["ping_letal"], 10, []))
+		if k == 1:
+			c.inventory.set_board(1, Motherboard.new(skills["golem_silicio"], 10, []))
+			c.inventory.set_board(2, Motherboard.new(skills["aura_blindaje"], 10, []))
+		var p: Player = load("res://scenes/game/player.tscn").instantiate()
+		root.add_child(p)
+		p.setup(c, em)
+		p.global_position = Vector2(40000 + k * 300, 40000)
+		made.append(p)
+		if k == 0:
+			em.player = p
+		else:
+			em.add_player(p)
+		var sc := SkillController.new()
+		sc.remote = k == 1
+		root.add_child(sc)
+		sc.setup(p, em, c)
+		ctrl.append(sc)
+	var a := made[0]
+	var b := made[1]
+	var sa := ctrl[0]
+	var sb := ctrl[1]
+	# Las invocaciones son de quien las hace, y el EnemyManager ve las de todos.
+	sb._summon_unit(sb.profile(1), b.global_position + Vector2(0, 60), Color.WHITE)
+	sb._update_reservation()
+	sa._update_reservation()
+	_check(sb._units.size() == 1 and sa._units.is_empty() and em.allies.size() == 1, "la invocación es del jugador que la lanzó, y el otro no la pisa")
+	_check(b.mana_reserved > 0.0 and is_zero_approx(a.mana_reserved), "la reserva de maná es de quien invoca")
+	# Lanzar: gasta lo suyo y nada del otro.
+	var bug := em.spawn(b.global_position + Vector2(130, 0), Rarity.Enemy.NORMAL, em.type_index_of("bug"))
+	em.max_lives[em.index_of(bug)] = 1.0e6
+	em.lives[em.index_of(bug)] = 1.0e6
+	a.refill()
+	b.refill()
+	var mana_a := a.mana
+	var mana_b := b.mana
+	var used := [0, 0]
+	sa.skill_used.connect(func(_i: int) -> void: used[0] += 1)
+	sb.skill_used.connect(func(_i: int) -> void: used[1] += 1)
+	var cast_ok := sb.cast(0, em.positions[em.index_of(bug)])
+	_check(cast_ok and used == [0, 1] and sb._busy > 0.0 and is_zero_approx(sa._busy) and is_zero_approx(sa.cooldowns[0]), "el jugador remoto lanza con `cast`, y el ritmo y los enfriamientos son suyos")
+	_check(b.mana < mana_b and is_equal_approx(a.mana, mana_a), "gasta su maná, no el del otro")
+	_check(em.attacker == null and not sb.cast(0, Vector2.ZERO), "tras lanzar no queda nadie «pegando», y sigue ocupado hasta que le toque")
+	for k in 60:
+		sb._physics_process(0.05)
+		sa._physics_process(0.05)
+	var bi := em.index_of(bug)
+	_check(bi != -1 and em.lives[bi] < 1.0e6, "el golpe del jugador remoto llega")
+	_check(bi != -1 and int((em.traits[bi] as Dictionary).get("grudge", 0)) == b.get_instance_id() and em.killer_of(bi) == b,
+		"el enemigo sabe quién le pegó, y si muere de eso la baja es suya")
+	# Los críticos de uno no cargan al otro.
+	em.attacker = b
+	sa._crit_charge_cd = 0.0
+	sa.on_crit()
+	_check(is_zero_approx(sa._crit_charge_cd), "un crítico del compañero no cuenta como mío")
+	em.attacker = null
+	# Las auras alcanzan al compañero que esté dentro, y se le van al salir.
+	sb._busy = 0.0
+	sb.cast(2, b.global_position)
+	var eid := "aura:aura_blindaje@%d" % b.get_instance_id()
+	var radius := float(sb.profile(2).get("aura_radius", 0.0))
+	_check(sb.is_aura_active("aura_blindaje") and not sa.is_aura_active("aura_blindaje") and radius > 60.0, "el aura es de quien la enciende")
+	a.global_position = b.global_position + Vector2(radius * 0.5, 0)
+	# (El Blindaje Redundante da vida a las invocaciones: +40 %.)
+	var minion0 := a.character.stats.total_multiplier(Stat.MINION_LIFE)
+	sb._update_aura_fields()
+	sb._update_aura_fields()
+	var shared: Array = a.character.timed_effects.filter(func(e: Dictionary) -> bool: return e["id"] == eid)
+	_check(shared.size() == 1 and (shared[0]["mods"] as Array).size() == 1 and a.character.stats.total_multiplier(Stat.MINION_LIFE) > minion0 + 0.3,
+		"dentro del aura del compañero, su bono también es mío (una sola vez)")
+	a.global_position = b.global_position + Vector2(radius * 3.0, 0)
+	sb._update_aura_fields()
+	a.character.tick_timed_effects(SkillController.SHARED_AURA_TIME + 0.1)
+	_check(not a.character.has_timed_effect(eid) and is_equal_approx(a.character.stats.total_multiplier(Stat.MINION_LIFE), minion0), "al salir del aura, se va")
+	# Se va el compañero: sus aliados dejan de contar.
+	em.drop_owner(sb)
+	_check(em.allies.is_empty(), "al irse un jugador, sus invocaciones dejan de ser objetivo")
+	for sc in ctrl:
+		sc.queue_free()
+	for p in made:
+		p.queue_free()
+	em.queue_free()
 
 
 ## T254: lo que sale de una semilla de sesión (enemigos, botín, zona) para compararlo.

@@ -123,6 +123,41 @@ const MINION_SEARCH := 450.0
 var _mana_warning_cooldown := 0.0
 ## Tiempo hasta poder lanzar otra habilidad (el ritmo de ataque/lanzamiento).
 var _busy := 0.0
+## El controlador de un jugador que no es el de este equipo (T256): no lee teclado, ratón,
+## mando ni pantalla. Lanza con `cast()` y apunta a `aim_point`.
+var remote := false
+var aim_point := Vector2.INF
+## La habilidad canalizada que el jugador remoto mantiene pulsada (-1: ninguna).
+var hold_index := -1
+var _interaction_power := 1.0
+
+
+## Lo que pegue a partir de ahora es de mi jugador: quién ataca (los enemigos se acuerdan
+## de él, y las bajas y los críticos son suyos) y sus reglas de golpe.
+func _own() -> void:
+	enemies.attacker = player
+	enemies.interaction_power = _interaction_power
+	enemies.cold_cache = character.stats.get_value(Stat.COLD_CACHE) > 0.0
+
+
+## Hace algo en nombre de mi jugador y deja el turno como estaba.
+func _as_me(what: Callable) -> void:
+	var was := enemies.attacker
+	_own()
+	what.call()
+	enemies.attacker = was
+
+
+## Un jugador remoto lanza la habilidad `index` hacia `target` (el anfitrión hace esto con
+## lo que le llega de cada invitado). `hold`: la mantiene pulsada (canalizadas).
+func cast(index: int, target: Vector2, hold := false) -> bool:
+	aim_point = target
+	hold_index = index if hold else -1
+	var was := enemies.attacker
+	_own()
+	var ok := player.is_alive() and _busy <= 0.0 and not player.controls_locked and not player.is_frozen() and try_use(index)
+	enemies.attacker = was
+	return ok
 
 
 func setup(p_player: Player, p_enemies: EnemyManager, p_character: CharacterData) -> void:
@@ -134,8 +169,8 @@ func setup(p_player: Player, p_enemies: EnemyManager, p_character: CharacterData
 	character.stats_changed.connect(refresh_profiles)
 	character.inventory.changed.connect(refresh_profiles)
 	character.conditions_changed.connect(refresh_profiles)
-	player.hit_taken.connect(on_player_hit)
-	player.dodged.connect(on_player_dodged)
+	player.hit_taken.connect(func() -> void: _as_me(on_player_hit))
+	player.dodged.connect(func() -> void: _as_me(on_player_dodged))
 	player.heal_minions_requested.connect(heal_units)
 	enemies.crit_dealt.connect(on_crit)
 	var saved_auras: Array = character.flags.get("active_auras", []).duplicate()
@@ -165,8 +200,9 @@ func refresh_profiles() -> void:
 	_profiles.clear()
 	for i in ACTIONS.size():
 		_profiles.append(character.skill_profile(i))
-	if enemies:
-		enemies.interaction_power = character.stats.total_multiplier(Stat.INTERACTION_EFFECT)
+	_interaction_power = character.stats.total_multiplier(Stat.INTERACTION_EFFECT)
+	if enemies and not remote:
+		enemies.interaction_power = _interaction_power
 	_companion_laser = {}
 	_companion_emp = {}
 	if character.stats.get_value(Stat.COMPANION_ROBOT) > 0.0:
@@ -312,7 +348,34 @@ func _update_aura_fields() -> void:
 		var bp: Dictionary = b["profile"]
 		fields.append({"pos": b["pos"], "radius": float(bp["radius"]), "slow": BREAKPOINT_SLOW,
 			"damage_taken": float(bp.get("damage_taken", 0.0)), "projectile_slow": BREAKPOINT_PROJECTILE_SLOW})
-	enemies.aura_fields = fields
+	enemies.set_aura_fields(self, fields)
+	if enemies.players.size() > 1:
+		_share_auras()
+
+
+## Mis auras alcanzan a los compañeros que estén dentro (T256): mientras lo estén, llevan
+## sus bonos como un efecto que se renueva cada fotograma y caduca solo al salir.
+func _share_auras() -> void:
+	if not player.is_alive():
+		return
+	for a in _auras:
+		var center := aura_center(a)
+		var radius := float(a["profile"].get("aura_radius", 0.0))
+		for other in enemies.players:
+			if other == player or not is_instance_valid(other) or not other.is_alive() or other.character == null:
+				continue
+			if other.global_position.distance_to(center) > radius:
+				continue
+			var eid := "aura:%s@%d" % [a["skill_id"], player.get_instance_id()]
+			var mods: Array[Modifier] = []
+			if not other.character.has_timed_effect(eid):
+				for md in a["profile"]["aura_mods"]:
+					mods.append(Modifier.from_dict(md, eid))
+			other.character.add_timed_effect(eid, mods, SHARED_AURA_TIME)
+
+
+## Lo que dura el bono de un aura ajena desde el último fotograma dentro de ella.
+const SHARED_AURA_TIME := 0.5
 
 
 func _update_reservation() -> void:
@@ -327,7 +390,7 @@ func _update_reservation() -> void:
 	if player:
 		player.set_mana_reserved(total)
 	if enemies:
-		enemies.allies = _units.filter(func(u: Dictionary) -> bool: return u["behavior"] != "orbit")
+		enemies.set_allies(self, _units.filter(func(u: Dictionary) -> bool: return u["behavior"] != "orbit"))
 
 
 ## Al cambiar de zona: lo que estaba en el suelo desaparece y las invocaciones
@@ -855,6 +918,8 @@ var _crit_charge_cd := 0.0
 
 
 func on_crit() -> void:
+	if enemies.attacker != null and enemies.attacker != player:
+		return   # el crítico es de otro jugador (T256)
 	if _crit_charge_cd <= 0.0:
 		_crit_charge_cd = 0.25   # un área con 20 críticos no da 20 tiradas
 		_roll_charge("overclock")
@@ -1173,7 +1238,6 @@ func _update_ascendancy_procs(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	for i in cooldowns.size():
 		cooldowns[i] = maxf(0.0, cooldowns[i] - delta)
-	enemies.cold_cache = character.stats.get_value(Stat.COLD_CACHE) > 0.0
 	_mana_warning_cooldown = maxf(0.0, _mana_warning_cooldown - delta)
 	_busy = maxf(0.0, _busy - delta)
 	# En escenas (enemigos congelados, jugador bloqueado) nada ataca: ni aliados,
@@ -1185,9 +1249,11 @@ func _physics_process(delta: float) -> void:
 		_update_effects(delta)
 		queue_redraw()
 		return
+	_own()
 	if not _channel.is_empty():
-		_update_channel(delta, Input.is_action_pressed(ACTIONS[int(_channel["index"])]), _aim_target())
-	if player.is_alive() and _busy <= 0.0 and not player.controls_locked and not player.is_frozen() and not Gamepad.menu_cursor and not UiStyle.typing():
+		var held := hold_index == int(_channel["index"]) if remote else Input.is_action_pressed(ACTIONS[int(_channel["index"])])
+		_update_channel(delta, held, _aim_target())
+	if not remote and player.is_alive() and _busy <= 0.0 and not player.controls_locked and not player.is_frozen() and not Gamepad.menu_cursor and not UiStyle.typing():
 		var used := false
 		for i in ACTIONS.size():
 			if i == 0 and Gamepad.skill_1_blocked():
@@ -1222,6 +1288,7 @@ func _physics_process(delta: float) -> void:
 	_update_ascendancy_procs(delta)
 	_update_effects(delta)
 	enemies.hit_ailments = {}
+	enemies.attacker = null
 	queue_redraw()
 
 
@@ -1383,6 +1450,8 @@ func _try_auto_attack() -> void:
 func _aim_target() -> Vector2:
 	if _auto_aim != Vector2.INF:
 		return _auto_aim
+	if remote:
+		return aim_point if aim_point != Vector2.INF else player.global_position + player.facing_direction().normalized() * Gamepad.AIM_DISTANCE
 	if Touch.active and Touch.aim_dir != Vector2.ZERO:
 		return Touch.manual_target(player.global_position, Touch.aim_dir)   # arrastrando desde el botón
 	if Touch.active:
@@ -2404,7 +2473,7 @@ func _update_devices(delta: float) -> void:
 	var allies: Array = _units.filter(func(u: Dictionary) -> bool: return u["behavior"] != "orbit")
 	allies.append_array(proxies)
 	allies.append_array(_canaries)   # al canario lo pueden tumbar (T209)
-	enemies.allies = allies
+	enemies.set_allies(self, allies)
 
 
 ## Torreta o contenedor que caduca, cae o se retira: se desarma en piezas y bits

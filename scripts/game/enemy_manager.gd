@@ -234,6 +234,66 @@ func target_of(i: int) -> Player:
 	return best
 
 
+## Aliados y campos de aura de cada controlador de habilidades (T256): con uno, los suyos
+## tal cual; con varios, `allies` y `aura_fields` son la suma de los de todos.
+var _ally_sets := {}
+var _field_sets := {}
+
+
+func set_allies(owner: Object, list: Array) -> void:
+	var key := owner.get_instance_id()
+	_ally_sets[key] = list
+	if _ally_sets.size() == 1:
+		allies = list
+		return
+	var all: Array = []
+	for k in _ally_sets:
+		all.append_array(_ally_sets[k])
+	allies = all
+
+
+func set_aura_fields(owner: Object, list: Array[Dictionary]) -> void:
+	var key := owner.get_instance_id()
+	_field_sets[key] = list
+	if _field_sets.size() == 1:
+		aura_fields = list
+		return
+	var all: Array[Dictionary] = []
+	for k in _field_sets:
+		all.append_array(_field_sets[k])
+	aura_fields = all
+
+
+## Un controlador se va (su jugador salió): sus aliados y sus campos dejan de contar.
+func drop_owner(owner: Object) -> void:
+	var key := owner.get_instance_id()
+	if _ally_sets.erase(key):
+		var all: Array = []
+		for k in _ally_sets:
+			all.append_array(_ally_sets[k])
+		allies = all
+	if _field_sets.erase(key):
+		var fields: Array[Dictionary] = []
+		for k in _field_sets:
+			fields.append_array(_field_sets[k])
+		aura_fields = fields
+
+
+## Quién mató al último enemigo que murió (T256): quien pegaba en ese momento o, si murió
+## de un daño en el tiempo, quien le pegó por última vez. Jugando solo, el jugador.
+var last_killer: Player
+
+
+func killer_of(i: int) -> Player:
+	if attacker != null and is_instance_valid(attacker):
+		return attacker
+	if players.size() > 1:
+		var who := _player_by_id(int((traits[i] as Dictionary).get("grudge", 0)))
+		if who != null:
+			return who
+	return player
+
+
 ## Cuántos enemigos persiguen a cada jugador ahora: {jugador: cuántos}.
 func targets_count() -> Dictionary:
 	var out := {}
@@ -3338,6 +3398,7 @@ func _draw_stun(p: Vector2) -> void:
 
 
 func _kill(i: int) -> void:
+	last_killer = killer_of(i)
 	var rarity := rarities[i]
 	var info: Dictionary = Rarity.ENEMY_INFO[rarity]
 	var types_list := enemy_types()

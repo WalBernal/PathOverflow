@@ -77,10 +77,31 @@ func add_puppet(p_character: CharacterData, at: Vector2) -> Player:
 	other.global_position = at
 	players.append(other)
 	enemies.add_player(other)
+	# Sus habilidades son suyas (T256): su maná, sus enfriamientos, sus invocaciones.
+	var theirs := SkillController.new()
+	theirs.remote = true
+	theirs.name = "Habilidades%d" % players.size()
+	add_child(theirs)
+	theirs.setup(other, enemies, p_character)
+	theirs.spot_fixer = skills.spot_fixer
+	_controllers[other] = theirs
 	other.tree_exiting.connect(func() -> void:
 		players.erase(other)
-		enemies.remove_player(other))
+		enemies.remove_player(other)
+		_controllers.erase(other)
+		if is_instance_valid(theirs):
+			enemies.drop_owner(theirs)
+			theirs.queue_free())
 	return other
+
+
+## Las habilidades de cada jugador que no es el local: {Player: SkillController}.
+var _controllers := {}
+
+
+## El controlador de habilidades de un jugador (el del local, `skills`).
+func skills_of(who: Player) -> SkillController:
+	return _controllers.get(who, skills) as SkillController
 
 
 func remove_puppet(other: Player) -> void:
@@ -1670,7 +1691,7 @@ func _on_enemy_killed(rarity: int, experience: int, pos: Vector2, type_id: Strin
 	player.add_flask_charges(rarity)
 	player.notify_kill()
 	_on_streak_kill()
-	skills.on_enemy_killed(pos)
+	skills_of(enemies.last_killer).on_enemy_killed(pos)   # (T256: la baja es de quien la hizo)
 	ui.tutorial.notify("kill")
 	quests.notify_kill(zone.id, rarity, type_id)
 	var coins := Economy.drop_amount(enemies.area_level, rarity, _rng)
