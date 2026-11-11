@@ -5993,6 +5993,9 @@ func _test_touch_controls() -> void:
 	_check(not UpdateCheck.looks_like_apk(fake_apk) and not UpdateCheck.looks_like_apk("user://no_existe.apk"), "una página de error no se instala")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(fake_apk))
 	_check(not UpdateCheck.installs_itself() or OS.get_name() == "Android", "en PC no se instala solo")
+	# Samsung: el «Bloqueador automático» impide instalar aunque el permiso esté dado; el panel dice dónde se apaga.
+	_check(UpdatePanel.is_samsung("SM-S918B") and UpdatePanel.is_samsung("samsung SM-A546E") and not UpdatePanel.is_samsung("Pixel 8"), "se reconoce un Samsung por su modelo")
+	_check(UpdatePanel.ready_text("SM-S918B").contains("Bloqueador automático") and not UpdatePanel.ready_text("Pixel 8").contains("Bloqueador"), "en un Samsung el panel explica el Bloqueador automático")
 	# El permiso se recuerda cuando la versión que se mandó instalar es la que arranca
 	# (Godot no sabe preguntar si está dado: en la 4.5 el panel se quedaba en «DAR PERMISO»).
 	var cfg_before := FileAccess.get_file_as_string(GameSettings.PATH)

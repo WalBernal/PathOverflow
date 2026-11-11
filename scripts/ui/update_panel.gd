@@ -174,9 +174,26 @@ func _after_download() -> void:
 
 func _install() -> void:
 	if UpdateCheck.open_installer(String(info.get("version", ""))):
-		_show_state(State.READY, "Toca «Actualizar» en el aviso de Android. Tus partidas se conservan.")
+		_show_state(State.READY, ready_text(OS.get_model_name()))
 	else:
 		_show_state(State.ERROR, "No se pudo abrir el instalador. Inténtalo otra vez.")
+
+
+## Lo que dice el panel con el instalador ya abierto. En los Samsung, el «Bloqueador
+## automático» de One UI impide instalar cualquier cosa que no venga de una tienda,
+## aunque el permiso «instalar apps desconocidas» esté dado, y ninguna app puede
+## saltárselo ni saber si está encendido: se explica dónde se apaga.
+static func ready_text(model: String) -> String:
+	var text := "Toca «Actualizar» en el aviso de Android. Tus partidas se conservan."
+	if is_samsung(model):
+		text += "\nSi sale «Aplicaciones desconocidas bloqueadas»: Ajustes → Seguridad y privacidad → Bloqueador automático → apagar, y vuelve a tocar INSTALAR. Después puedes encenderlo otra vez."
+	return text
+
+
+## Los Galaxy se llaman «SM-…» (o traen «samsung» en el nombre).
+static func is_samsung(model: String) -> bool:
+	var m := model.to_lower()
+	return m.begins_with("sm-") or m.contains("samsung") or m.contains("galaxy")
 
 
 ## Al volver de los ajustes de Android se abre el instalador sin tocar nada más. No se
