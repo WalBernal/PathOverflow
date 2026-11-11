@@ -60,6 +60,65 @@ func _session(player_name: String, version := "") -> NetSession:
 	return s
 
 
+## Verse en el campamento (T250): cada uno recibe dónde está y cómo se ve el otro, se
+## interpola entre muestras, solo cuenta quien está en la misma zona y lo que llega se sanea.
+func _test_presence(host: NetSession, guest: NetSession) -> void:
+	# Interpolación (sin red).
+	var samples := [
+		{"at": 1.0, "pos": Vector2(0, 0), "facing": Vector2.RIGHT, "state": "walk", "t": 0.0, "phase": 0.2, "weapon": ""},
+		{"at": 1.1, "pos": Vector2(10, 0), "facing": Vector2.RIGHT, "state": "walk", "t": 0.0, "phase": 0.4, "weapon": ""},
+		{"at": 1.2, "pos": Vector2(10, 20), "facing": Vector2.DOWN, "state": "idle", "t": 0.0, "phase": -1.0, "weapon": "sword"},
+	]
+	var mid := NetPresence.interpolate(samples, 1.05)
+	_check((mid["pos"] as Vector2).is_equal_approx(Vector2(5, 0)) and is_equal_approx(float(mid["phase"]), 0.3) and mid["state"] == "walk", "entre dos muestras, a medio camino")
+	_check((NetPresence.interpolate(samples, 0.5)["pos"] as Vector2) == Vector2(0, 0) and (NetPresence.interpolate(samples, 9.0)["pos"] as Vector2) == Vector2(10, 20)
+		and NetPresence.interpolate(samples, 9.0)["weapon"] == "sword", "antes de la primera muestra o después de la última, esa (sin inventar movimiento)")
+	_check(NetPresence.interpolate(samples, 1.18)["state"] == "idle" and NetPresence.interpolate(samples, 1.18)["facing"] == Vector2.DOWN, "pasada la mitad, ya mira y posa como la muestra siguiente")
+	_check(NetPresence.interpolate([], 1.0).is_empty(), "sin muestras, nada")
+	_check(NetPresence.clean_equipped({"weapon": "espada_oxidada", "raro": 7, 3: "x"}) == {"weapon": "espada_oxidada"}
+		and NetPresence.clean_equipped("basura").is_empty() and NetPresence.clean_equipped({"a": "x".repeat(200)})["a"].length() == 48, "lo que lleva puesto otro jugador se sanea")
+	_check(PeerAvatars.label_text("Lain", 6) == "Lain · nv 6", "el nombre y el nivel sobre la cabeza")
+
+	# Por la red: el invitado camina por el campamento y el anfitrión lo ve.
+	var look := CharacterAppearance.default()
+	guest.presence.set_look(look, {"weapon": "espada_oxidada", "body": ""}, "4b8bd6")
+	host.presence.set_look(look, {"weapon": ""}, "e06c6c")
+	guest.presence.set_local("campamento", Vector2(100, 200), Vector2.RIGHT, {"state": "walk", "t": 0.0, "phase": 0.1, "weapon": "sword"})
+	host.presence.set_local("campamento", Vector2(500, 500), Vector2.DOWN, {"state": "idle", "t": 0.0, "phase": -1.0, "weapon": ""})
+	var guest_id := guest.my_id()
+	var ok := await _until(func() -> bool: return host.presence.in_zone("campamento") == [guest_id] and guest.presence.in_zone("campamento") == [1])
+	_check(ok, "cada uno ve al otro en el campamento")
+	ok = await _until(func() -> bool: return not (host.presence.peers[guest_id]["look_equipped"] as Dictionary).is_empty())
+	_check(ok and host.presence.peers[guest_id]["look_equipped"]["weapon"] == "espada_oxidada" and host.presence.peers[guest_id]["color"] == "4b8bd6"
+		and guest.presence.peers[1]["color"] == "e06c6c", "el aspecto llega: lo que lleva puesto y el color de su clase")
+	var seen: Dictionary = host.presence.sample(guest_id)
+	_check((seen["pos"] as Vector2).is_equal_approx(Vector2(100, 200)) and seen["state"] == "walk" and seen["weapon"] == "sword", "se le ve donde está, caminando y con su arma")
+	# Camina: el anfitrión lo ve moverse hasta allí.
+	guest.presence.set_local("campamento", Vector2(160, 200), Vector2.RIGHT, {"state": "walk", "t": 0.0, "phase": 0.6, "weapon": "sword"})
+	ok = await _until(func() -> bool: return (host.presence.sample(guest_id)["pos"] as Vector2).distance_to(Vector2(160, 200)) < 1.0)
+	_check(ok, "al moverse, el otro lo ve llegar")
+	# Los dibujados: uno por compañero en la misma zona, con su nombre y nivel.
+	var avatars := PeerAvatars.new()
+	avatars.presence = host.presence
+	avatars.zone_id = "campamento"
+	avatars.enabled = true
+	root.add_child(avatars)
+	ok = await _until(func() -> bool: return avatars.visible_count() == 1)
+	_check(ok and avatars.shown()[guest_id]["name"] == "Invitado" and avatars.shown()[guest_id]["level"] == guest.me["level"]
+		and (avatars.shown()[guest_id]["pos"] as Vector2).distance_to(Vector2(160, 200)) < 1.0, "el compañero se dibuja con su nombre y su nivel")
+	avatars.enabled = false
+	ok = await _until(func() -> bool: return avatars.visible_count() == 0)
+	_check(ok, "fuera de un campamento no se dibuja a nadie")
+	avatars.enabled = true
+	# Se va a otra zona: deja de verse aquí.
+	guest.presence.set_local("ruinas", Vector2(0, 0), Vector2.DOWN, {"state": "idle"})
+	ok = await _until(func() -> bool: return host.presence.in_zone("campamento").is_empty() and avatars.visible_count() == 0)
+	_check(ok and host.presence.in_zone("ruinas") == [guest_id], "al cambiar de zona, desaparece de esta")
+	guest.presence.set_local("campamento", Vector2(160, 200), Vector2.DOWN, {"state": "idle"})
+	await _until(func() -> bool: return host.presence.in_zone("campamento") == [guest_id])
+	avatars.queue_free()
+
+
 func _run() -> void:
 	# Textos y anuncios (sin red).
 	_check(NetSession.failure_text("version", "5.1.0", "5.2.0").contains("v5.1") and NetSession.failure_text("version", "5.1.0", "5.2.0").contains("v5.2"),
@@ -96,6 +155,8 @@ func _run() -> void:
 		"el invitado ve al anfitrión primero y se reconoce a sí mismo")
 	_check(host.players()[1]["name"] == "Invitado" and host.players()[1]["level"] == guest.me["level"], "el anfitrión ve el nombre y el nivel del invitado")
 
+	await _test_presence(host, guest)
+
 	# Versión distinta.
 	var old := _session("Antiguo", "0.0.1")
 	var old_fail := {"reason": "", "detail": ""}
@@ -128,6 +189,7 @@ func _run() -> void:
 	extra[1].leave()
 	ok = await _until(func() -> bool: return host.player_count() == 3 and guest.player_count() == 3)
 	_check(ok and not extra[1].active() and extra[1].player_count() == 0, "salir: los demás dejan de verlo")
+	_check(extra[1].presence.peers.is_empty() and not host.presence.peers.has(extra[1].my_id()), "quien sale deja de estar entre los que se ven")
 	extra[1].queue_free()
 
 	# Anunciarse y encontrar partidas en la red local.

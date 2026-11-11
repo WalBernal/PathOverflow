@@ -76,6 +76,14 @@ func act_of_zone(zone_id: String) -> Dictionary:
 
 
 ## Pueblo (punto de reaparición) del acto de esa zona.
+## ¿La zona es el campamento de algún acto? (Sin enemigos: T250 enseña ahí a los compañeros.)
+func is_town(zone_id: String) -> bool:
+	for a in acts:
+		if String(a.get("town", "")) == zone_id:
+			return true
+	return false
+
+
 func town_for_zone(zone_id: String) -> String:
 	return act_of_zone(zone_id).get("town", act.get("town", "campamento"))
 

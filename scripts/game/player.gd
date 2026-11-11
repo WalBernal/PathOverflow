@@ -459,6 +459,23 @@ func anim_pose() -> Dictionary:
 	return {"state": state, "t": clampf(t, 0.0, 1.0), "time": _anim_time, "weapon": weapon, "glow": _glow}
 
 
+## Lo que ven de mí los compañeros en red (T250): hacia dónde miro y qué estoy haciendo.
+func net_state() -> Dictionary:
+	var pose := anim_pose()
+	return {"facing": _facing, "state": pose["state"], "t": pose["t"], "phase": _walk_phase if is_alive() else -1.0, "weapon": pose["weapon"]}
+
+
+## La base de lo que llevo puesto por ranura (lo que decide mi aspecto: T176, T177).
+func net_equipped() -> Dictionary:
+	var equipped := {}
+	if character == null:
+		return equipped
+	for slot in StudentHero.LOOKS.keys() + ["weapon"]:
+		var it: Item = character.inventory.equipment.get(slot, null)
+		equipped[slot] = String(it.base.get("id", "")) if it != null else ""
+	return equipped
+
+
 func _tick_anim(delta: float) -> void:
 	_anim_time += delta
 	_action_time += delta

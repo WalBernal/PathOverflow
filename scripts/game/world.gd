@@ -27,6 +27,7 @@ var item_generator: ItemGenerator
 var ui: GameUI
 ## Filtro de pixel art del mundo (debajo de la interfaz).
 var post: WorldPost
+var peers: PeerAvatars
 var big_fx: BigFx
 var quests: QuestLog
 
@@ -148,6 +149,9 @@ func _ready() -> void:
 	post.enemies = enemies
 	post.loot = loot
 	add_child(post)
+	# Los compañeros de la sesión en red (T250): se cuelgan de cada zona al entrar.
+	peers = PeerAvatars.new()
+	peers.presence = GameData.net().presence
 	ui = GameUI.new()
 	ui.layer = 5   # encima del filtro de pixel art (capa 1)
 	add_child(ui)
@@ -313,6 +317,7 @@ func _update_combat_music(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	character.play_time += delta
+	_share_presence()
 	if zone:   # el NPC con el que hablas gesticula (T103)
 		zone.talking_npc = _talking_npc if ui.dialogue_box.visible else ""
 	_update_combat_music(delta)
@@ -351,6 +356,18 @@ func _measure_fps(delta: float) -> void:
 	_fps_done = true
 	if GraphicsQuality.auto_measured(_fps_frames / _fps_time):
 		ui.hud.flash("Esto va justo: 30 FPS para cuidar la batería (Pausa → Gráficos → FPS).", UiStyle.ACCENT)
+
+## Con una sesión en red abierta (T250), cuenta a los demás dónde estoy y cómo me veo.
+## (El envío lo dosifica NetPresence; el aspecto solo viaja cuando cambia.)
+func _share_presence() -> void:
+	var session := GameData.net()
+	if not session.active() or zone == null or player == null:
+		return
+	session.presence.set_local(zone.id, player.global_position, player.net_state()["facing"], player.net_state())
+	session.presence.set_look(character.appearance, player.net_equipped(), String(character.class_def.get("color", "2dd4bf")))
+	# Mi ficha en la lista de jugadores: el nivel y la zona pueden cambiar jugando.
+	session.me = GameData.net_identity()
+
 
 ## Cerrar la ventana también guarda. En el celular (T141), salir de la app (inicio,
 ## una llamada, apagar la pantalla) guarda y deja la pausa abierta para la vuelta.
@@ -435,6 +452,8 @@ func travel_to(zone_id: String, entry := "") -> void:
 	_shop_refreshes = 0
 	if zone:
 		_store_instance()   # antes de olvidar a los gemelos: no se guardan (ver _spawn_race_condition)
+		if peers.get_parent() != null:
+			peers.get_parent().remove_child(peers)   # los compañeros no se van con la zona vieja
 		remove_child(zone)
 		zone.queue_free()
 	_twins = {}
@@ -446,6 +465,11 @@ func travel_to(zone_id: String, entry := "") -> void:
 	zone.setup(def, player, character, quests, int(saved["seed"]) if saved.has("seed") else randi() & 0x7fffffff)
 	add_child(zone)
 	move_child(zone, 0)  # debajo de todo lo demás
+	# T250: en los campamentos (sin enemigos) se ve a los compañeros de la sesión, dentro
+	# de la zona como los NPC. En las de combate, todavía cada juego tiene su instancia.
+	peers.zone_id = zone_id
+	peers.enabled = GameData.is_town(zone_id)
+	zone.add_child(peers)
 	var emitters := AmbientEmitters.new()   # racks, goteo y viento que suenan cerca
 	zone.add_child(emitters)
 	emitters.setup(zone)

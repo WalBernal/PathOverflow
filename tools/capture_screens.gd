@@ -149,6 +149,10 @@ func _run() -> void:
 		get_window().size = Vector2i(1600, 900)
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("companeros"):
+		await _capture_peers()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("tabla"):
 		await _capture_online_ladder()
 		get_tree().quit()
@@ -3787,6 +3791,80 @@ func _capture_safe_area() -> void:
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 	world.queue_free()
+
+
+## Verse en el campamento (T250): el mundo de verdad con una partida abierta y dos
+## invitados conectados por 127.0.0.1 en este mismo proceso, cada uno con su clase, su
+## aspecto y su equipo, uno quieto y otro caminando. PC y celular.
+func _capture_peers() -> void:
+	var gd: Node = get_node("/root/GameData")
+	var ids: Array = (gd.classes as Array).map(func(cd: Dictionary) -> StringName: return StringName(cd["id"]))
+	var bad := 0
+	for device in [["pc", Vector2i(1600, 900), false], ["tactil", Vector2i(2400, 1080), true]]:
+		var tag: String = device[0]
+		Touch.force = device[2]
+		get_window().size = device[1]
+		var c: CharacterData = gd.create_character("Anfitriona", ids[0], CharacterAppearance.default(), false)
+		c.set_level(9)   # (por debajo del 12: sin la ventana de elegir habilidad tapando la captura)
+		c.flags["zone"] = "campamento"
+		c.flags["tutorial_step"] = 99
+		c.flags["tutorial_seen_done"] = true
+		c.flags["llegada_campamento_vista"] = true
+		gd.current_character = c
+		var session: NetSession = gd.net()
+		session.me = gd.net_identity()
+		var problem := session.host()
+		if problem != "":
+			print("compañeros: no se pudo abrir la partida: ", problem)
+			return
+		var world: Node = load("res://scenes/game/world.tscn").instantiate()
+		_swap(world)
+		await _wait(1.5)
+		var player: Node2D = world.get("player")
+		var guests: Array[NetSession] = []
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
+		var looks := [["Lain", 3, 22, "sword"], ["Kernel Sanders", 5, 31, ""]]
+		for k in looks.size():
+			var g := NetSession.new()
+			g.name = "Invitado%d" % k
+			g.me = {"name": looks[k][0], "class_id": String(ids[int(looks[k][1]) % ids.size()]), "level": looks[k][2], "zone": "campamento"}
+			add_child(g)
+			g.join("127.0.0.1")
+			guests.append(g)
+		var deadline := Time.get_ticks_msec() + 6000
+		while session.player_count() < 3 and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+		for k in guests.size():
+			var color := String(gd.get_class_def(StringName(guests[k].me["class_id"])).get("color", "2dd4bf"))
+			guests[k].presence.set_look(CharacterAppearance.random(rng), {"weapon": "espada_oxidada" if k == 0 else "", "helmet": "", "body": ""}, color)
+		# Uno quieto a la izquierda; el otro camina hacia la derecha durante la captura.
+		var walk_from: Vector2 = player.global_position + Vector2(90, 30)
+		var t0 := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t0 < 2200:
+			var k := float(Time.get_ticks_msec() - t0) / 1000.0
+			guests[0].presence.set_local("campamento", player.global_position + Vector2(-110, 20), Vector2.RIGHT, {"state": "idle", "weapon": String(looks[0][3])})
+			guests[1].presence.set_local("campamento", walk_from + Vector2(40.0 * k, 0), Vector2.RIGHT, {"state": "walk", "phase": fmod(k * 1.8, 1.0)})
+			await get_tree().process_frame
+		var peers: PeerAvatars = world.get("peers")
+		var names: Array = peers.shown().values().map(func(p: Dictionary) -> String: return p["name"])
+		names.sort()
+		var good := peers.visible_count() == 2 and names == ["Kernel Sanders", "Lain"]
+		bad += 0 if good else 1
+		print("compañeros · %s: %d a la vista (%s)%s" % [tag, peers.visible_count(), ", ".join(PackedStringArray(names)), "" if good else "  ← FALTAN"])
+		if not good:
+			print("  zona=%s · campamento=%s · en el árbol=%s · jugadores=%d · vistos=%s" % [peers.zone_id, peers.enabled, peers.is_inside_tree(),
+				session.player_count(), session.presence.peers.keys().map(func(id: int) -> String: return "%d@%s×%d" % [id, session.presence.peers[id]["zone"], (session.presence.peers[id]["samples"] as Array).size()])])
+		_save("250_campamento_" + tag)
+		for g in guests:
+			g.queue_free()
+		session.leave()
+		world.queue_free()
+		_current = null
+		await _wait(0.5)
+	print("compañeros: %d con problemas" % bad)
+	Touch.force = false
+	get_window().size = Vector2i(1600, 900)
 
 
 ## Clasificación en línea (T246) con el servidor de mentira: doce cuentas con sus marcas,

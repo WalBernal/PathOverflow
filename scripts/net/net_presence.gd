@@ -1,0 +1,171 @@
+class_name NetPresence
+extends Node
+## Dónde está y cómo se ve cada jugador de la sesión (T250). Cuelga de NetSession (usa su
+## misma conexión). Cada juego envía lo suyo unas 10 veces por segundo (zona, posición,
+## hacia dónde mira y qué está haciendo) y, cuando cambia, su aspecto (apariencia y lo
+## que lleva puesto). Lo de los demás se guarda con su hora de llegada y se enseña con
+## un pequeño retraso, interpolando entre dos muestras: aunque la red vaya a saltos, el
+## compañero camina con suavidad.
+##
+## Aquí no se dibuja nada (eso es PeerAvatars) ni se decide nada del juego: en el
+## campamento no hay enemigos, así que cada uno manda en su propia pantalla.
+
+## Apareció o se fue un compañero, o cambió su aspecto.
+signal peers_changed
+
+const SEND_EVERY := 0.1
+## Retraso con el que se enseña a los demás (un poco más que el intervalo de envío).
+const INTERP_DELAY := 0.16
+const SAMPLES := 12
+## Estados de animación que se aceptan de otro jugador.
+const STATES := ["idle", "walk", "attack", "shoot", "cast", "shout", "leap", "summon", "aura", "channel", "dodge", "hurt", "dead", "type"]
+const EQUIP_SLOTS := 12
+
+var session: NetSession
+## Compañeros: {id: {zone, look_appearance, look_equipped, color, samples: [{at, pos, facing, state, t, phase, weapon}]}}.
+var peers: Dictionary = {}
+
+var _local := {}
+var _look_appearance: Dictionary = {}
+var _look_equipped: Dictionary = {}
+var _look_color := ""
+var _send_time := 0.0
+var _clock := 0.0
+
+
+func _ready() -> void:
+	session = get_parent() as NetSession
+	if session:
+		session.roster_changed.connect(_on_roster_changed)
+
+
+## Lo mío en este fotograma. `pose` = {state, t, phase, weapon} (Player.net_state).
+func set_local(zone: String, pos: Vector2, facing: Vector2, pose: Dictionary) -> void:
+	_local = {"zone": zone, "pos": pos, "facing": facing, "state": String(pose.get("state", "idle")), "t": float(pose.get("t", 0.0)),
+		"phase": float(pose.get("phase", -1.0)), "weapon": String(pose.get("weapon", ""))}
+
+
+## Mi aspecto: la apariencia del creador y la base de lo que llevo puesto por ranura.
+## Solo viaja cuando cambia.
+func set_look(appearance: Dictionary, equipped: Dictionary, class_color: String) -> void:
+	if appearance == _look_appearance and equipped == _look_equipped and class_color == _look_color:
+		return
+	_look_appearance = appearance.duplicate(true)
+	_look_equipped = equipped.duplicate(true)
+	_look_color = class_color
+	_send_look()
+
+
+func _send_look() -> void:
+	if session != null and session.active() and not _look_appearance.is_empty():
+		_look.rpc(_look_appearance, _look_equipped, _look_color)
+
+
+func _on_roster_changed() -> void:
+	# Quien acaba de entrar necesita mi aspecto; quien se fue desaparece.
+	var touched := false
+	for id in peers.keys():
+		if not session.roster.has(id):
+			peers.erase(id)
+			touched = true
+	_send_look()
+	if touched or not session.active():
+		if not session.active():
+			peers = {}
+		peers_changed.emit()
+
+
+func _process(delta: float) -> void:
+	_clock += delta
+	if session == null or not session.active() or _local.is_empty():
+		return
+	_send_time += delta
+	if _send_time >= SEND_EVERY:
+		_send_time = 0.0
+		_state.rpc(_local["zone"], _local["pos"], _local["facing"], _local["state"], _local["t"], _local["phase"], _local["weapon"])
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _state(zone: String, pos: Vector2, facing: Vector2, state: String, t: float, phase: float, weapon: String) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if session == null or not session.roster.has(id) or not pos.is_finite() or not facing.is_finite():
+		return
+	var p: Dictionary = _peer(id)
+	p["zone"] = zone.left(40)
+	var samples: Array = p["samples"]
+	samples.append({"at": _clock, "pos": pos, "facing": facing if facing.length_squared() > 0.0001 else Vector2.DOWN,
+		"state": state if state in STATES else "idle", "t": clampf(t, 0.0, 1.0), "phase": phase if is_finite(phase) else -1.0,
+		"weapon": weapon.left(24)})
+	while samples.size() > SAMPLES:
+		samples.pop_front()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _look(appearance: Dictionary, equipped: Dictionary, color: String) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if session == null or not session.roster.has(id):
+		return
+	var p: Dictionary = _peer(id)
+	p["look_appearance"] = CharacterAppearance.sanitize(appearance)
+	p["look_equipped"] = clean_equipped(equipped)
+	p["color"] = color if color.is_valid_html_color() else "2dd4bf"
+	peers_changed.emit()
+
+
+## Lo que lleva puesto otro jugador, saneado: pocas ranuras, textos cortos.
+static func clean_equipped(raw: Variant) -> Dictionary:
+	var out := {}
+	if raw is Dictionary:
+		for slot in raw:
+			if out.size() >= EQUIP_SLOTS:
+				break
+			if (slot is String or slot is StringName) and (raw[slot] is String or raw[slot] is StringName):
+				out[String(slot).left(24)] = String(raw[slot]).left(48)
+	return out
+
+
+func _peer(id: int) -> Dictionary:
+	if not peers.has(id):
+		peers[id] = {"zone": "", "look_appearance": {}, "look_equipped": {}, "color": "2dd4bf", "samples": []}
+		peers_changed.emit()
+	return peers[id]
+
+
+## Los compañeros que están en `zone` (y de los que ya se sabe algo).
+func in_zone(zone: String) -> Array:
+	var out: Array = []
+	for id in peers:
+		if String(peers[id]["zone"]) == zone and not (peers[id]["samples"] as Array).is_empty():
+			out.append(id)
+	out.sort()
+	return out
+
+
+## Cómo está ahora el compañero `id`, interpolado: {pos, facing, state, t, phase, weapon}.
+func sample(id: int) -> Dictionary:
+	return interpolate(peers[id]["samples"], _clock - INTERP_DELAY) if peers.has(id) else {}
+
+
+## El punto de `samples` (ordenadas por `at`) que corresponde al instante `when`: entre
+## dos muestras se interpola la posición; antes de la primera o después de la última, esa.
+static func interpolate(samples: Array, when: float) -> Dictionary:
+	if samples.is_empty():
+		return {}
+	if when <= float(samples[0]["at"]):
+		return (samples[0] as Dictionary).duplicate()
+	for i in range(samples.size() - 1):
+		var a: Dictionary = samples[i]
+		var b: Dictionary = samples[i + 1]
+		if when <= float(b["at"]):
+			var span := float(b["at"]) - float(a["at"])
+			var k := clampf((when - float(a["at"])) / span, 0.0, 1.0) if span > 0.0 else 1.0
+			var out := a.duplicate()
+			out["pos"] = (a["pos"] as Vector2).lerp(b["pos"], k)
+			out["phase"] = lerpf(float(a["phase"]), float(b["phase"]), k) if float(a["phase"]) >= 0.0 and float(b["phase"]) >= float(a["phase"]) else float(b["phase"])
+			if k > 0.5:
+				out["facing"] = b["facing"]
+				out["state"] = b["state"]
+				out["t"] = b["t"]
+				out["weapon"] = b["weapon"]
+			return out
+	return (samples[-1] as Dictionary).duplicate()

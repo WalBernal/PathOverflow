@@ -58,6 +58,9 @@ var beacon_port := BEACON_PORT
 ## A dónde se anuncia el anfitrión (toda la red local). Las pruebas lo cambian a 127.0.0.1.
 var beacon_address := "255.255.255.255"
 
+## Posición y aspecto de los jugadores de la sesión (T250).
+var presence: NetPresence
+
 var _api: SceneMultiplayer
 var _join_time := 0.0
 var _beacon: PacketPeerUDP
@@ -67,6 +70,9 @@ var _scanner: PacketPeerUDP
 
 func _init() -> void:
 	version = GameVersion.full()
+	# La red no se detiene con la pausa del juego (un menú abierto pausa el árbol): los
+	# compañeros siguen ahí y siguen viéndome.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
 func _enter_tree() -> void:
@@ -77,6 +83,12 @@ func _enter_tree() -> void:
 	_api.connected_to_server.connect(_on_connected)
 	_api.connection_failed.connect(func() -> void: _fail("connect"))
 	_api.server_disconnected.connect(_on_server_gone)
+	if presence == null:
+		# Dónde está y cómo se ve cada jugador (T250). Con nombre fijo: su ruta tiene que
+		# coincidir en todos los juegos.
+		presence = NetPresence.new()
+		presence.name = "Presence"
+		add_child(presence)
 
 
 func _exit_tree() -> void:
