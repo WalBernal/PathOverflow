@@ -9,10 +9,17 @@ extends SceneTree
 ##
 ##   ... --headless --path . -s tools/prueba_amigos.gd
 
-const TABLES := ["codigos_amigo", "amistades", "presencia", "invitaciones"]
+const TABLES := ["codigos_amigo", "amistades", "presencia", "invitaciones", "solicitudes"]
+const NOBODY := "00000000-0000-0000-0000-000000000000"
+## Las funciones internas: nadie las puede llamar desde fuera, ni con sesión.
+const INTERNAL := ["amigo_unir_interno", "amigo_pedir_interno"]
 const FUNCTIONS := {
 	"amigo_codigo": {},
 	"amigo_agregar": {"p_codigo": "ZZZZ2222"},
+	"amigo_agregar_nombre": {"p_nombre": "Nadie"},
+	"amigo_responder": {"p_id": NOBODY, "p_aceptar": true},
+	"amigo_unir_interno": {"yo": NOBODY, "otro": NOBODY},
+	"amigo_pedir_interno": {"yo": NOBODY, "otro": NOBODY},
 	"amigos_latido": {"p_nombre": "x", "p_estado": "", "p_sala": "", "p_version": ""},
 }
 
@@ -55,19 +62,30 @@ func _run() -> void:
 		for table in TABLES:
 			var r: Dictionary = await cloud.api(HTTPClient.METHOD_GET, "/rest/v1/%s?select=*&limit=1" % table)
 			_note(not r["ok"] or (r["json"] is Array and (r["json"] as Array).is_empty()), "con sesión, la tabla %s tampoco se lee directamente" % table)
+		for function in INTERNAL:
+			var r: Dictionary = await cloud.api(HTTPClient.METHOD_POST, "/rest/v1/rpc/" + function, {"yo": cloud.user_id(), "otro": NOBODY})
+			# (403 «permission denied» llega como «sesion»; otro error querría decir que sí se ejecutó.)
+			_note(not r["ok"] and r.get("error", "") == "sesion", "con sesión, la función interna %s no se puede llamar («%s»)" % [function, String(r.get("error", "ok"))])
 		var c: Dictionary = await friends.my_code()
 		_note(c["ok"] and Friends.valid_code(String(c.get("code", ""))), "mi código de amigo: 8 letras y cifras válidas%s" % ("" if c["ok"] else " — " + String(c.get("message", ""))))
 		var again: Dictionary = await Friends.new(cloud).my_code()
 		_note(again["ok"] and again.get("code", "") == c.get("code", "x"), "al pedirlo otra vez es el mismo")
 		var b: Dictionary = await friends.beat(false)
-		_note(b["ok"] and friends.loaded, "el latido responde con la lista (%d amigos, %d bloqueados, %d invitaciones)%s" % [
-			friends.friends.size(), friends.blocked.size(), friends.invitations.size(), "" if b["ok"] else " — " + String(b.get("message", ""))])
+		_note(b["ok"] and friends.loaded, "el latido responde con la lista (%d amigos, %d bloqueados, %d invitaciones, %d solicitudes, %d enviadas)%s" % [
+			friends.friends.size(), friends.blocked.size(), friends.invitations.size(), friends.requests.size(), friends.sent.size(), "" if b["ok"] else " — " + String(b.get("message", ""))])
+		var sent_before := friends.sent.size()
 		var own: Dictionary = await friends.add(String(c.get("code", "")))
-		_note(not own["ok"] and own.get("error", "") == "tu", "añadir mi propio código: «%s»" % String(own.get("error", "ok")))
+		_note(not own["ok"] and own.get("error", "") == "tu", "pedirme amistad con mi propio código: «%s»" % String(own.get("error", "ok")))
 		var none: Dictionary = await friends.add("ZZZZ2222")
-		_note(not none["ok"] and none.get("error", "") == "no_existe", "añadir un código que no es de nadie: «%s»" % String(none.get("error", "ok")))
-		var inv: Dictionary = await friends.invite("00000000-0000-0000-0000-000000000000", "PRUEBA-01")
+		_note(not none["ok"] and none.get("error", "") == "no_existe", "con un código que no es de nadie: «%s»" % String(none.get("error", "ok")))
+		var no_name: Dictionary = await friends.add("Nadie Se Llama Asi 9")
+		_note(not no_name["ok"] and no_name.get("error", "") == "no_existe", "con un nombre de personaje que no tiene nadie: «%s»" % String(no_name.get("error", "ok")))
+		var ans: Dictionary = await friends.answer(NOBODY, true)
+		_note(not ans["ok"] and ans.get("error", "") == "no_existe", "aceptar una solicitud que no existe: «%s»" % String(ans.get("error", "ok")))
+		var inv: Dictionary = await friends.invite(NOBODY, "PRUEBA-01")
 		_note(not inv["ok"], "invitar a quien no es mi amigo no se puede")
+		await friends.beat(false)
+		_note(friends.sent.size() == sent_before, "nada de esto dejó solicitudes enviadas")
 	print("PRUEBA OK" if _bad == 0 else "PRUEBA FALLIDA: %d" % _bad)
 	quit(0 if _bad == 0 else 1)
 

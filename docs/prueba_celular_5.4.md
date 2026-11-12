@@ -1,7 +1,7 @@
 # Prueba · versión 5.4 (T262-T265)
 
-APK: release `v5.4.0` de WalBernal/PathOverflow (código 43, misma clave de siempre: se instala encima sin perder partidas).
-Abajo a la derecha del título debe decir **v5.4**. Windows: `build/PathOverflow-Setup.exe` (o `Jugar.bat`).
+APK: release `v5.4.1` de WalBernal/PathOverflow (código 44, misma clave de siempre: se instala encima sin perder partidas).
+Abajo a la derecha del título debe decir **v5.4.1**. **La 5.4.0 ya no sirve para los amigos** (no sabe de solicitudes): los dos en la 5.4.1. Windows: `build/PathOverflow-Setup.exe` (o `Jugar.bat`).
 
 La versión de **jugar por internet** y de los **amigos**. Lo que se probó y lo que no:
 
@@ -44,7 +44,7 @@ alguien en otra casa.
 ## 4. Amigos: añadirse
 - [ ] «Jugar con alguien» → **«AMIGOS»**. Arriba, tu código de amigo (8 letras y números, «K7QM-2XRT»).
 - [ ] «Copiar» copia un mensaje con tu código.
-- [ ] (Desde la 5.4.1.) En el celular, escribe el código del PC → «Pedir amistad»: sale «Solicitud enviada. Seréis amigos cuando la acepte.»
+- [ ] En el celular, escribe el código del PC → «Pedir amistad»: sale «Solicitud enviada. Seréis amigos cuando la acepte.»
       y abajo queda en «Solicitudes enviadas» con «Retirar».
 - [ ] En el PC, en medio minuto como mucho, sale arriba «… quiere ser tu amigo» con «Aceptar» y «Ahora no», y el botón
       de «Jugar con alguien» dice «AMIGOS · 1 solicitud». En la ventana: «Quieren ser tus amigos» con «Aceptar», «Rechazar» y «Bloquear».
