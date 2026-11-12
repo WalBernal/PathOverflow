@@ -1214,6 +1214,7 @@ func _test_cloud_client() -> void:
 	_test_online_ladder(server, make)
 	_test_friends(server, make)
 	_test_group_prompt()
+	_test_group_story()
 	# Tus datos son tuyos (T241): borrar la cuenta se lleva sus piezas y cierra la sesión;
 	# las de otra cuenta siguen; y la ventana lo ofrece con su aviso y explica qué se guarda.
 	var fay: CloudClient = make.call()
@@ -1742,6 +1743,74 @@ func _test_offline(server: FakeCloud, make: Callable) -> void:
 	var settings_file := FileAccess.open(GameSettings.PATH, FileAccess.WRITE)
 	settings_file.store_string(settings_before)
 	settings_file.close()
+
+
+## La historia en grupo (T267): quien va por la misma misión la cumple con el anfitrión y a
+## los demás no se les adelanta nada; la experiencia según el nivel y lo que se juega; avisos.
+func _test_group_story() -> void:
+	var defs := {
+		"principal": {"name": "Principal", "main": true, "steps": [
+			{"type": "reach_zone", "zone": "zona1", "text": "Llega"}, {"type": "kill", "zone": "zona1", "count": 2, "text": "Mata"},
+			{"type": "collect", "item": "disco", "text": "Recoge"}, {"type": "flag", "flag": "jefe_caido", "text": "Jefe"}, {"type": "turn_in", "npc": "bob", "text": "Entrega"}]},
+		"otra": {"name": "Otra", "steps": [{"type": "collect", "items": ["a", "b"], "text": "Dos cosas"}]},
+	}
+	var make := func(step: int) -> QuestLog:
+		var c := _new_character()
+		var q := QuestLog.new(c, defs)
+		q.start("principal")
+		c.flags["quests"]["principal"]["step"] = step
+		return q
+	var host_q: QuestLog = make.call(1)
+	_check(host_q.main_progress() == {"quest": "principal", "step": 1} and QuestLog.new(_new_character(), defs).main_progress() == {"quest": "", "step": 0},
+		"historia en grupo: por dónde va la historia (misión a la vista y paso)")
+	# ¿Voy por la misma historia? Mismo paso o más adelante, hecha, o ya estuve en la zona.
+	var same: QuestLog = make.call(1)
+	var behind: QuestLog = make.call(0)
+	var fresh := QuestLog.new(_new_character(), defs)
+	_check(same.reached("zona9", "principal", 1) and make.call(3).reached("zona9", "principal", 1) and not behind.reached("zona9", "principal", 1)
+		and not fresh.reached("zona9", "principal", 0) and not same.reached("zona9", "", 0) and not same.reached("zona9", "no_existe", 0),
+		"historia en grupo: va con el anfitrión quien lleva su misión en el mismo paso o más adelante")
+	behind.character.flags["visited_zones"] = ["zona9"]
+	_check(behind.reached("zona9", "principal", 4) and not behind.reached("zona8", "principal", 4), "historia en grupo: o quien ya estuvo en esa zona")
+	var finished: QuestLog = make.call(4)
+	finished.advance("principal")
+	_check(finished.is_done("principal") and finished.reached("zona9", "principal", 2), "historia en grupo: o quien ya la terminó")
+	# Lo que consigue el anfitrión me vale solo si mi paso pide justo eso.
+	var guest: QuestLog = make.call(2)
+	_check(not guest.share_flag("jefe_caido") and not guest.character.flags.has("jefe_caido") and int(guest.state("principal")["step"]) == 2,
+		"historia en grupo: una bandera que mi paso no pide no se me adelanta")
+	_check(not guest.share_flag("") and not guest.share_flag("item_otra_cosa") and not guest.share_flag("stat_kills"), "historia en grupo: lo que no es de mi misión se ignora")
+	_check(guest.share_flag("item_disco") and guest.character.flags.has("item_disco") and int(guest.state("principal")["step"]) == 3, "historia en grupo: el objeto de misión que recoge el anfitrión cumple mi paso")
+	_check(not guest.share_flag("item_disco"), "historia en grupo: lo que ya tengo no cuenta dos veces")
+	_check(guest.share_flag("jefe_caido") and int(guest.state("principal")["step"]) == 4 and guest.character.flags.has("quest_principal_ready"), "historia en grupo: y ahora sí, el jefe caído; la entrega la hace cada uno")
+	guest.start("otra")
+	_check(guest.share_flag("item_a") and not guest.is_done("otra") and guest.share_flag("item_b") and guest.is_done("otra"), "historia en grupo: los objetos de una lista, uno a uno")
+	_check(not fresh.share_flag("item_disco") and not fresh.share_flag("jefe_caido"), "historia en grupo: a quien no tiene la misión no se le da nada")
+	# Las bajas del grupo cuentan para quien tiene ese paso (y solo en esa zona).
+	same.notify_kill("zona2", 0)
+	_check(int(same.state("principal")["count"]) == 0, "historia en grupo: las bajas de otra zona no cuentan")
+	same.notify_kill("zona1", 0)
+	same.notify_kill("zona1", 0)
+	_check(int(same.state("principal")["step"]) == 2, "historia en grupo: las bajas del grupo en mi zona de misión cuentan")
+
+	# Experiencia: según el nivel y según lo que se juega.
+	var m := PartyMember.new()
+	m.character = _new_character()
+	m.character.level = 20
+	_check(PartyMember.effort(0.0) == 1.0 and PartyMember.effort(PartyMember.IDLE_AFTER) == 1.0 and PartyMember.effort(PartyMember.IDLE_AFTER + 1.0) == PartyMember.IDLE_SHARE
+		and PartyMember.effort(999.0, true) == 1.0, "experiencia en grupo: entera mientras juegas; tras un rato mirando, una parte (tus bajas, siempre enteras)")
+	m.tick_effort(10.0, 0.0)
+	m.tick_effort(15.0, 0.0)
+	_check(is_equal_approx(m.idle, 25.0) and m.earned_experience(100, 20, false) == 25 and m.earned_experience(100, 20, true) == 100, "experiencia en grupo: quien solo mira se lleva la cuarta parte")
+	m.tick_effort(1.0, 50.0)
+	_check(m.idle == 0.0 and m.earned_experience(100, 20, false) == 100, "experiencia en grupo: en cuanto pega, vuelve a ser entera")
+	m.tick_effort(30.0, 50.0)
+	_check(m.earned_experience(100, 20 + PartyMember.XP_GAP + 2, false) == 18 and m.earned_experience(1, 60, false) == 1, "experiencia en grupo: los dos recortes se juntan, y nunca menos de 1")
+	# Avisos.
+	_check(PartyMember.level_warning(12, 14, "Lain") == "" and PartyMember.level_warning(12, 12 + PartyMember.LEVEL_WARNING, "Lain").begins_with("Lain es nivel 20 y tú 12")
+		and PartyMember.level_warning(40, 12, "Lain").contains("ganará menos"), "niveles distintos: aviso al juntarse, en los dos sentidos, solo si la diferencia es grande")
+	_check(PartyMember.zone_warning(20, 22) == "" and PartyMember.zone_warning(12, 30).contains("nivel 30") and PartyMember.zone_warning(12, 30).contains("10 %"),
+		"niveles distintos: al entrar en una zona muy por encima se dice cuánta experiencia llega")
 
 
 ## La pregunta del grupo «¿Vamos?» (T266): sí, no, sin contestar y una que sustituye a otra.

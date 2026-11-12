@@ -202,6 +202,103 @@ func _zone_state(packed: PackedByteArray) -> void:
 	zone_state_received.emit({"events": events})
 
 
+# --- La historia en grupo: misiones y escenas (T267) ---
+
+## (Invitado) Algo de la historia del anfitrión que puede valerme: {t: "kill", zone, rarity,
+## type} o {t: "flag", flag}.
+signal story_received(event: Dictionary)
+## (Invitado) El anfitrión empieza la escena `id`; `quest` y `step`: por dónde va su historia.
+signal scene_started(id: String, quest: String, step: int)
+## (Invitado) La escena del anfitrión terminó (o se saltó).
+signal scene_ended
+## Cuántos han votado saltar la escena, de cuántos.
+signal scene_votes_changed(votes: int, total: int)
+## (Anfitrión) El invitado `id` está viendo la escena (o dejó de verla) / vota saltarla.
+signal scene_watch_changed(id: int, watching: bool)
+signal scene_vote_received(id: int)
+
+
+func send_story(event: Dictionary) -> void:
+	if source != null and session != null and session.is_host():
+		for peer in attendees:
+			_story.rpc_id(peer, event)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _story(event: Dictionary) -> void:
+	if mirror == null:
+		return
+	match event.get("t"):
+		"kill":
+			if event.get("zone") is String and event.get("type") is String:
+				story_received.emit({"t": "kill", "zone": String(event["zone"]).left(60), "type": String(event["type"]).left(60), "rarity": int(_num(event.get("rarity"), 0.0, 0.0, 3.0))})
+		"flag":
+			if event.get("flag") is String and String(event["flag"]).length() <= 80:
+				story_received.emit({"t": "flag", "flag": String(event["flag"])})
+
+
+func send_scene(id: String, quest: String, step: int) -> void:
+	if source != null and session != null and session.is_host():
+		for peer in attendees:
+			_scene.rpc_id(peer, id, quest, step)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _scene(id: String, quest: String, step: int) -> void:
+	if mirror != null:
+		scene_started.emit(id.left(60), quest.left(60), clampi(step, 0, 200))
+
+
+func send_scene_end() -> void:
+	if source != null and session != null and session.is_host():
+		for peer in attendees:
+			_scene_end.rpc_id(peer)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _scene_end() -> void:
+	if mirror != null:
+		scene_ended.emit()
+
+
+func send_scene_votes(votes: int, total: int) -> void:
+	if source != null and session != null and session.is_host():
+		for peer in attendees:
+			_scene_votes.rpc_id(peer, votes, total)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _scene_votes(votes: int, total: int) -> void:
+	if mirror != null:
+		scene_votes_changed.emit(clampi(votes, 0, NetSession.MAX_PLAYERS), clampi(total, 1, NetSession.MAX_PLAYERS))
+
+
+## (Invitado) Estoy viendo la escena del anfitrión (o ya no).
+func send_scene_watch(watching: bool) -> void:
+	if mirror != null and session != null and session.state == NetSession.State.JOINED:
+		_scene_watch.rpc_id(1, watching)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _scene_watch(watching: bool) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if attendees.has(id):
+		scene_watch_changed.emit(id, watching)
+
+
+## (Invitado) Voto saltar la escena.
+func send_scene_vote() -> void:
+	if mirror != null and session != null and session.state == NetSession.State.JOINED:
+		_scene_vote.rpc_id(1)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _scene_vote() -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if attendees.has(id):
+		scene_vote_received.emit(id)
+
+
 func send_use_event(index: int) -> void:
 	if mirror != null and session != null and session.state == NetSession.State.JOINED:
 		_use_event.rpc_id(1, index)
@@ -587,6 +684,8 @@ func _open(key: String, info: Dictionary) -> void:
 		"seed": int(_num(info.get("seed"), 0.0, 0.0, 2147483647.0)),
 		# T266: una zona de la historia (su id y por dónde entró el anfitrión), su mecánica, y al cerrar, a dónde se fue.
 		"zone": text.call("zone", 60), "entry": text.call("entry", 40), "to": text.call("to", 60),
+		# T267: por dónde va la historia del anfitrión (su misión a la vista y el paso).
+		"quest": text.call("quest", 60), "step": int(_num(info.get("step"), 0.0, 0.0, 200.0)),
 		"mechanic": {"main": String(plan["main"]).left(40) if plan.get("main") is String else "", "minor": String(plan["minor"]).left(40) if plan.get("minor") is String else ""}}
 	if key == "" and mirror != null and is_instance_valid(mirror):
 		mirror.clear_all()

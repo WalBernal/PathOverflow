@@ -128,6 +128,38 @@ baldosa de caché caliente o de un santuario es solo para el anfitrión; el merg
 cofres y los objetos de misión son de cada juego; la prueba de estrés la pelea solo el anfitrión; un invitado no puede
 pedir entrar en una zona que rechazó; arenas de jefe (T268).
 
+## La historia en grupo: misiones, escenas y niveles (T267)
+
+Manda la historia del anfitrión. Quien va **por la misma misión** la cumple con él; a los demás no se les adelanta nada.
+
+- **¿Voy por su misma historia?** Al abrir la zona, el anfitrión dice por dónde iba su historia justo antes de entrar
+  (su misión a la vista y el paso). El invitado va «a su par» si ya estuvo en esa zona, o si tiene esa misión en el mismo
+  paso o más adelante (o hecha). Si no, va **por delante de su historia** (`World.remote_ahead`): en esa zona no avanzan
+  sus misiones, no se apuntan zonas ni waypoints y no ve las escenas del anfitrión.
+- **Misiones compartidas** (`_story`, fiable), solo para quien va a su par:
+  - cada baja del grupo en la zona cuenta para su paso de «eliminar», si lo tiene;
+  - cada bandera nueva de la historia del anfitrión (un objeto de misión recogido, un jefe caído, lo que deja una
+    escena) le vale **solo si el paso en el que está pide justo eso** (`QuestLog.share_flag`);
+  - llegar a la zona cuenta para su paso de «llegar a».
+  Hablar con los NPC y entregar las misiones lo hace cada uno en su campamento: tiendas, alijo y recompensas son propias.
+- **Escenas a la vez** (`_scene`, `_scene_end`): cuando el anfitrión empieza una escena, quien va a su par (o ya la
+  vio) la ve también; cada uno pasa sus líneas a su ritmo y, cuando acaba la del anfitrión, acaba para todos. A quien
+  va por delante se le dice que el anfitrión está viendo una escena, sin enseñársela.
+- **Saltar por votación** (`_scene_vote`, `_scene_votes`): el botón pasa a ser un voto («Saltar escena · 1 de 2»); se
+  salta cuando han votado el anfitrión y todos los que la están viendo. Jugando solo, salta como siempre.
+- **Niveles distintos**: al juntarse dos jugadores con 8 niveles o más de diferencia, un aviso a cada uno; al entrar de
+  invitado en una zona muy por encima de tu nivel, cuánta experiencia te va a llegar. Y para que no se pueda «remolcar»
+  sin jugar: además del recorte por nivel que ya había, quien lleva **20 s sin pegar ni lanzar nada** recibe la cuarta
+  parte de la experiencia de las bajas de los demás (las suyas, siempre enteras).
+
+Probado con dos juegos de verdad (`prueba_dos_juegos.ps1 -Historia`): el invitado, con la misma historia que el
+anfitrión, no es tratado como «por delante», le cuentan 13 bajas de misión, ve la escena del anfitrión, el voto del
+anfitrión solo no la salta y con el del invitado sí.
+
+Lo que **no** hace: las escenas de los campamentos (llegadas, reuniones) las ve cada uno en su juego, no a la vez; las
+líneas de una escena no van sincronizadas una a una; los diálogos con NPC son de cada uno; quien llega tarde no recibe
+las banderas que el anfitrión consiguió antes de que entrara.
+
 ## Lo que todavía no viaja
 
 - Los avisos de las habilidades de jefe mientras se cargan (`casting`), las fases de jefe y sus frases.
@@ -136,4 +168,4 @@ pedir entrar en una zona que rechazó; arenas de jefe (T268).
 - El maná del invitado lo lleva él (el anfitrión no se lo corrige; a su copia nunca le falta).
 - El texto de la oleada («OLEADAS · 3 · Enemigos: 5») en la pantalla del invitado, la sala de espera y el informe de
   equipo (T260).
-- Las misiones, escenas y diálogos en grupo (T267) y los jefes (T268).
+- Los jefes en grupo (T268).

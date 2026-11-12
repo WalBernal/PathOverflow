@@ -180,6 +180,51 @@ func notify_kill(zone_id: String, rarity: int, type_id := "") -> void:
 	refresh()
 
 
+# --- En grupo (T267): avanza la historia del anfitrión, y quien va por la misma misión
+# también la cumple; a los demás no se les adelanta nada ---
+
+## Por dónde va la historia: {quest, step} de la primera misión activa (la principal
+## primero); {quest: "", step: 0} si no hay ninguna.
+func main_progress() -> Dictionary:
+	var ids := active_ids()
+	return {"quest": ids[0], "step": int(state(ids[0]).get("step", 0))} if not ids.is_empty() else {"quest": "", "step": 0}
+
+
+## ¿He llegado ya en mi historia a donde va el anfitrión? Sí si ya estuve en esa zona, o
+## si la misión por la que va él la tengo en el mismo paso o más adelante (o hecha).
+func reached(zone_id: String, host_quest: String, host_step: int) -> bool:
+	if (character.flags.get("visited_zones", []) as Array).has(zone_id):
+		return true
+	if host_quest == "" or not defs.has(host_quest):
+		return false
+	return is_done(host_quest) or (is_active(host_quest) and int(state(host_quest).get("step", 0)) >= host_step)
+
+
+## El anfitrión consiguió la bandera `flag` (un objeto de misión recogido, un jefe caído…):
+## me vale solo si el paso en el que estoy de alguna misión pide justo eso. True si la tomé.
+func share_flag(flag: String) -> bool:
+	if flag == "" or character.flags.has(flag):
+		return false
+	for id in active_ids():
+		var step := current_step(id)
+		var wanted := false
+		match String(step.get("type", "")):
+			"flag":
+				wanted = String(step.get("flag", "")) == flag
+			"collect":
+				if step.has("items"):
+					for item_id in step["items"]:
+						wanted = wanted or flag == "item_" + String(item_id)
+				else:
+					wanted = flag == "item_" + String(step.get("item", ""))
+		if wanted:
+			character.flags[flag] = true
+			quest_progressed.emit(id)
+			refresh()
+			return true
+	return false
+
+
 ## Entrega (paso turn_in): la llama la acción de diálogo quest_advance.
 func advance(id: String) -> bool:
 	if not is_active(id) or current_step(id).get("type", "") != "turn_in":

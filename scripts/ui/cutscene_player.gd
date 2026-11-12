@@ -374,6 +374,8 @@ func _default_inputs(from: int) -> void:
 
 
 func _finish() -> void:
+	skip_gate = Callable()
+	_skip_button.text = SKIP_TEXT
 	_default_inputs(_index)
 	_stop_voice()
 	for m in _movers:   # quien estaba caminando llega a su sitio
@@ -504,9 +506,27 @@ func _place(who: String, p: Vector2, dir := Vector2.ZERO) -> void:
 		npc["facing_override"] = Vector2(signf(dir.x) * 0.5, 1.0)
 
 
+## En grupo (T267), saltar es un voto: si `skip_gate` está puesta y devuelve false, la
+## escena no se salta todavía (quien la puso la saltará con `force_skip` cuando voten todos).
+var skip_gate := Callable()
+const SKIP_TEXT := "Saltar escena (Esc)"
+
+
+## Lo que dice el botón de saltar («Saltar escena · 1/2» mientras se vota).
+func set_skip_text(text: String) -> void:
+	_skip_button.text = text if text != "" else SKIP_TEXT
+
+
+func force_skip() -> void:
+	skip_gate = Callable()
+	skip()
+
+
 ## Saltar la escena entera (Esc, B del mando o el botón).
 func skip() -> void:
 	if not visible:
+		return
+	if skip_gate.is_valid() and not skip_gate.call():
 		return
 	_default_inputs(_index)
 	_index = _steps.size()

@@ -46,6 +46,56 @@ static func shared_experience(amount: int, level: int, zone_level: int) -> int:
 	return maxi(1, int(round(amount * maxf(XP_FLOOR, 1.0 - XP_CUT_PER_LEVEL * gap))))
 
 
+# --- Que no se pueda «remolcar» sin jugar (T267) ---
+
+## Tras tantos segundos sin pegar ni lanzar nada, la experiencia de las bajas de los demás
+## se queda en esta parte (las que haces tú, siempre enteras).
+const IDLE_AFTER := 20.0
+const IDLE_SHARE := 0.25
+## Diferencia de niveles entre dos jugadores a partir de la cual se avisa al juntarse.
+const LEVEL_WARNING := 8
+
+## Segundos que lleva sin hacer nada (pegar o lanzar).
+var idle := 0.0
+var _damage_seen := 0.0
+
+
+## Un paso de su reloj: `damage_total` es todo el daño que lleva hecho.
+func tick_effort(delta: float, damage_total: float) -> void:
+	if damage_total > _damage_seen + 0.5:
+		idle = 0.0
+	else:
+		idle += delta
+	_damage_seen = damage_total
+
+
+## Cuánto de la experiencia de una baja le toca según lo que lleva sin hacer nada.
+static func effort(idle_seconds: float, own_kill := false) -> float:
+	return 1.0 if own_kill or idle_seconds <= IDLE_AFTER else IDLE_SHARE
+
+
+## La experiencia que le toca de una baja: recortada si va muy por debajo de la zona y si
+## lleva un rato mirando.
+func earned_experience(amount: int, zone_level: int, own_kill: bool) -> int:
+	return maxi(1, roundi(shared_experience(amount, character.level, zone_level) * effort(idle, own_kill)))
+
+
+## El aviso al juntarse dos jugadores de niveles muy distintos ("" si no hace falta).
+## `mine` y `theirs`: los niveles; `their_name`: el otro.
+static func level_warning(mine: int, theirs: int, their_name: String) -> String:
+	if absi(mine - theirs) < LEVEL_WARNING:
+		return ""
+	if mine < theirs:
+		return "%s es nivel %d y tú %d: en zonas por encima de tu nivel ganarás menos experiencia, y casi nada si solo miras." % [their_name, theirs, mine]
+	return "%s es nivel %d y tú %d: en tus zonas ganará menos experiencia, y casi nada si solo mira." % [their_name, theirs, mine]
+
+
+## «Zona de nivel 30 y tú 12: recibirás el 10 % de la experiencia.» ("" si la recibe entera).
+static func zone_warning(level: int, zone_level: int) -> String:
+	var part := shared_experience(100, level, zone_level)
+	return "" if part >= 100 else "Esta zona es de nivel %d y tú %d: recibirás el %d %% de la experiencia." % [zone_level, level, part]
+
+
 # --- Caer y reanimar, y la dificultad con más jugadores (T259, lo decidido en T247) ---
 
 ## Un compañero vivo tiene que quedarse este tiempo a esta distancia para reanimar.

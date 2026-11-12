@@ -41,6 +41,14 @@ func _ready() -> void:
 	combat.report_received.connect(_on_report_received)
 	combat.zone_state_received.connect(_on_zone_state)
 	combat.event_use_requested.connect(_on_event_use)
+	combat.story_received.connect(_on_story)
+	combat.scene_started.connect(_on_scene_started)
+	combat.scene_ended.connect(_on_scene_ended)
+	combat.scene_votes_changed.connect(_on_scene_votes)
+	combat.scene_watch_changed.connect(_on_scene_watch)
+	combat.scene_vote_received.connect(_on_scene_vote)
+	world.enemies.enemy_killed.connect(_on_host_kill)
+	_warn_levels.call_deferred()
 	prompt = GroupPrompt.new()
 	add_child(prompt)
 	world.team_report.connect(func(lines: Array) -> void: combat.send_report(lines))
@@ -61,6 +69,8 @@ func _unlink() -> void:
 			[combat.reward_received, _on_reward_received], [combat.party_received, _on_party_received], [combat.cast_seen, _on_cast_seen],
 			[combat.ready_changed, _on_ready_changed], [combat.lobby_received, _on_lobby_received], [combat.report_received, _on_report_received],
 			[combat.zone_state_received, _on_zone_state], [combat.event_use_requested, _on_event_use],
+			[combat.story_received, _on_story], [combat.scene_started, _on_scene_started], [combat.scene_ended, _on_scene_ended],
+			[combat.scene_votes_changed, _on_scene_votes], [combat.scene_watch_changed, _on_scene_watch], [combat.scene_vote_received, _on_scene_vote],
 			[session.roster_changed, _on_roster_changed]]:
 		if (sig[0] as Signal).is_connected(sig[1]):
 			(sig[0] as Signal).disconnect(sig[1])
@@ -90,6 +100,15 @@ func on_zone_changed() -> void:
 		combat.attend(world.enemies, world.character.to_dict())
 		world._ensure_markers()   # las barras de vida de los demás (T259)
 		world.zone.events.use_requested.connect(_on_use_requested)
+		_watching = false
+		if not _in_ladder():
+			# T267: qué me cuenta y qué no en esta zona.
+			var cut := PartyMember.zone_warning(world.character.level, world.enemies.area_level)
+			if cut != "":
+				world.ui.hud.flash(cut, Color("e0a060"), 4.0)
+			if world.remote_ahead:
+				stats["ahead"] = int(stats.get("ahead", 0)) + 1
+				world.ui.log_event("Vas por delante de tu historia: aquí no avanzan tus misiones ni se apuntan zonas.", Color("c08aff"))
 		return
 	if combat.mirror != null:
 		_declined = combat.open_key   # salí yo (portal, caída): no me vuelve a meter solo
@@ -97,9 +116,14 @@ func on_zone_changed() -> void:
 		_drop_puppets()   # las copias de los demás se quedan en el combate
 	if _hosting_here():
 		combat.players_provider = _player_states
+		var progress: Dictionary = world.story_before
+		_flags_seen = {}
+		for key in world.character.flags:
+			_flags_seen[key] = true   # T267: solo se comparte lo que consiga desde ahora
+		_scene_on = false
 		combat.host_begin(world.enemies, "%s:%d" % [world.zone.id, world.zone._seed_base],
 			{"from": String(world.zone.def.get("waves_mode", {}).get("from", "")), "level": int(world.zone.def.get("level", 1)), "seed": world.zone._seed_base,
-			"zone": world.zone.id, "entry": world.last_entry,
+			"zone": world.zone.id, "entry": world.last_entry, "quest": String(progress["quest"]), "step": int(progress["step"]),
 			"mechanic": {"main": String(world.zone.mechanic.get("main", "")), "minor": String(world.zone.mechanic.get("minor", ""))}})
 		_drop_puppets()   # (los de la zona anterior: quien me siga vuelve a entrar)
 	elif combat.source != null:
@@ -110,6 +134,7 @@ func on_zone_changed() -> void:
 
 
 func _on_roster_changed() -> void:
+	_warn_levels()
 	if not session.active():
 		_drop_puppets()
 		if world.remote_guest and world.zone != null and world.zone.id == Ladder.ZONE_ID:
@@ -320,6 +345,7 @@ func _physics_process(_delta: float) -> void:
 	_process_down(_delta)
 	_share_lobby(_delta)
 	_share_zone(_delta)
+	_share_story(_delta)
 	_watch_quality(_delta)
 	# (Invitado libre en un campamento) Por si la pregunta no se pudo hacer en su momento (una escena, un diálogo).
 	_follow_check -= _delta
@@ -427,6 +453,179 @@ func _go(zone_id: String, reason: String) -> void:
 		world.player.refill()
 		world.ui.hide_death()
 	world.travel_to.call_deferred(zone_id, "waypoint")
+
+
+# --- La historia en grupo: misiones, escenas y niveles (T267) ---
+
+var _flags_seen := {}
+var _story_time := 0.0
+## (Anfitrión) Quién está viendo la escena en curso y quién ha votado saltarla (1 = yo).
+var _watchers := {}
+var _votes := {}
+var _scene_on := false
+## (Invitado) Estoy viendo una escena del anfitrión.
+var _watching := false
+var _level_warned := {}
+
+
+## (Anfitrión) Lo que consigo en mi historia y puede valerle a quien va por la misma misión:
+## las banderas nuevas de mi personaje (objetos de misión, jefes caídos, lo que deja una
+## escena). Cada invitado decide si le vale: solo si el paso en el que está pide justo eso.
+func _share_story(delta: float) -> void:
+	if not _hosting_here() or _in_ladder():
+		return
+	_story_time -= delta
+	if _story_time > 0.0:
+		return
+	_story_time = 0.5
+	var flags: Dictionary = world.character.flags
+	var sent := 0
+	for key in flags:
+		if _flags_seen.has(key):
+			continue
+		_flags_seen[key] = true
+		if key is String and flags[key] is bool and flags[key] and sent < 20 and not combat.attendees.is_empty():
+			combat.send_story({"t": "flag", "flag": key})
+			sent += 1
+
+
+func _on_host_kill(rarity: int, _xp: int, _pos: Vector2, type_id: String) -> void:
+	if _hosting_here() and not _in_ladder() and not combat.attendees.is_empty():
+		combat.send_story({"t": "kill", "zone": world.zone.id, "rarity": rarity, "type": type_id})
+
+
+## (Invitado) Algo de la historia del anfitrión: me vale si voy por la misma misión.
+func _on_story(event: Dictionary) -> void:
+	if not world.remote_guest or _in_ladder() or world.remote_ahead:
+		return
+	match String(event["t"]):
+		"kill":
+			if String(event["zone"]) == world.zone.id:
+				world.quests.notify_kill(world.zone.id, int(event["rarity"]), String(event["type"]))
+				stats["story_kills"] = int(stats.get("story_kills", 0)) + 1
+		"flag":
+			if world.quests.share_flag(String(event["flag"])):
+				stats["story_flags"] = int(stats.get("story_flags", 0)) + 1
+				world.ui.hud.flash("Tu misión avanza con la del grupo.", Color("ffd84a"))
+				world._mark_dirty()
+
+
+## (Lo llama el mundo) Empiezo una escena: quien está conmigo la ve a la vez, y saltarla se vota.
+func scene_started(id: String) -> void:
+	if not _hosting_here() or _in_ladder() or combat.attendees.is_empty():
+		return
+	var progress: Dictionary = world.quests.main_progress()
+	_scene_on = true
+	_watchers = {}
+	_votes = {}
+	combat.send_scene(id, String(progress["quest"]), int(progress["step"]))
+	world.ui.cutscene.skip_gate = func() -> bool: return _vote(1)
+
+
+func scene_finished() -> void:
+	if world.remote_guest:
+		if _watching:
+			_watching = false
+			combat.send_scene_watch(false)
+		return
+	if _scene_on:
+		_scene_on = false
+		combat.send_scene_end()
+
+
+## Un voto para saltar. True si con él ya han votado todos los que la ven (y entonces se salta).
+func _vote(id: int) -> bool:
+	_votes[id] = true
+	var total := 1 + _watchers.size()
+	var votes := 0
+	for who in [1] + _watchers.keys():
+		votes += 1 if _votes.has(who) else 0
+	if votes >= total:
+		return true
+	combat.send_scene_votes(votes, total)
+	world.ui.cutscene.set_skip_text(skip_text(votes, total))
+	return false
+
+
+static func skip_text(votes: int, total: int) -> String:
+	return "Saltar escena · %d de %d" % [votes, total]
+
+
+func _on_scene_watch(id: int, watching: bool) -> void:
+	if not _scene_on:
+		return
+	if watching:
+		_watchers[id] = true
+	else:
+		_watchers.erase(id)
+		_votes.erase(id)
+		# Quizá el que faltaba por votar era él.
+		if _votes.has(1) and world.ui.cutscene.is_playing() and _vote(1):
+			world.ui.cutscene.force_skip()
+
+
+func _on_scene_vote(id: int) -> void:
+	if _scene_on and _watchers.has(id) and world.ui.cutscene.is_playing():
+		_votes[id] = true
+		if _votes.has(1) and _vote(1):
+			world.ui.cutscene.force_skip()
+		else:
+			var total := 1 + _watchers.size()
+			var votes := 0
+			for who in [1] + _watchers.keys():
+				votes += 1 if _votes.has(who) else 0
+			combat.send_scene_votes(votes, total)
+			world.ui.cutscene.set_skip_text(skip_text(votes, total))
+
+
+## (Invitado) El anfitrión empieza una escena. La veo si ya la vi o si voy por su misma
+## historia; si no, no (sería destriparme lo que viene) y se me dice.
+func _on_scene_started(id: String, quest: String, step: int) -> void:
+	if not world.remote_guest or _in_ladder():
+		return
+	var seen: Dictionary = world.character.flags.get(Journal.SEEN_FLAG, {}) if world.character.flags.get(Journal.SEEN_FLAG) is Dictionary else {}
+	# (Si entré a esta zona yendo a su par, sus escenas de aquí también son las mías.)
+	var mine := seen.has(id) or not world.remote_ahead or world.quests.reached("", quest, step)
+	var host_name := String(session.roster.get(1, {}).get("name", "El anfitrión"))
+	if mine and world.watch_cutscene(id, scene_finished):
+		_watching = true
+		stats["scenes_watched"] = int(stats.get("scenes_watched", 0)) + 1
+		combat.send_scene_watch(true)
+		world.ui.cutscene.skip_gate = func() -> bool:
+			combat.send_scene_vote()
+			world.ui.cutscene.set_skip_text("Saltar escena · has votado")
+			return false
+	else:
+		stats["scenes_hidden"] = int(stats.get("scenes_hidden", 0)) + 1
+		world.ui.hud.flash("%s está viendo una escena de su historia. Tú aún no has llegado ahí: espera un momento." % host_name, Color("c08aff"))
+
+
+func _on_scene_ended() -> void:
+	if _watching and world.ui.cutscene.is_playing():
+		world.ui.cutscene.force_skip()   # (termina aquí también: el grupo sigue a la vez)
+
+
+func _on_scene_votes(votes: int, total: int) -> void:
+	stats["votes_seen"] = votes
+	if _watching and world.ui.cutscene.is_playing():
+		world.ui.cutscene.set_skip_text(skip_text(votes, total))
+
+
+## Aviso al juntarse con alguien de un nivel muy distinto (una vez por jugador).
+func _warn_levels() -> void:
+	if not session.active():
+		_level_warned.clear()
+		return
+	var mine := world.character.level
+	for id in session.roster:
+		if id == session.my_id() or _level_warned.has(id):
+			continue
+		_level_warned[id] = true
+		var text := PartyMember.level_warning(mine, int(session.roster[id].get("level", mine)), String(session.roster[id].get("name", "Tu compañero")))
+		if text != "":
+			world.ui.hud.flash(text, Color("e0a060"), 5.0)
+			world.ui.log_event(text, Color("e0a060"))
+			stats["level_warnings"] = int(stats.get("level_warnings", 0)) + 1
 
 
 ## (Anfitrión) Cómo están los sucesos de la zona, para quien está conmigo.
@@ -681,6 +880,24 @@ var _bot_report := {"kills": 0, "mirror_max": 0, "min_life": 1.0, "in_arena": fa
 var _bot_story := false
 
 
+var _bot_scene := ""
+var _bot_scene_hold := false
+var _bot_scene_at := 0.0
+
+
+## Una escena cualquiera que no cambie nada al acabar ni pida escribir (para probar que se
+## ve a la vez y se salta por votación).
+func _bot_pick_scene() -> String:
+	var ids: Array = GameData.cutscenes.keys()
+	ids.sort()
+	for id in ids:
+		var data: Dictionary = GameData.cutscenes[id]
+		var steps: Array = data.get("steps", [])
+		if (data.get("on_finish", {}) as Dictionary).is_empty() and steps.size() >= 2 and not steps.any(func(s: Variant) -> bool: return s is Dictionary and s.has("input")):
+			return String(id)
+	return ""
+
+
 ## Las dos primeras zonas de la historia de este acto a las que puede ir el grupo.
 func _bot_story_zones(town: String) -> Array:
 	var ids: Array = []
@@ -711,6 +928,27 @@ func _bot_story_tick(town: String) -> void:
 		if not world.zone.safe and not seen.has(here):
 			seen.append(here)
 			_bot_report["zones"] = seen
+		# T267: con el invitado dentro, una escena; voto saltarla y espero a que vote él.
+		if _bot_scene == "" and not puppets.is_empty() and not world.zone.safe:
+			_bot_scene = _bot_pick_scene()
+			if _bot_scene != "":
+				_bot_scene_hold = true
+				_bot_scene_at = _bot_time
+				world.play_cutscene(_bot_scene)
+		elif _bot_scene_hold:
+			var playing: bool = world.ui.cutscene.is_playing()
+			if not playing:
+				_bot_scene_hold = false
+				_bot_report["scene_done"] = 1
+			elif _bot_time - _bot_scene_at > 8.0:
+				_bot_scene_hold = false
+				_bot_report["scene_timeout"] = 1
+				world.ui.cutscene.force_skip()
+			elif _bot_time - _bot_scene_at > 1.5 and not _votes.has(1):
+				_bot_report["scene_watchers"] = _watchers.size()
+				world.ui.cutscene.skip()
+				_bot_report["skip_waited"] = 1 if world.ui.cutscene.is_playing() else 0
+			return
 		for id in puppets:   # que el invitado aguante toda la prueba
 			var other: Player = puppets[id]
 			if is_instance_valid(other) and other.is_alive() and other.life < other.max_life() * 0.3:
@@ -724,6 +962,13 @@ func _bot_story_tick(town: String) -> void:
 		if prompt.showing():
 			prompt.accept()
 			return   # (acabo de cambiar de zona: lo demás, en el siguiente paso)
+		_bot_scene_hold = _watching
+		if _watching and world.ui.cutscene.is_playing():
+			# (Voto cuando veo que el anfitrión ya votó: así se comprueba que su voto solo no basta.)
+			if int(stats.get("votes_seen", 0)) >= 1 and not bool(_bot_report.get("voted", false)):
+				_bot_report["voted"] = true
+				world.ui.cutscene.skip()   # mi voto: con el del anfitrión, se salta
+			return
 		if world.remote_guest and not _in_ladder():
 			var seen: Array = _bot_report.get("zones", [])
 			if not seen.has(here):
@@ -785,7 +1030,7 @@ func _process(delta: float) -> void:
 	var town := String(GameData.act.get("town", "campamento"))
 	if _bot_time < 0.5:
 		return
-	if world.ui.cutscene.visible:
+	if world.ui.cutscene.visible and not (_bot_scene_hold or _watching):
 		world.ui.cutscene.call("_finish")
 	if world.ui.dialogue_box.visible:
 		world.ui.dialogue_box.close()

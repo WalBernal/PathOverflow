@@ -80,7 +80,14 @@ if ($a -and $i -and $Historia) {
 	if ($i.casts_sent -lt 3 -or $a.casts_run -lt 3) { $fallos += "las habilidades del invitado no llegaron al anfitrion ($($i.casts_sent) enviadas, $($a.casts_run) ejecutadas)" }
 	if ($a.rewards_sent -lt 1 -or $i.rewards_got -lt 1 -or $i.xp_got -le 0) { $fallos += "al invitado no le llego su parte de las bajas" }
 	if ($a.events -gt 0 -and $i.zone_states -lt 1) { $fallos += "al invitado no le llegaron los sucesos de la zona" }
-	if ($a.end_zone -ne $a.town) { $fallos += "el anfitrion no volvio al campamento" }
+	# T267: una escena con el invitado dentro: la ven los dos y se salta cuando votan los dos.
+	Write-Host ("escena: el anfitrion la acabo: {0} (se le acabo el tiempo: {1}); la veia {2} invitado(s); su voto solo no la salto: {3}; el invitado vio {4} (oculta {5}) y voto: {6}; por delante de su historia: {7}; bajas de mision compartidas: {8}" -f `
+		$a.scene_done, $a.scene_timeout, $a.scene_watchers, $a.skip_waited, $i.scenes_watched, $i.scenes_hidden, $i.voted, $i.ahead, $i.story_kills)
+	if ($a.scene_done -ne 1 -or $a.scene_timeout -eq 1) { $fallos += "la escena del anfitrion no termino por votacion" }
+	if ($a.scene_watchers -ne 1 -or $i.scenes_watched -lt 1) { $fallos += "el invitado no vio la escena del anfitrion" }
+	if ($a.skip_waited -ne 1) { $fallos += "el voto del anfitrion solo salto la escena (tenia que esperar al invitado)" }
+	if (-not $i.voted) { $fallos += "el invitado no voto saltar la escena" }
+	if ($i.ahead) { $fallos += "el invitado, que va por la misma historia, fue tratado como si fuera por delante" }	if ($a.end_zone -ne $a.town) { $fallos += "el anfitrion no volvio al campamento" }
 	if ($i.end_zone -ne $i.town -or $i.remote) { $fallos += "el invitado no volvio al campamento con el anfitrion (acabo en $($i.end_zone))" }
 	if ($i.saved_zone -ne $i.town) { $fallos += "al invitado se le guardo la zona del anfitrion como su sitio ($($i.saved_zone))" }
 } elseif ($a -and $i) {

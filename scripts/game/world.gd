@@ -94,6 +94,7 @@ func add_puppet(p_character: CharacterData, at: Vector2) -> Player:
 	member.generator = ItemGenerator.new(GameData.items, Sim.derive())
 	_begin_member_visit(member)
 	members.append(member)
+	theirs.skill_used.connect(func(_index: int) -> void: member.idle = 0.0)   # T267: lanzar también cuenta como jugar
 	other.died.connect(_on_other_died.bind(member))
 	_ensure_markers()
 	_apply_party_difficulty()
@@ -165,7 +166,34 @@ func enter_remote_zone(info: Dictionary) -> bool:
 	_remote_pending = true
 	_forced_seed = int(info.get("seed", 0))
 	_remote_mechanic = (info.get("mechanic", {}) as Dictionary).duplicate() if info.get("mechanic") is Dictionary else {}
+	# T267: ¿voy por la misma historia que el anfitrión (o ya pasé por aquí)? Si no, voy «por delante»: no me avanza nada.
+	remote_ahead = not quests.reached(id, String(info.get("quest", "")), int(info.get("step", 0)))
 	travel_to(id, String(info.get("entry", "")))
+	return true
+
+
+## Por dónde iba mi historia justo antes de entrar en esta zona ({quest, step}). Es lo que
+## el anfitrión le cuenta a quien le sigue: quien iba a su par antes de entrar, va con él
+## (al entrar, la misión del anfitrión puede haber avanzado ya un paso).
+var story_before := {"quest": "", "step": 0}
+
+
+## (Invitado) Estoy en una zona de la historia del anfitrión a la que yo aún no he llegado:
+## aquí no avanzan mis misiones, ni se apuntan zonas o waypoints, ni veo sus escenas.
+var remote_ahead := false
+
+
+## (Invitado, T267) Veo una escena de la partida del anfitrión: solo se mira; lo que la
+## escena cambia en la historia llega por las misiones compartidas. False si no se pudo.
+func watch_cutscene(id: String, done := Callable()) -> bool:
+	var data: Dictionary = GameData.cutscenes.get(id, {})
+	if data.is_empty() or ui.cutscene.is_playing():
+		return false
+	player.stop_auto_move()
+	Journal.mark_seen(character.flags, id)
+	ui.play_cutscene(data, func() -> void:
+		if done.is_valid():
+			done.call())
 	return true
 
 
@@ -284,7 +312,7 @@ func _on_other_died(m: PartyMember) -> void:
 ## La parte de una baja que es de un jugador que no es el local: su experiencia, sus
 ## cargas, su racha y **su** botín, tirado con sus dados (no cae en mi suelo).
 func _kill_for_other(m: PartyMember, rarity: int, experience: int, pos: Vector2) -> void:
-	var xp := PartyMember.shared_experience(experience, m.character.level, enemies.area_level)
+	var xp := m.earned_experience(experience, enemies.area_level, m.player == enemies.last_killer)   # T267: según su nivel y lo que juega
 	m.character.add_experience(xp)
 	m.experience += xp
 	m.kills += 1
@@ -623,6 +651,10 @@ func _process(delta: float) -> void:
 	_measure_fps(delta)
 	_update_streak()
 	_update_downed(delta)
+	if members.size() > 1:   # T267: quién está jugando y quién mirando
+		for m in members:
+			if is_instance_valid(m.player):
+				m.tick_effort(delta, enemies.damage_of(m.player))
 	_since_save += delta
 	if (_dirty and _since_save >= AUTOSAVE_DELAY) or _since_save >= AUTOSAVE_INTERVAL:
 		save_now()
@@ -743,6 +775,7 @@ func travel_to(zone_id: String, entry := "") -> void:
 		card.subtitle = ("Acto %s  ·  " % def["act"] if def.has("act") else "") + ("Nivel de zona %d" % int(def.get("level", 1)))
 		card.style = String(def.get("style", ""))
 		add_child(card)
+	story_before = quests.main_progress() if quests != null else {"quest": "", "step": 0}   # T267: por dónde iba al llegar
 	if not _challenge.is_empty():
 		_fail_challenge("Has salido de la zona: la prueba de estrés se cancela.")
 	if not _waves.is_empty():
@@ -874,9 +907,13 @@ func travel_to(zone_id: String, entry := "") -> void:
 
 	# T266: de invitado en una zona de la historia de otro no avanza nada mío (ni dónde me
 	# quedé, ni zonas visitadas, ni misiones): lo de las misiones en grupo es T267.
+	# T267: salvo que vaya por la misma historia que él (o ya hubiera pasado por aquí): entonces
+	# la zona cuenta como visitada y mis misiones avanzan; dónde me quedé sigue siendo mi campamento.
 	var visiting := _remote_key != ""
+	var ahead := visiting and remote_ahead
 	if not visiting:
 		character.flags["zone"] = zone.id
+	if not ahead:
 		var visited: Array = character.flags.get("visited", [])   # para los nombres del mapa de waypoints (T126)
 		if not visited.has(zone.id):
 			visited.append(zone.id)
@@ -893,7 +930,7 @@ func travel_to(zone_id: String, entry := "") -> void:
 			ui.world_map.explored = mine.duplicate()
 			ui.world_map.queue_redraw()
 	_announce_mechanic()
-	if not visiting:
+	if not ahead:
 		quests.notify_zone(zone.id)
 	_mark_dirty()
 	Sfx.ambient(String(zone.def.get("style", "ruins")))
@@ -1020,10 +1057,14 @@ func play_cutscene(id: String) -> void:
 	enemies.frozen = true
 	Journal.mark_seen(character.flags, id)   # para el diario del egresado (T225)
 	ui.play_cutscene(data, func() -> void: _on_cutscene_finished(data.get("on_finish", {})))
+	if net_link != null:
+		net_link.scene_started(id)   # T267: el grupo la ve a la vez
 
 
 func _on_cutscene_finished(on_finish: Dictionary) -> void:
 	enemies.frozen = false
+	if net_link != null:
+		net_link.scene_finished()
 	if on_finish.has("set_flag"):
 		character.flags[on_finish["set_flag"]] = true
 		quests.refresh()
@@ -1745,8 +1786,8 @@ func _grant_town_waypoints(start_zone: String) -> void:
 
 
 func _discover_waypoint() -> void:
-	if _remote_key != "":
-		return   # de invitado no se descubren waypoints de la historia de otro (T267)
+	if _remote_key != "" and remote_ahead:
+		return   # de invitado, por delante de mi historia, no se descubren waypoints (T267)
 	var found: Array = character.flags.get("waypoints", [])
 	if not found.has(zone.id):
 		found.append(zone.id)
@@ -2238,7 +2279,7 @@ func _on_enemy_killed(rarity: int, experience: int, pos: Vector2, type_id: Strin
 			else:
 				_kill_for_other(m, rarity, experience, pos)
 	if mine:
-		character.add_experience(PartyMember.shared_experience(experience, character.level, enemies.area_level) if group else experience)
+		character.add_experience(members[0].earned_experience(experience, enemies.area_level, player == enemies.last_killer) if group else experience)
 		character.flags["stat_kills"] = int(character.flags.get("stat_kills", 0)) + 1
 		_check_achievements()
 		var patch := Crafting.roll_drop(rarity, _rng)
