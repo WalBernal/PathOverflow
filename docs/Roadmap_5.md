@@ -374,6 +374,34 @@ Origen: Claude
 ### [x] T273 · Versión 6.1.0 · S 🛑
 Origen: usuario
 
+## Fase 58 — Mapas a la medida del grupo (versión 6.2.0)
+
+Pedido por el usuario tras jugar la historia en grupo: con dos o más jugadores los pasillos se sienten muy chicos y los espacios, limitados. Hoy `ZoneLayout` no sabe cuántos juegan: los pasillos entre salas miden 2 celdas (160 px), los que unen puntos clave 3, el paso del rodeo 5, y la cueva deja gargantas de 1 celda.
+
+### [ ] T274 · El generador conoce el tamaño del grupo · M
+Origen: usuario
+- `ZoneLayout.generate(def, semilla, jugadores)`. Con 1 jugador, **el mapa de cada semilla es idéntico al de hoy** (prueba celda a celda contra el generador actual). Con 2 o más:
+  - Salas y pasillos: pasillos de 2 → 4 celdas (5 con 3-4 jugadores) y salas más grandes (de 6-13 × 5-9 a 8-16 × 7-12).
+  - Pasillos entre puntos clave: de 3 → 5 celdas. Paso del rodeo: de 5 → 8.
+  - Racks: calles más anchas y más claros «para pelear». Plaza: menos islas y más separadas.
+  - Cueva: una pasada que ensancha toda garganta de menos de 4 celdas.
+  - La zona crece (≈ +15 % de lado con 2, hasta +30 % con 4) para que lo ancho no se coma las salas ni los rincones.
+- Garantía con prueba: en grupo, entre dos puntos clave cualesquiera hay un camino por el que cabe un círculo de 2 celdas de radio (320 px de ancho libre), en 200 semillas por plantilla. Y lo de siempre (`check()`): todo alcanzable, salidas lejos de la entrada.
+- El tamaño del grupo se fija **al crear la zona** y viaja con la semilla: el invitado y quien llega tarde generan el mismo mapa, y no cambia aunque alguien entre o salga a mitad. Se guarda con la instancia, para que volver a una zona ya visitada no la cambie.
+- `capture_screens -- semillas` con la misma semilla en solitario y en grupo, lado a lado, de las cuatro plantillas (`docs/capturas/estetica/274_*.png`).
+
+### [ ] T275 · Lo que va dentro del mapa ancho · M
+Origen: usuario
+- Que lo ancho no quede vacío ni se vuelva a estrechar: las manadas se reparten por la superficie nueva (misma densidad por celda que en solitario, sobre el ajuste por jugadores que ya existe), y los obstáculos y el decorado no taponan los pasillos (ancho libre medido **después** de colocarlos).
+- Los enemigos usan el ancho: rodean en vez de hacer cola en fila. La cámara y el minimapa siguen leyéndose con la zona más grande.
+- Mecánicas de zona, salas temáticas, rincón del tesoro y eventos: caben y siguen alcanzables en las zonas de grupo de los cuatro actos (`-Zonas` con una por estilo).
+- Que no se haga larga: el paseo de la entrada a la salida no crece más de un 20 % respecto a solitario (prueba). En el perfil de celular, la zona más grande de grupo no baja los FPS de la medida actual.
+- `dos_historia` y `dos_jefe` siguen en `[OK]`.
+
+### [ ] T276 · Versión 6.2.0 · S 🛑
+Origen: usuario
+- Prueba del usuario con otra persona: las mismas zonas donde se sintió estrecho. `docs/prueba_celular_6.2.md` con qué mirar (pasillos, salas, cueva, y si ahora queda vacío o largo).
+
 ## Después de la 6.1 (sin cola todavía)
 
 Ideas grandes que este roadmap deja preparadas y que se pasan a tareas cuando el usuario las elija:
@@ -445,6 +473,27 @@ Ideas que no están en la cola. Se pasan a tareas cuando el usuario las elija.
 - Mascotas cosméticas que siguen al jugador (reutilizando el motor de T200).
 - Aspecto de armas y atuendos independiente de las cifras (transfiguración).
 
+### En grupo (propuestas del 12-11-2026)
+- **Combos entre jugadores**: los estados de uno potencian las habilidades del otro (mojado + descarga, marcado + crítico), con su aviso «¡Combo!».
+- **Habilidades de apoyo**: curar, escudar o acelerar a un compañero apuntándole; hoy todo es daño propio.
+- **Mecánicas que piden a dos**: dos interruptores a la vez, escoltar un paquete, defender un servidor mientras el otro lo repara. Solo salen en grupo.
+- **Encontrarse**: flecha hacia el compañero fuera de pantalla, marcar un punto en el minimapa e «Ir con…» desde un waypoint.
+- **Resumen de zona del grupo**: daño, reanimaciones, botín y un «mejor commit» al terminar.
+- **Mirar al compañero al caer**: la cámara sigue a quien queda vivo en vez de quedarse sobre tu cuerpo.
+- **Severidad elegible**: el anfitrión sube la dificultad de la historia (P3 → P0) a cambio de mejor botín.
+- **Incidente mayor**: un jefe opcional pensado para 3-4, con fases que obligan a repartirse.
+- **Duelo amistoso** en el campamento y **carrera de incidente** (dos equipos, misma semilla).
+- **Partidas abiertas**: lista pública de salas para quien no tiene con quién (pide moderación y denunciar).
+- **Calidad de la conexión a la vista**: latencia de cada uno en «Jugar con alguien» y aviso cuando va mal.
+- **Primera vez en grupo**: una guía corta de dos minutos (reanimar, frases, intercambio, botín de cada uno).
+
+### Para llegar a más gente
+- **Mando** en PC y en Android.
+- **Inglés** (textos; las voces, con subtítulos), paso previo a Google Play.
+- **Accesibilidad**: modo para daltonismo, texto más grande en combate, vibración, menos destellos.
+- **«Enviar informe»** desde la pausa: registro y datos del dispositivo en un archivo para compartir, sin cuenta.
+- **Tickets del día**: tres encargos diarios cortos con recompensa.
+
 ### Técnica
 - Capturas automáticas de pantallas clave para detectar cambios visuales sin querer.
 - Medidor de FPS por pantalla en las pruebas del perfil de celular.
@@ -511,3 +560,4 @@ Ideas que no están en la cola. Se pasan a tareas cuando el usuario las elija.
 - 2026-11-12 · T272 · Reconectar. **Invitado**: si se corta la conexión (o el anfitrión lleva 10 s sin contestar: la wifi que se va sin avisar), la sesión ya no se da por perdida: pasa a «reconectando» y vuelve a llamar a la misma partida cada 3 s durante un minuto (`NetSession.RECONNECTING`, `link_lost`, `link_restored`). Mientras tanto **el invitado se queda donde está** (su zona, su botín en el suelo, su experiencia, que ya eran suyos y se guardan al momento) con el aviso «Conexión perdida. Reconectando… 42 s»; al volver, si el anfitrión sigue en ese combate, se reengancha sin moverse («De vuelta en la partida, donde estabas»); si el anfitrión ya está en otra zona, lo de siempre («¿Vamos?» o a su campamento). Pasado el minuto, como antes: a su campamento con lo ganado. El anfitrión quita de la lista a un invitado que lleva 15 s sin dar señales (si era solo un corte, vuelve a entrar solo). Por internet se presenta otra vez al repetidor con la sesión de la cuenta. **Si se cae el anfitrión**: a uno de los que quedan (el mismo para todos) le sale «Se perdió a …. ¿Sigues tú como anfitrión? El grupo se reúne en tu campamento.» («Seguir yo» / «Esperar»), en cuanto el repetidor dice que la sala ya no existe o, si no se sabe, a los 15 s; si acepta, vuelve a su campamento con lo ganado y reabre la partida (por internet, con el mismo código; en la wifi, los demás lo encuentran por su anuncio), y los demás, que seguían llamando, entran con él y se reúnen en el campamento. Desde ahí sigue la historia del nuevo anfitrión por waypoint. Un anfitrión que **cierra a propósito** se despide (`_bye`): nadie se queda un minuto intentando volver. «Jugar con alguien» enseña «Reconectando…» con «Dejar de intentarlo». **Repetidor** (`tools/repetidor/servidor.js`): los juegos mandan una señal de vida cada 3 s; una cuenta que vuelve sustituye a su conexión anterior si lleva 8 s callada (antes se la rechazaba como «repetida» hasta un minuto), y si quien se quedó colgado es el anfitrión, otro puede reabrir la sala con el mismo código (solo si ese anfitrión mandaba señales de vida: uno de una versión anterior no pierde su sala por estar callado). Pruebas: repetidor (`prueba.js`), red (corte y vuelta a la misma partida, invitado callado, anfitrión callado, anfitrión caído con relevo y el otro entrando con él, cierre a propósito, minuto agotado) y dos juegos de verdad (`prueba_dos_juegos.ps1 -Reconectar`, nuevo chequeo «dos_reconectar»): el invitado vuelve a su zona en 0,6 s, le siguen llegando el combate y los premios, y al caerse el anfitrión de verdad lo releva y acaba de anfitrión en su campamento. Detalle en `docs/red_combate.md`. **Pendiente del visto bueno del usuario:** subir el repetidor nuevo a la rama `repetidor` (Render lo despliega y corta las partidas en curso). Hasta entonces, por internet: volver tras un corte funciona si el repetidor ya notó la desconexión, pero si la conexión vieja se quedó colgada (lo típico al pasar de wifi a datos) rechaza la vuelta como «repetida» hasta que la descarta, que puede pasar del minuto; y el relevo del anfitrión solo funciona si su caída cerró la sala. **Corto respecto a lo pedido:** «seguir desde el último waypoint» es volver al campamento del nuevo anfitrión y seguir su historia, no retomar la zona donde estaba el grupo; lo que el anfitrión reparte mientras estás cortado (experiencia y botín de esas bajas) no llega; el relevo se ofrece a uno solo: si dice que no o también se cayó, la partida termina al minuto. **Sin probar:** a mano; el paso de wifi a datos en un celular de verdad (aquí el corte es simulado); por internet con cuentas reales y el repetidor nuevo; el relevo en la wifi entre dispositivos distintos (encontrar al nuevo anfitrión por su anuncio solo está probado en un equipo, donde no hace falta); con tres o cuatro jugadores de verdad.
 - 2026-11-12 · T273 · Con el visto bueno del usuario («Sí, las dos. Luego continuas en /loop»): **repetidor nuevo subido** a la rama `repetidor` (`8bcd8a1..5662788`, avance directo, sacado con `git subtree split`; la rama del juego no se subió) y desplegado solo por Render («Deploy live for 5662788» en su panel; su página responde «Solo con cuenta.»); y **versión 6.1.0 publicada**: APK (código 46, misma clave; lleva `REQUEST_INSTALL_PACKAGES`) y `latest.json` en la release `v6.1.0` de WalBernal/PathOverflow (comprobado desde fuera que `latest.json` dice 6.1.0), y Windows rehecho (`build/PathOverflow.exe` y el instalador). Guía: `docs/prueba_celular_6.1.md`. **🛑 Pendiente del usuario:** la prueba de la 6.1 (y siguen las de la 5.4 y la 6.0). Toda la fase 57 se probó solo con juegos en este PC y pilotos automáticos: nada a mano, nada entre dos dispositivos, el corte de conexión es simulado, nadie ha reconectado por internet con una cuenta de verdad y nadie ha escuchado las 16 tomas de voz de las frases. Con esto la cola del Roadmap 5 queda vacía.
 - 2026-11-10 · — · Llenada la cola a petición del usuario: fases 48-57 (T233-T273), de las ventanas con el estilo del juego (4.6) a las cuentas con partida en la nube (5.0-5.1) y el cooperativo en línea (5.2-6.1). Tres decisiones del usuario marcadas 🛑: servicio de cuentas (T236), diseño del cooperativo (T247) y conexión por internet (T262).
+- 2026-11-12 · — · A petición del usuario: fase 58 en la cola (T274-T276, mapas generados más anchos y más grandes cuando juegan dos o más; el generador hoy no sabe cuántos juegan) y 17 ideas nuevas en el banco («En grupo» y «Para llegar a más gente»), sin cola hasta que el usuario elija.
