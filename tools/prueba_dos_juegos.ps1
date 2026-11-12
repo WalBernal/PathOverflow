@@ -7,7 +7,8 @@
 # Sale con código 1 si algo falla. La salida de cada juego queda en %TEMP%\path_overflow_checks\.
 #   -Repetidor: los dos juegos no se conectan entre sí sino a través del repetidor de internet
 #   (tools/repetidor/servidor.js, que se arranca aquí en este equipo con Node): T262.
-param([int]$Segundos = 30, [string]$MalaRed = "", [switch]$Repetidor)
+#   -RepetidorUrl wss://…: lo mismo, pero por un repetidor que ya está en internet.
+param([int]$Segundos = 30, [string]$MalaRed = "", [switch]$Repetidor, [string]$RepetidorUrl = "")
 
 $godot = $env:GODOT
 if (-not $godot) {
@@ -31,6 +32,10 @@ if ($Repetidor) {
 	$relay = Start-Process node -ArgumentList ('"' + (Join-Path $PSScriptRoot "repetidor\servidor.js") + '"') -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $out "dos_repetidor.txt") -RedirectStandardError (Join-Path $out "dos_repetidor.txt.err")
 	Start-Sleep -Seconds 1
 	$relayArgs = @("repetidor=ws://127.0.0.1:$puerto", "sala=PRUEBA-$(Get-Random -Maximum 999)")
+	$hostArgs += $relayArgs
+	Write-Host "por el repetidor: $($relayArgs -join ' ')"
+} elseif ($RepetidorUrl -ne "") {
+	$relayArgs = @("repetidor=$RepetidorUrl", "sala=PRUEBA-$(Get-Random -Maximum 99999)")
 	$hostArgs += $relayArgs
 	Write-Host "por el repetidor: $($relayArgs -join ' ')"
 }
