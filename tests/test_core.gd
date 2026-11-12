@@ -1212,6 +1212,7 @@ func _test_cloud_client() -> void:
 	_test_conflicts(server, make)
 	_test_offline(server, make)
 	_test_online_ladder(server, make)
+	_test_friends(server, make)
 	# Tus datos son tuyos (T241): borrar la cuenta se lleva sus piezas y cierra la sesión;
 	# las de otra cuenta siguen; y la ventana lo ofrece con su aviso y explica qué se guarda.
 	var fay: CloudClient = make.call()
@@ -1740,6 +1741,176 @@ func _test_offline(server: FakeCloud, make: Callable) -> void:
 	var settings_file := FileAccess.open(GameSettings.PATH, FileAccess.WRITE)
 	settings_file.store_string(settings_before)
 	settings_file.close()
+
+
+## Amigos (T264): código de amigo, añadir, quién está jugando y en qué, invitar, quitar y
+## bloquear; y que nadie que no sea amigo ve nada.
+func _test_friends(server: FakeCloud, make: Callable) -> void:
+	# Códigos y textos (sin red).
+	_check(Friends.normalize_code(" k7qm-2xrt ") == "K7QM2XRT" and Friends.valid_code("K7QM2XRT") and not Friends.valid_code("K7QM2XR")
+		and not Friends.valid_code("K7QM2XR0") and Friends.format_code("K7QM2XRT") == "K7QM-2XRT", "amigos: el código se entiende como se dicte y se enseña en dos trozos")
+	_check(Friends.CODE_LETTERS.length() == 32 and not Friends.CODE_LETTERS.contains("O") and not Friends.CODE_LETTERS.contains("0")
+		and not Friends.CODE_LETTERS.contains("I") and not Friends.CODE_LETTERS.contains("1"), "amigos: el código no usa letras que se confunden")
+	_check(Friends.activity("Sótano de Legacy") == "Sótano de Legacy" and Friends.activity("Banco", 12) == "Incidente, oleada 12"
+		and Friends.activity("Banco", 0, true) == "Incidente, sala de espera" and Friends.activity("") == "En la lista de personajes", "amigos: qué estoy haciendo, en una frase")
+	_check(Friends.friend_line({"online": true, "text": "Incidente, oleada 12"}) == "Incidente, oleada 12" and Friends.friend_line({"online": false, "text": "x"}) == "desconectado"
+		and Friends.friend_line({"online": true, "text": ""}) == "conectado", "amigos: la línea de cada amigo")
+	_check(Friends.can_join({"online": true, "room": "KERNEL-42", "version": "5.4.0"}, "5.4.0") and not Friends.can_join({"online": true, "room": "KERNEL-42", "version": "5.3.0"}, "5.4.0")
+		and not Friends.can_join({"online": true, "room": "", "version": "5.4.0"}, "5.4.0") and not Friends.can_join({"online": false, "room": "KERNEL-42", "version": "5.4.0"}, "5.4.0"),
+		"amigos: unirse con un toque solo si tiene partida por internet y la misma versión")
+	_check(Friends.button_text(0) == "AMIGOS" and Friends.button_text(1) == "AMIGOS · 1 conectado" and Friends.button_text(3) == "AMIGOS · 3 conectados"
+		and FriendsPanel.summary([]) == "Sin amigos todavía" and FriendsPanel.summary([{"online": true}, {"online": false}]) == "2 amigos · 1 conectado"
+		and FriendInvite.text_of({"name": "Lain"}) == "Lain te invita a su partida", "amigos: textos del botón, del resumen y del aviso")
+	for key in Friends.RESULTS:
+		_check(String(Friends.RESULTS[key]).length() > 10, "amigos: el resultado «%s» tiene su mensaje" % key)
+
+	var state := {}
+	var player := func(mail: String, k: int, who: String) -> Friends:
+		var cc: CloudClient = make.call()
+		cc.session_path = "user://test_amigos_%d.dat" % k
+		cc.call("sign_up", mail, "clave-de-prueba")
+		var f := Friends.new(cc, "5.4.0")
+		state[who] = {"name": who, "text": "Campamento", "room": ""}
+		f.status = func() -> Dictionary: return state[who]
+		return f
+	var ana: Friends = player.call("ana.amiga@ejemplo.com", 0, "Ana")
+	var beto: Friends = player.call("beto.amigo@ejemplo.com", 1, "Beto")
+	var caro: Friends = player.call("caro.amiga@ejemplo.com", 2, "Caro")
+	var nobody := Friends.new(make.call(), "5.4.0")
+	var before := server.requests.size()
+	_check(not nobody.available() and nobody.call("beat")["error"] == "sin_sesion" and nobody.call("add", "K7QM2XRT")["error"] == "sin_sesion" and server.requests.size() == before,
+		"amigos: sin cuenta no se pide nada")
+
+	# Mi código: siempre el mismo hasta que lo cambio.
+	var code_a := String(ana.call("my_code")["code"])
+	var code_b := String(beto.call("my_code")["code"])
+	_check(Friends.valid_code(code_a) and Friends.valid_code(code_b) and code_a != code_b and ana.call("my_code")["code"] == code_a, "amigos: cada cuenta tiene su código")
+
+	# Antes de ser amigos nadie ve a nadie.
+	ana.call("beat")
+	beto.call("beat")
+	_check(ana.loaded and ana.friends.is_empty() and beto.friends.is_empty(), "amigos: quien no es tu amigo no te ve conectado")
+
+	# Añadir: con que lo haga uno, se ven los dos.
+	before = server.requests.size()
+	_check(ana.call("add", "nada")["error"] == "no_existe" and server.requests.size() == before, "amigos: un código mal escrito ni se envía")
+	_check(ana.call("add", "ZZZZ2222")["error"] == "no_existe" and ana.call("add", code_a)["error"] == "tu", "amigos: un código que no es de nadie, o el mío, se dice")
+	var r: Dictionary = ana.call("add", Friends.format_code(code_b).to_lower())
+	_check(r["ok"] and ana.friends.size() == 1 and ana.friends[0]["name"] == "Beto" and ana.friends[0]["online"] and ana.friends[0]["text"] == "Campamento",
+		"amigos: añadir con el código (como se dicte) y verle conectado y en qué anda")
+	beto.call("beat")
+	_check(beto.friends.size() == 1 and beto.friends[0]["name"] == "Ana" and beto.online_count() == 1, "amigos: el otro también me ve, sin hacer nada")
+	_check(ana.call("add", code_b)["error"] == "ya", "amigos: añadir dos veces no hace nada")
+	caro.call("beat")
+	_check(caro.friends.is_empty(), "amigos: un tercero sigue sin ver a ninguno")
+
+	# Qué está haciendo, y cuándo deja de estar.
+	state["Beto"] = {"name": "Beto", "text": Friends.activity("Banco", 12), "room": "KERNEL-42"}
+	beto.call("beat")
+	ana.call("beat")
+	_check(ana.friends[0]["text"] == "Incidente, oleada 12" and ana.friends[0]["room"] == "KERNEL-42" and Friends.can_join(ana.friends[0], ana.version),
+		"amigos: «Beto · Incidente, oleada 12», y puedo unirme con un toque")
+	server.now += 120.0
+	ana.call("beat")
+	_check(not ana.friends[0]["online"] and ana.friends[0]["room"] == "" and Friends.friend_line(ana.friends[0]) == "desconectado", "amigos: quien deja de dar señales sale desconectado")
+	beto.call("beat")
+	beto.call("beat", false)
+	ana.call("beat")
+	_check(not ana.friends[0]["online"], "amigos: al cerrar sesión sale desconectado al momento")
+	beto.call("beat")
+
+	# Invitar: le llega una vez, con el código de la sala; a quien no es amigo no se le puede invitar.
+	var got: Array = []
+	beto.invited.connect(func(inv: Dictionary) -> void: got.append(inv))
+	var beto_id := String(ana.friends[0]["id"])
+	_check(ana.call("invite", beto_id, "PATCH-07")["ok"], "amigos: invitar a un amigo")
+	beto.call("beat")
+	beto.call("beat")
+	_check(got.size() == 1 and got[0]["name"] == "Ana" and got[0]["room"] == "PATCH-07" and beto.invitations.size() == 1, "amigos: la invitación llega una sola vez, con quién y a qué sala")
+	var invite_card := FriendInvite.new(beto, func(room: String) -> void: got.append(room))
+	invite_card.show_invitation(got[0])
+	_check(invite_card.showing() and invite_card._text.text == "Ana te invita a su partida", "amigos: el aviso de la invitación")
+	invite_card.accept()
+	_check(got.back() == "PATCH-07" and not invite_card.showing(), "amigos: «Unirse» en el aviso entra en esa sala")
+	invite_card.free()
+	server.now += 200.0
+	beto.call("beat")
+	_check(beto.invitations.is_empty(), "amigos: una invitación caduca a los pocos minutos")
+	caro.call("my_code")
+	var ana_id := String(beto.friends[0]["id"])
+	_check(not caro.call("invite", ana_id, "PATCH-07")["ok"], "amigos: quien no es tu amigo no puede invitarte")
+
+	# La ventana.
+	state["Beto"]["room"] = ""
+	beto.call("beat")
+	ana.call("beat")
+	var panel := FriendsPanel.new(ana)
+	var texts: Array = panel.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+	_check(panel.subtitle == "1 amigo · 1 conectado" and texts.has("Copiar") and texts.has("Añadir") and texts.has("Invitar") and not texts.has("Unirse"),
+		"amigos: la ventana enseña mi código, añadir y, por cada amigo conectado, invitar")
+	var asked: Array = []
+	panel.invite_requested.connect(func(id: String) -> void: asked.append(id))
+	panel.invite(beto_id)
+	_check(asked == [beto_id], "amigos: invitar sin tener partida se lo pide a «Jugar con alguien» (que la crea)")
+	panel.my_room = func() -> String: return "MERGE-11"
+	panel.call("invite", beto_id)
+	beto.call("beat")
+	_check(panel.status_text().begins_with("Invitación enviada a Beto") and beto.invitations.size() == 1 and beto.invitations[0]["room"] == "MERGE-11", "amigos: con partida abierta, invitar manda mi sala")
+	state["Beto"]["room"] = "KERNEL-42"
+	beto.call("beat")
+	ana.call("beat")
+	texts = panel.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+	_check(texts.has("Unirse"), "amigos: si mi amigo tiene partida por internet, sale «Unirse»")
+	panel._code.text = "nada"
+	panel.call("add_friend")
+	_check(panel.status_text() == Friends.RESULTS["no_existe"], "amigos: la ventana dice si el código no vale")
+	panel.free()
+	var empty_panel := FriendsPanel.new(nobody)
+	_check(empty_panel.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Añadir").is_empty(), "amigos: sin cuenta, la ventana solo explica cómo entrar")
+	empty_panel.free()
+
+	# Quitar: en los dos sentidos.
+	caro.call("add", code_a)
+	_check(caro.friends.size() == 1 and caro.friends[0]["name"] == "Ana", "amigos: una tercera me añade con mi código")
+	ana.call("beat")
+	_check(ana.friends.size() == 2, "amigos: y la veo en mi lista")
+	var caro_id := ""
+	for f in ana.friends:
+		if f["name"] == "Caro":
+			caro_id = String(f["id"])
+	_check(ana.call("remove", caro_id)["ok"] and ana.friends.size() == 1, "amigos: quitar a alguien")
+	caro.call("beat")
+	_check(caro.friends.is_empty(), "amigos: quien ha sido quitado deja de verme")
+
+	# Bloquear: deja de verme, no puede volver a añadirme ni se entera; desbloquear no lo trae de vuelta.
+	caro.call("add", code_a)
+	ana.call("beat")
+	_check(ana.call("block", caro_id)["ok"] and ana.friends.size() == 1 and ana.blocked.size() == 1 and ana.blocked[0]["name"] == "Caro", "amigos: bloquear a alguien")
+	caro.call("beat")
+	_check(caro.friends.is_empty() and caro.call("add", code_a)["error"] == "no_existe", "amigos: el bloqueado no me ve ni puede volver a añadirme (y no sabe por qué)")
+	_check(not caro.call("invite", ana_id, "PATCH-07")["ok"], "amigos: ni invitarme")
+	_check(ana.call("block", caro_id, false)["ok"] and ana.blocked.is_empty() and ana.friends.size() == 1, "amigos: desbloquear no lo vuelve a hacer amigo")
+
+	# Cambiar el código: el anterior deja de valer, los amigos siguen.
+	var new_code := String(ana.call("my_code", true)["code"])
+	_check(Friends.valid_code(new_code) and new_code != code_a and caro.call("add", code_a)["error"] == "no_existe", "amigos: al cambiar mi código, el viejo ya no sirve")
+	ana.call("beat")
+	_check(ana.friends.size() == 1 and ana.friends[0]["name"] == "Beto", "amigos: y mis amigos lo siguen siendo")
+
+	# La nube sin las funciones de amigos (amigos.sql sin ejecutar) o sin red: se dice claro.
+	server.friends_installed = false
+	_check(not ana.call("beat")["ok"] and ana.problem == Friends.RESULTS["sin_activar"] and ana.friends.size() == 1, "amigos: si la nube aún no tiene los amigos, se dice y no se pierde la lista")
+	server.friends_installed = true
+	server.fail_result = HTTPRequest.RESULT_CANT_CONNECT
+	server.fail_times = 1
+	_check(ana.call("beat")["error"] == "sin_red" and ana.problem == CloudClient.ERRORS["sin_red"], "amigos: sin red, se dice")
+	_check(ana.call("beat")["ok"] and ana.problem == "", "amigos: y al volver la red, vuelve la lista")
+
+	# Al salir de la cuenta, lo de esa cuenta no se queda a la vista.
+	ana.cloud.call("sign_out")
+	_check(ana.friends.is_empty() and ana.code == "" and not ana.loaded and not ana.available(), "amigos: al cerrar sesión se vacía la lista")
+	for k in 3:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_amigos_%d.dat" % k))
 
 
 ## Clasificación en línea (T246): nombre público, solo las marcas hechas desde esta

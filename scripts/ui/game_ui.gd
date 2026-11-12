@@ -101,6 +101,7 @@ func setup(player: Player, enemies: EnemyManager, character: CharacterData, loot
 	hud.menu_requested.connect(_on_menu_requested)
 	_add_party_hud()
 	_add_emotes()
+	_add_friend_invite()
 
 	# Joystick y mira táctiles (T107), encima del HUD y debajo de las ventanas.
 	touch_controls = TouchControls.new()
@@ -1269,13 +1270,21 @@ func _add_party_hud() -> void:
 
 
 ## La ventana «Jugar con alguien» (desde la pausa).
-func open_party() -> void:
+func open_party() -> PartyPanel:
 	var panel := PartyPanel.new(GameData.net(), GameData.net_identity, class_cards())
 	panel.my_appearance = func() -> Dictionary: return GameData.current_character.appearance if GameData.current_character else {}
 	panel.inspect_requested.connect(inspect_peer)
 	panel.cloud = GameData.cloud()   # para jugar por internet hace falta la cuenta (T263)
+	panel.friends = GameData.friends()   # T264
 	panel.refresh()   # (ya con «Ver equipo» en cada compañero)
 	_root.add_child(panel)
+	return panel
+
+
+## El aviso de que un amigo me invita a su partida (T264): «Unirse» abre «Jugar con
+## alguien» y entra en su sala.
+func _add_friend_invite() -> void:
+	_root.add_child(FriendInvite.new(GameData.friends(), func(room: String) -> void: open_party().join_code(room)))
 
 
 # --- Gestos, señales e inspeccionar (T252) ---

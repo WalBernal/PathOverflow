@@ -223,6 +223,31 @@ func _dev_net() -> void:
 	retitle.call()
 
 
+var _friends: Friends
+## Qué estoy haciendo, para mis amigos: func() -> String. Lo pone el mundo al cargar; sin
+## él (en la lista de personajes) se dice eso.
+var activity_source := Callable()
+
+
+## Los amigos de la cuenta (T264), uno para todo el juego: un latido cada medio minuto
+## apunta qué estoy haciendo y trae lo de ellos. Sin cuenta no hace nada.
+func friends() -> Friends:
+	if _friends == null:
+		_friends = Friends.new(cloud(), GameVersion.full())
+		_friends.status = func() -> Dictionary:
+			var session := net()
+			return {"name": String(net_identity()["name"]), "text": String(activity_source.call()) if activity_source.is_valid() else Friends.activity(""),
+				"room": session.room_code if session.active() else ""}
+		var timer := Timer.new()
+		timer.wait_time = Friends.BEAT
+		timer.autostart = true
+		timer.process_mode = Node.PROCESS_MODE_ALWAYS
+		timer.timeout.connect(_friends.tick)
+		add_child(timer)
+		_friends.tick()
+	return _friends
+
+
 var _auto_sync: AutoSync
 
 

@@ -309,6 +309,7 @@ func _ready() -> void:
 	character = GameData.current_character
 	if character == null:
 		character = GameData.create_character("Desarrollador", DEV_CLASS, CharacterAppearance.default(), false)
+	GameData.activity_source = activity_text   # T264: lo que ven mis amigos
 	# T254: todo el azar de la partida sale de la semilla de la sesión (la del anfitrión en
 	# una partida en red; una al azar jugando solo).
 	Sim.begin(GameData.net().session_seed if GameData.net().active() else 0)
@@ -1465,6 +1466,12 @@ func lobby_ready(on: bool) -> void:
 		GameData.net().combat.send_ready(on)
 	else:
 		waves_ready(1, on)
+
+
+## Lo que ven mis amigos que estoy haciendo (T264): «Incidente, oleada 12» o la zona.
+func activity_text() -> String:
+	var status: Dictionary = net_link.remote_lobby if remote_guest and net_link != null else waves_status()
+	return Friends.activity(zone.zone_name if zone != null else "", int(status.get("wave", 0)), bool(status.get("waiting", false)))
 
 
 ## Cómo va el banco, para los invitados y para el texto de arriba.

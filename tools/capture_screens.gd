@@ -149,6 +149,10 @@ func _run() -> void:
 		get_window().size = Vector2i(1600, 900)
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("amigos"):
+		await _capture_friends()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("codigo"):
 		await _capture_room_code()
 		get_tree().quit()
@@ -3819,6 +3823,85 @@ func _capture_safe_area() -> void:
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 	world.queue_free()
+
+
+## Amigos (T264): «Jugar con alguien» con el botón de amigos, la ventana de amigos (mi
+## código, uno jugando con partida abierta, otro en una zona, otro desconectado) y el aviso
+## de una invitación. PC y celular al 140 %. Todo contra el servidor de mentira.
+func _capture_friends() -> void:
+	var gd: Node = get_node("/root/GameData")
+	var scale_was: float = GameSettings.get_value("interface", "scale", 1.0)
+	GameSettings.set_value("interface", "scale", 1.4)
+	var server := FakeCloud.new()
+	var people := {}
+	for who in [["Maven", "Campamento", ""], ["Lain", "Incidente, oleada 12", "KERNEL-42"], ["Kernel Sanders", "Sótano de Legacy", ""], ["Null Pointer", "", ""]]:
+		var cc := CloudClient.new(null, FakeCloud.URL, FakeCloud.KEY)
+		cc.transport = server.handle
+		cc.session_path = "user://captura_amigos_%d.dat" % people.size()
+		await cc.sign_up("%d@ejemplo.com" % people.size(), "clave-de-prueba")
+		var f := Friends.new(cc, GameVersion.full())
+		var mine := {"name": who[0], "text": who[1], "room": who[2]}
+		f.status = func() -> Dictionary: return mine
+		people[who[0]] = f
+	var me: Friends = people["Maven"]
+	var my_code: String = (await me.my_code())["code"]
+	for other in ["Lain", "Kernel Sanders", "Null Pointer"]:
+		await (people[other] as Friends).add(my_code)
+	await (people["Null Pointer"] as Friends).beat(false)   # desconectado
+	await me.beat()
+	var bad := 0
+	for device in [["pc", Vector2i(1600, 900), false], ["tactil", Vector2i(2400, 1080), true]]:
+		var tag: String = device[0]
+		Touch.force = device[2]
+		get_window().size = device[1]
+		var menu: Node = load("res://scenes/menu/main_menu.tscn").instantiate()
+		_swap(menu)
+		await _wait(1.0)
+		var view := get_viewport().get_visible_rect()
+		var party := PartyPanel.new(gd.net(), func() -> Dictionary: return {"name": "Maven", "class_id": "guerrero", "level": 18, "zone": "campamento"}, GameUI.class_cards())
+		party.relay_url = "wss://repetidor.ejemplo"
+		party.cloud = me.cloud
+		party.friends = me
+		party.refresh()
+		menu.add_child(party)
+		await _wait(0.6)
+		var texts: Array = party.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+		var ok: bool = view.grow(1.0).encloses(party.panel_rect()) and texts.has("AMIGOS · 2 conectados")
+		bad += 0 if ok else 1
+		print("amigos · %s · jugar con alguien: %s" % [tag, "cabe, con el botón de amigos" if ok else "FALLA"])
+		_save("264_jugar_" + tag)
+		var panel := party.open_friends()
+		await _wait(0.6)
+		texts = panel.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+		var labels: Array = panel.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+		ok = view.grow(1.0).encloses(panel.panel_rect()) and texts.has("Unirse") and texts.count("Invitar") == 2 and labels.has("Incidente, oleada 12") \
+			and labels.has("desconectado") and labels.has(Friends.format_code(my_code)) and panel.subtitle == "3 amigos · 2 conectados"
+		bad += 0 if ok else 1
+		print("amigos · %s · ventana: %s" % [tag, "cabe; mi código, quién juega y en qué, unirse e invitar" if ok else "FALLA"])
+		_save("264_amigos_" + tag)
+		panel.close()
+		party.close()
+		await _wait(0.3)
+		# El aviso de una invitación, sobre la lista de personajes.
+		var card := FriendInvite.new(me)
+		menu.add_child(card)
+		card.show_invitation({"id": "x", "name": "Lain", "room": "KERNEL-42"})
+		await _wait(0.5)
+		ok = card.showing() and view.grow(1.0).encloses(card._card.get_global_rect())
+		bad += 0 if ok else 1
+		print("amigos · %s · invitación: %s" % [tag, "cabe arriba, con Unirse y Ahora no" if ok else "FALLA"])
+		_save("264_invitacion_" + tag)
+		menu.queue_free()
+		_current = null
+		await _wait(0.5)
+	for k in people.size():
+		var path := "user://captura_amigos_%d.dat" % k
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	print("amigos: %d con problemas" % bad)
+	GameSettings.set_value("interface", "scale", scale_was)
+	Touch.force = false
+	get_window().size = Vector2i(1600, 900)
 
 
 ## Jugar por internet con código de sala (T263): «Jugar con alguien» con la cuenta abierta

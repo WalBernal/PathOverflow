@@ -143,6 +143,13 @@ func handle(method: int, url: String, headers: PackedStringArray, body: String) 
 						and _better(String(data.get("p_board", "")), m, probe):
 					ahead += 1
 			return _reply(200, ahead + 1)
+		"/rest/v1/rpc/amigo_codigo", "/rest/v1/rpc/amigo_agregar", "/rest/v1/rpc/amigo_quitar", "/rest/v1/rpc/amigo_bloquear", \
+		"/rest/v1/rpc/amigo_invitar", "/rest/v1/rpc/amigos_latido":
+			if who == "":
+				return _reply(401, {"code": "PGRST301", "message": "JWT expired"})
+			if not friends_installed:
+				return _reply(404, {"code": "PGRST202", "message": "Could not find the function"})
+			return _reply(200, _friends(route.get_file(), who, data))
 		"/rest/v1/rpc/borrar_mi_cuenta":
 			if who == "":
 				return _reply(401, {"code": "PGRST301", "message": "JWT expired"})
@@ -191,6 +198,104 @@ func handle(method: int, url: String, headers: PackedStringArray, body: String) 
 					mine.erase("%s/%s" % [kind, id])
 					return _reply(204, null)
 	return _reply(404, {"message": "no existe"})
+
+
+# --- Amigos (tools/nube/amigos.sql) ---
+
+var friends_installed := true
+var friend_codes := {}     # user_id → código
+var links := {}            # "yo|otro" → bloqueado (bool)
+var presence := {}         # user_id → {nombre, estado, sala, version, t}
+var invites := {}          # "de|para" → {sala, t}
+## El reloj del servidor (segundos): las pruebas lo adelantan para que alguien «se desconecte».
+var now := 1000.0
+var _codes := 0
+
+
+func _friends(function: String, me: String, data: Dictionary) -> Variant:
+	var other := String(data.get("p_id", ""))
+	match function:
+		"amigo_codigo":
+			if not friend_codes.has(me) or bool(data.get("p_nuevo", false)):
+				_codes += 1
+				var text := ""
+				var n := _codes * 7919 + 12345
+				for i in 8:
+					text += Friends.CODE_LETTERS[n % 32]
+					n = (n >> 5) + i * 31 + 977
+				friend_codes[me] = text
+			return friend_codes[me]
+		"amigo_agregar":
+			var wanted := Friends.normalize_code(String(data.get("p_codigo", "")))
+			other = ""
+			for uid in friend_codes:
+				if friend_codes[uid] == wanted:
+					other = String(uid)
+			if other == "" or links.get(other + "|" + me, false) == true:
+				return "no_existe"
+			if other == me:
+				return "tu"
+			if links.get(me + "|" + other, true) == false and links.get(other + "|" + me, true) == false:
+				return "ya"
+			links[me + "|" + other] = false
+			links[other + "|" + me] = false
+			return "ok"
+		"amigo_quitar":
+			for key in [me + "|" + other, other + "|" + me]:
+				if links.get(key, true) == false:
+					links.erase(key)
+			invites.erase(me + "|" + other)
+			invites.erase(other + "|" + me)
+			return null
+		"amigo_bloquear":
+			if not links.has(me + "|" + other) and not links.has(other + "|" + me):
+				return null
+			if bool(data.get("p_bloquear", true)):
+				if links.get(other + "|" + me, true) == false:
+					links.erase(other + "|" + me)
+				links[me + "|" + other] = true
+				invites.erase(me + "|" + other)
+				invites.erase(other + "|" + me)
+			elif links.get(me + "|" + other, false) == true:
+				links.erase(me + "|" + other)
+			return null
+		"amigo_invitar":
+			if not _are_friends(me, other):
+				return false
+			invites[me + "|" + other] = {"sala": String(data.get("p_sala", "")), "t": now}
+			return true
+		"amigos_latido":
+			presence[me] = {"nombre": String(data.get("p_nombre", "")), "estado": String(data.get("p_estado", "")), "sala": String(data.get("p_sala", "")),
+				"version": String(data.get("p_version", "")), "t": now if bool(data.get("p_conectado", true)) else now - 3600.0}
+			var out := {"amigos": [], "bloqueados": [], "invitaciones": []}
+			for key in links:
+				var pair: PackedStringArray = String(key).split("|")
+				if pair[0] != me:
+					continue
+				if links[key] == true:
+					out["bloqueados"].append({"id": pair[1], "nombre": _friend_name(pair[1])})
+				elif _are_friends(me, pair[1]):
+					var p: Dictionary = presence.get(pair[1], {})
+					var on := not p.is_empty() and now - float(p["t"]) < 90.0
+					out["amigos"].append({"id": pair[1], "nombre": _friend_name(pair[1]), "conectado": on, "estado": String(p.get("estado", "")) if on else "",
+						"sala": String(p.get("sala", "")) if on else "", "version": String(p.get("version", "")) if on else ""})
+			for key in invites:
+				var pair: PackedStringArray = String(key).split("|")
+				if pair[1] == me and _are_friends(me, pair[0]) and now - float(invites[key]["t"]) < 180.0:
+					out["invitaciones"].append({"id": pair[0], "nombre": _friend_name(pair[0]), "sala": invites[key]["sala"]})
+			return out
+	return null
+
+
+func _are_friends(a: String, b: String) -> bool:
+	return links.get(a + "|" + b, true) == false and links.get(b + "|" + a, true) == false
+
+
+func _friend_name(id: String) -> String:
+	if profiles.has(id):
+		return String(profiles[id])
+	var shown := String((presence.get(id, {}) as Dictionary).get("nombre", ""))
+	return shown if shown != "" else "Sin nombre"
 
 
 ## Hace caducar todas las sesiones abiertas (los refresh tokens siguen valiendo).

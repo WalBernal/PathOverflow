@@ -332,7 +332,8 @@ func save_device_name() -> void:
 ## Lo mismo que docs/privacidad.md, corto y dentro del juego (T241).
 const PRIVACY := [
 	["Qué se guarda", "Tu correo (para entrar) y tu partida: los personajes, el alijo y los récords del espacio de guardado que subas, con la fecha y el nombre que le pusiste a cada dispositivo."],
-	["Qué no", "Tu contraseña no se guarda en el juego ni la vemos: el servicio de cuentas solo conserva una huella. No se recogen contactos, ubicación, publicidad ni lo que haces mientras juegas."],
+	["Qué no", "Tu contraseña no se guarda en el juego ni la vemos: el servicio de cuentas solo conserva una huella. No se recogen contactos, ubicación, publicidad ni un historial de lo que haces."],
+	["Amigos", "Mientras juegas con la cuenta abierta, el juego apunta el nombre de tu personaje, dónde andas («Incidente, oleada 12») y el código de tu partida por internet. Solo lo ven tus amigos; se pisa cada medio minuto y no queda historial. También se guarda quién es tu amigo y a quién has bloqueado."],
 	["Dónde", "En Supabase, el servicio de cuentas y base de datos que usa el juego. Cada cuenta solo puede leer y escribir lo suyo."],
 	["Cómo borrarlo", "«Borrar mi cuenta…» borra la cuenta y todo lo que tiene en la nube, en el momento y sin vuelta atrás. Lo que hay guardado en tus dispositivos se queda en ellos."],
 	["Sin cuenta", "El juego funciona igual y no envía nada de tu partida a ningún sitio."],

@@ -230,6 +230,8 @@ func _build() -> void:
 	compact.call()
 	_entrance.assign([logo, subtitle, list_panel, detail_panel, footer])
 	_add_account_button()
+	# T264: si un amigo me invita a su partida, el aviso sale también aquí.
+	add_child(FriendInvite.new(GameData.friends(), func(room: String) -> void: open_party().join_code(room)))
 
 
 ## Tarjeta de la cuenta, arriba a la derecha (T239): «Cuenta · Entrar» o el correo con
@@ -276,13 +278,15 @@ func open_account() -> void:
 
 ## «Jugar con alguien» (T251): crear una partida o unirse a una de la misma wifi, con el
 ## personaje elegido en la lista. La sesión sigue abierta al entrar a jugar.
-func open_party() -> void:
+func open_party() -> PartyPanel:
 	var panel := PartyPanel.new(GameData.net(), _party_identity, GameUI.class_cards())
 	panel.my_appearance = func() -> Dictionary:
 		return CharacterAppearance.sanitize(_saves[_selected].get("appearance", {})) if _selected != -1 else {}
 	panel.cloud = GameData.cloud()   # para jugar por internet hace falta la cuenta (T263)
+	panel.friends = GameData.friends()   # T264
 	panel.refresh()
 	add_child(panel)
+	return panel
 
 
 ## Quién soy para los demás desde el menú: el personaje elegido en la lista.

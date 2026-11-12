@@ -80,6 +80,10 @@ func _on_joined() -> void:
 	session.stop_scan()
 	_say("Dentro. Ya os veis en el campamento." if not session.is_host() else "Partida abierta. Tu amigo la verá en su lista.")
 	refresh()
+	if _invite_after != "":
+		_send_invite()
+	elif friends != null:
+		friends.tick()   # que mis amigos vean ya que tengo partida
 
 
 func _on_failed(_reason: String, detail: String) -> void:
@@ -91,6 +95,7 @@ func _on_failed(_reason: String, detail: String) -> void:
 
 func _on_ended(reason: String) -> void:
 	if reason == "ocupada" and _tries > 0 and _token != "":
+		_invite_after = _last_invite   # (la invitación llevaba el código que no valió)
 		_host_with_new_code()   # ese código ya lo tenía otra partida: otro
 		return
 	_say(String(NetSession.MESSAGES.get(reason, reason)), true)
@@ -203,6 +208,8 @@ func _build_online(keep_code: String) -> void:
 	go.custom_minimum_size.y = 56
 	row.add_child(go)
 	_box.add_child(row)
+	if friends != null:
+		_box.add_child(_friends_button())
 
 
 ## Pide la página del repetidor: lo despierta si dormía y comprueba que está.
@@ -270,17 +277,82 @@ func _host_with_new_code() -> void:
 
 
 func join_online() -> void:
-	if online_problem() != "" or _working != "" or not is_instance_valid(_code):
+	if is_instance_valid(_code):
+		await join_code(_code.text)
+
+
+## Unirse a la partida con ese código (escrito, o el de un amigo con un toque: T264). Si
+## estaba en otra partida, sale de ella antes.
+func join_code(text: String) -> void:
+	if _working != "":
 		return
-	var code := RoomCode.normalize(_code.text)
+	if online_problem() != "":
+		_say(online_problem(), true)
+		return
+	var code := RoomCode.normalize(text)
 	if not RoomCode.valid(code):
 		_say("Ese código no vale. Es el que le sale a tu amigo al crear la partida, como KERNEL-42.", true)
 		return
+	if session.active():
+		if session.room_code == code:
+			return   # ya estoy en esa
+		session.leave()
 	var token := await _online_ready()
 	if token == "":
 		return
 	session.join_relay(relay_url, code, token)
 	refresh()
+
+
+# --- Amigos (T264) ---
+
+## Los amigos de la cuenta; los pone quien abre la ventana. Sin ellos no sale el botón.
+var friends: Friends
+var _invite_after := ""
+var _last_invite := ""
+
+
+func open_friends() -> FriendsPanel:
+	var panel := FriendsPanel.new(friends)
+	panel.my_room = func() -> String: return session.room_code if session.active() else ""
+	panel.join_requested.connect(func(room: String) -> void:
+		panel.close()
+		join_code(room))
+	panel.invite_requested.connect(func(id: String) -> void:
+		panel.close()
+		invite_when_open(id))
+	(get_parent() if is_inside_tree() else self).add_child(panel)
+	return panel
+
+
+## Invitar a un amigo sin tener partida por internet: se crea y, al tener el código, se
+## le manda la invitación.
+func invite_when_open(id: String) -> void:
+	if session.active() and session.room_code == "":
+		_say("Estás en una partida de la wifi: ahí no se puede invitar por internet. Sal y crea una con código.", true)
+		return
+	_invite_after = id
+	if session.active():
+		_send_invite()
+	else:
+		await create_online()
+		if not session.active():
+			_invite_after = ""   # no se pudo crear: ya se dijo por qué
+
+
+func _send_invite() -> void:
+	var id := _invite_after
+	_invite_after = ""
+	_last_invite = id
+	if friends == null or id == "" or session.room_code == "":
+		return
+	var who := String(friends.friend(id).get("name", "tu amigo"))
+	var r: Dictionary = await friends.invite(id, session.room_code)
+	_say("Partida abierta e invitación enviada a %s." % who if r["ok"] else String(r.get("message", "")), not r["ok"])
+
+
+func _friends_button() -> Button:
+	return _big(Friends.button_text(friends.online_count()), open_friends, false)
 
 
 func _game_row(g: Dictionary) -> PanelContainer:
@@ -376,6 +448,8 @@ func _build_group() -> void:
 			hint += " Si no aparece, que escriba esta dirección: %s" % " o ".join(PackedStringArray(addresses))
 		_box.add_child(_note(hint))
 	_box.add_child(_note("Os veis en los campamentos. Para pelear juntos, el anfitrión abre el banco de oleadas con Aída y los demás entran solos."))
+	if friends != null and session.room_code != "" and friends.available():
+		_box.add_child(_friends_button())   # para invitarles con un toque
 	_box.add_child(_big("Cerrar la partida" if session.is_host() else "Salir del grupo", leave, false))
 
 

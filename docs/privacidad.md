@@ -16,7 +16,18 @@ si hay una versión nueva (se apaga en Opciones → «Buscar actualizaciones»).
 **Qué no**
 - Tu contraseña no se guarda en el juego ni la vemos: el servicio de cuentas solo conserva una huella. En cada
   dispositivo queda la sesión abierta, cifrada, para no pedírtela cada vez.
-- No se recogen contactos, ubicación, publicidad ni lo que haces mientras juegas.
+- No se recogen contactos, ubicación, publicidad ni un historial de lo que haces.
+
+**Amigos**
+- Tu **código de amigo**, quién es tu amigo y a quién has bloqueado.
+- Mientras juegas con la cuenta abierta, **qué estás haciendo ahora**: el nombre de tu personaje, dónde andas
+  («Incidente, oleada 12»), el código de tu partida por internet si tienes una, y la versión del juego. Se pisa cada
+  medio minuto: no queda historial. **Solo lo ven tus amigos**; nadie más sabe si estás conectado.
+- Quien conoce tu código de amigo puede añadirte: si se lo diste a quien no debías, cámbialo (Amigos → «Cambiar») y
+  quita o bloquea a quien sobre.
+- Las invitaciones a una partida caducan solas a los 3 minutos.
+- Las tablas no se pueden leer directamente: todo pasa por funciones que solo enseñan lo de tus amigos
+  (`tools/nube/amigos.sql`).
 
 **Dónde**
 En [Supabase](https://supabase.com), el servicio de cuentas y base de datos que usa el juego. Cada cuenta solo puede
