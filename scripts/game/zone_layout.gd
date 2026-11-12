@@ -114,6 +114,12 @@ func _wide() -> bool:
 const CONTENT_SCALE := {"salas": 1.95, "cueva": 1.75, "racks": 1.55, "plaza": 1.7}
 
 
+## Tras la partida de prueba con interfaz de celular (12-11-2026): un 20 % menos de manadas
+## por superficie que antes de T274 y más distancia de ellas a las entradas y salidas.
+const PACK_EASE := 0.8
+const WIDE_KEY_GAP := 650.0
+
+
 func content_scale() -> float:
 	if not _wide():
 		return 1.0

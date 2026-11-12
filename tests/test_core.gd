@@ -6381,7 +6381,7 @@ func _test_wide_content() -> void:
 			slowest = maxi(slowest, Time.get_ticks_msec() - s0)
 			var rng := RandomNumberGenerator.new()
 			rng.seed = 5
-			var centers := zone.pack_centers(zone.scaled_count(int(def["enemies"].get("packs", 0))), rng, float(def["enemies"].get("keep_away", 0.0)))
+			var centers := zone.pack_centers(zone.scaled_packs(int(def["enemies"].get("packs", 0))), rng, float(def["enemies"].get("keep_away", 0.0)))
 			packs[n] += centers.size()
 			floor_cells[n] += zone.layout.floor_fraction() * zone.layout.width * zone.layout.height
 			obstacles[n] += zone.obstacles.size()
@@ -6399,8 +6399,8 @@ func _test_wide_content() -> void:
 	var d1: float = packs[1] / floor_cells[1]
 	var d4: float = packs[4] / floor_cells[4]
 	_check(defs.size() > 15 and problems.is_empty(), "en %d zonas anchas (1 y 4 jugadores) los obstáculos dejan paso ancho y todo cae en el suelo (%d ms, la más lenta %d ms) %s" % [defs.size(), Time.get_ticks_msec() - t0, slowest, problems.slice(0, 6)])
-	_check(d1 > d0 * 0.8 and d1 < d0 * 1.2 and d4 > d0 * 0.8 and d4 < d0 * 1.2,
-		"las manadas, igual de densas que antes: %.0f manadas antes, %.0f con 1 jugador (×%.2f por celda) y %.0f con 4 (×%.2f)" % [packs[0], packs[1], d1 / d0, packs[4], d4 / d0])
+	_check(d1 > d0 * 0.7 and d1 < d0 * 1.0 and d4 > d0 * 0.7 and d4 < d0 * 1.0,
+		"las manadas, algo menos densas que antes (PACK_EASE):%.0f manadas antes, %.0f con 1 jugador (×%.2f por celda) y %.0f con 4 (×%.2f)" % [packs[0], packs[1], d1 / d0, packs[4], d4 / d0])
 	_check(obstacles[1] > obstacles[0] and obstacles[4] > obstacles[1], "más obstáculos en el mapa más grande (%.0f, %.0f, %.0f)" % [obstacles[0], obstacles[1], obstacles[4]])
 	# El paseo: celdas del camino más corto de la entrada principal a la salida más lejana.
 	var walk := {0: 0.0, 1: 0.0, 4: 0.0}

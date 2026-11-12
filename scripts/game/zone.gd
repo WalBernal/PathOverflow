@@ -377,6 +377,8 @@ func pack_centers(count: int, rng: RandomNumberGenerator, keep_away := 0.0) -> A
 		for npc in def.get("npcs", []):
 			safe_points.append(_v(npc["pos"]))
 	var inner := rect.grow(-220.0)
+	# En el mapa ancho, más aire alrededor de las entradas y salidas: la calma al llegar.
+	var key_gap := ZoneLayout.WIDE_KEY_GAP if layout != null and layout.players >= 1 else 450.0
 	for attempt in 1500:
 		if result.size() >= count:
 			break
@@ -386,7 +388,7 @@ func pack_centers(count: int, rng: RandomNumberGenerator, keep_away := 0.0) -> A
 			if ok and p.distance_to(s) < keep_away:
 				ok = false
 		for k in keys:
-			if ok and p.distance_to(k) < 450.0:
+			if ok and p.distance_to(k) < key_gap:
 				ok = false
 		for other in result:
 			if ok and p.distance_to(other) < 380.0:
@@ -524,6 +526,12 @@ const WIDE_BODY := 45.0
 
 ## Cuántas manadas, obstáculos o accidentes tocan en esta zona si el diseño pedía `count`
 ## (T275: más en los mapas anchos, para la misma densidad por superficie).
+## Manadas en el mapa ancho: algo menos densas que antes (ZoneLayout.PACK_EASE), porque en
+## lo abierto llegan muchas más a la vez que por los pasillos estrechos.
+func scaled_packs(count: int) -> int:
+	return roundi(count * layout.content_scale() * ZoneLayout.PACK_EASE) if layout != null and layout.players >= 1 else count
+
+
 func scaled_count(count: int) -> int:
 	return roundi(count * layout.content_scale()) if layout != null else count
 
