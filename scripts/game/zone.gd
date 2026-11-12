@@ -200,9 +200,10 @@ static func npc_database() -> Dictionary:
 ## `p_seed` (T115): semilla de la instancia. Con ella, las zonas que se generan
 ## (ZoneLayout.applies_to) salen con una disposición nueva; sin ella (-1), o en
 ## campamentos, jefes y el tutorial, la zona de siempre (semilla fija por zona).
-func setup(p_def: Dictionary, p_player: Player, p_character: CharacterData, p_quests: QuestLog = null, p_seed := -1) -> void:
+## `p_players` (T274): cuántos juegan al crear la zona; el mapa generado depende de ello.
+func setup(p_def: Dictionary, p_player: Player, p_character: CharacterData, p_quests: QuestLog = null, p_seed := -1, p_players := 1) -> void:
 	if p_seed >= 0 and ZoneLayout.applies_to(p_def):
-		layout = ZoneLayout.generate(p_def, p_seed)
+		layout = ZoneLayout.generate(p_def, p_seed, maxi(1, p_players))
 		def = layout.remap_def(p_def)   # copia con las posiciones de esta instancia
 	else:
 		layout = null

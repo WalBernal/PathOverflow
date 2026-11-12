@@ -751,6 +751,7 @@ func _open(key: String, info: Dictionary) -> void:
 	var plan: Dictionary = info["mechanic"] if info.get("mechanic") is Dictionary else {}
 	open_info = {"from": text.call("from", 60), "level": int(_num(info.get("level"), 1.0, 1.0, 200.0)),
 		"seed": int(_num(info.get("seed"), 0.0, 0.0, 2147483647.0)),
+		"players": int(_num(info.get("players"), 1.0, 1.0, float(ZoneLayout.MAX_PLAYERS))),   # T274: para cuántos se hizo el mapa
 		# T266: una zona de la historia (su id y por dónde entró el anfitrión), su mecánica, y al cerrar, a dónde se fue.
 		"zone": text.call("zone", 60), "entry": text.call("entry", 40), "to": text.call("to", 60),
 		# T267: por dónde va la historia del anfitrión (su misión a la vista y el paso).

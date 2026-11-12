@@ -315,6 +315,10 @@ func _run() -> void:
 		await _capture_mechanics()
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("anchos"):
+		_capture_zone_widths()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("semillas"):
 		_capture_zone_seeds()
 		get_tree().quit()
@@ -6082,6 +6086,46 @@ func _capture_zone_seeds() -> void:
 	sheet.save_png(ProjectSettings.globalize_path(OUT + "114_semillas_todas.png"))
 	print("Zonas: %d · disposiciones: %d · fallos de garantía: %d · plantillas: %s · %.0f ms de media, %.0f ms la más lenta" % [rows.size(), rows.size() * 5, fails, templates,
 		usec / 1000.0 / maxf(1.0, rows.size() * 5.0), slowest / 1000.0])
+
+
+## Mapas más anchos (T274): la misma semilla con el generador de antes, con 1 jugador y con
+## 4, lado a lado, de cada plantilla (dos semillas por plantilla). `274_<plantilla>.png`.
+func _capture_zone_widths() -> void:
+	const PX := 4
+	const GAP := 12
+	var done := {}
+	var k := 0
+	var ids: Array = GameData.zones.keys()
+	while done.size() < 4 and k < 4000:
+		var zone_id: String = ids[k % ids.size()]
+		var def: Dictionary = GameData.zones[zone_id]
+		var sd := 274000 + k
+		k += 1
+		if not ZoneLayout.applies_to(def):
+			continue
+		var probe := ZoneLayout.generate(def, sd, 1)
+		if done.has(probe.template):
+			continue
+		var style: Dictionary = Zone.STYLES.get(String(def.get("style", "")), Zone.STYLES["sandbox"])
+		var imgs: Array[Image] = []
+		var notes := []
+		for row in 2:
+			for n in [0, 1, 4]:
+				var l := ZoneLayout.generate(def, sd + row * 7919, n)
+				imgs.append(l.draw_image(PX, Color(style["ground"]), Color(style["outside"])))
+				notes.append("%s %dx%d %.0f%%" % [["antes", "1 jug.", "", "", "4 jug."][n], l.width, l.height, l.floor_fraction() * 100.0])
+		var col_w := 0
+		var row_h := [0, 0]
+		for i in imgs.size():
+			col_w = maxi(col_w, imgs[i].get_width())
+			row_h[i / 3] = maxi(row_h[i / 3], imgs[i].get_height())
+		var sheet := Image.create(GAP + (col_w + GAP) * 3, GAP + row_h[0] + GAP + row_h[1] + GAP, false, Image.FORMAT_RGBA8)
+		sheet.fill(Color("0b0b10"))
+		for i in imgs.size():
+			sheet.blit_rect(imgs[i], Rect2i(Vector2i.ZERO, imgs[i].get_size()), Vector2i(GAP + (col_w + GAP) * (i % 3), GAP + (0 if i < 3 else row_h[0] + GAP)))
+		sheet.save_png(ProjectSettings.globalize_path(OUT + "274_%s.png" % probe.template))
+		done[probe.template] = true
+		print("%-6s %-16s %s" % [probe.template, zone_id, " | ".join(notes)])
 
 
 ## Muñeco de prácticas (T212): el servidor de pruebas del campamento recibiendo la

@@ -620,8 +620,9 @@ func _test_combat(host: NetSession, guest: NetSession) -> void:
 	var seen_info: Dictionary = guest.combat.open_info
 	_check(ok and seen_info["zone"] == "bosque" and seen_info["entry"] == "norte" and seen_info["seed"] == 7 and seen_info["mechanic"] == {"main": "gc", "minor": ""} and seen_info["from"] == "",
 		"abrir el combate de una zona de la historia: llega cuál es, por dónde y su mecánica (saneado)")
-	host.combat.host_begin(em, "cueva:8", {"zone": "cueva", "seed": 8})
+	host.combat.host_begin(em, "cueva:8", {"zone": "cueva", "seed": 8, "players": 9})
 	ok = await _until(func() -> bool: return guest.combat.open_key == "cueva:8")
+	_check(seen_info["players"] == 1 and guest.combat.open_info["players"] == ZoneLayout.MAX_PLAYERS, "con la semilla llega para cuántos se hizo el mapa (acotado; 1 si no viene)")
 	_check(ok and keys == ["bosque:7", "cueva:8"], "al pasar el anfitrión de una zona a otra, el invitado recibe la nueva sin un cierre en medio")
 	host.combat.host_end()
 	await _until(func() -> bool: return guest.combat.open_key == "")

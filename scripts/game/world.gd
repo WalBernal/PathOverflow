@@ -124,7 +124,15 @@ var net_link: WorldNet
 var remote_guest := false
 var _remote_pending := false
 var _forced_seed := -1
+## T274: para cuántos jugadores hizo el anfitrión su zona (viaja con la semilla).
+var _forced_players := 1
 var _remote_return := ""
+
+
+## Cuántos juegan ahora mismo en la sesión (1 sin sesión), para el mapa que se genera (T274).
+func group_size() -> int:
+	var net := GameData.net()
+	return clampi(net.player_count(), 1, ZoneLayout.MAX_PLAYERS) if net != null and net.active() else 1
 
 
 ## Entro al banco de oleadas del anfitrión: la misma zona (`from`), con su nivel y su
@@ -170,6 +178,7 @@ func enter_remote_zone(info: Dictionary) -> bool:
 		_remote_return = zone.id if zone.safe else GameData.town_for_zone(zone.id)
 	_remote_pending = true
 	_forced_seed = int(info.get("seed", 0))
+	_forced_players = clampi(int(info.get("players", 1)), 1, ZoneLayout.MAX_PLAYERS)
 	_remote_mechanic = (info.get("mechanic", {}) as Dictionary).duplicate() if info.get("mechanic") is Dictionary else {}
 	# T267: ¿voy por la misma historia que el anfitrión (o ya pasé por aquí)? Si no, voy «por delante»: no me avanza nada.
 	remote_ahead = not quests.reached(id, String(info.get("quest", "")), int(info.get("step", 0)))
@@ -849,11 +858,16 @@ func travel_to(zone_id: String, entry := "") -> void:
 	var saved: Dictionary = {} if remote_guest else instances.peek(zone_id, _now())
 	zone = Zone.new()
 	var zone_seed := int(saved["seed"]) if saved.has("seed") else Sim.randi() & 0x7fffffff
+	# T274: el tamaño del grupo se fija al crear la zona (y se conserva con su instancia):
+	# quien entra o sale a mitad no cambia el mapa.
+	var zone_players := int(saved["players"]) if saved.has("seed") and saved.has("players") else group_size()
 	if remote_guest and _forced_seed >= 0:
 		zone_seed = _forced_seed
+		zone_players = _forced_players
 	_forced_seed = -1
+	_forced_players = 1
 	last_entry = entry
-	zone.setup(def, player, character, quests, zone_seed)
+	zone.setup(def, player, character, quests, zone_seed, zone_players)
 	_remote_key = "%s:%d" % [zone_id, zone_seed] if remote_guest and zone_id != Ladder.ZONE_ID else ""
 	if _remote_key != "" and not _remote_mechanic.is_empty():
 		# T266: la mecánica es la que le salió al anfitrión (la mía dependería de mi historial).
@@ -1050,7 +1064,7 @@ func _store_instance() -> void:
 		if copy["state"] == "active" and ZoneEvents.INTERRUPTIBLE.has(copy["kind"]):
 			copy["state"] = "done"   # a medias: su pelea apuntaba a enemigos que ya no existirán con esos ids
 		events.append(copy)
-	instances.store(zone.id, {"seed": int(zone.def.get("_layout_seed", 0)), "drops": drops, "coins": coins,
+	instances.store(zone.id, {"seed": int(zone.def.get("_layout_seed", 0)), "players": zone.layout.players, "drops": drops, "coins": coins,
 		"opened": opened, "explored": ui.world_map.explored.duplicate(),
 		"enemies": enemies.snapshot(_twins.get("ids", [])), "events": events,
 		"stains": zone.stains.duplicate(true),

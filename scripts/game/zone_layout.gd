@@ -15,6 +15,14 @@ const MARGIN := 2
 const CORRIDOR_CELLS := 3
 ## Variación del tamaño de la zona en cada eje (±).
 const SIZE_JITTER := 0.15
+## T274: zonas más anchas y más grandes. Lo que crece cada lado según cuántos juegan
+## (con 1 también: decidido por el usuario), el ancho de los pasillos y el ancho mínimo
+## de cualquier paso (toda celda de suelo cabe en un cuadrado de WIDE_MIN celdas).
+const MAX_PLAYERS := 4
+const GROW := [1.15, 1.15, 1.22, 1.3]
+const WIDE_CORRIDOR := 5
+const WIDE_MIN := 4
+const WIDE_DETOUR_GAP := 8
 ## Plantillas que puede usar cada estilo (la primera es la más frecuente).
 const STYLE_TEMPLATES := {
 	"forest": ["cueva", "plaza"], "swamp": ["cueva", "plaza"], "fosa": ["cueva"], "grieta": ["cueva", "salas"],
@@ -64,6 +72,10 @@ var treasure := Vector2.INF
 ## lejos de los puntos clave. Las dibuja Zone; `box`: con caja; `lore`: atrae una nota.
 var set_pieces: Array[Dictionary] = []
 
+## Para cuántos jugadores se hizo (T274). 0 = el generador de antes de T274 (pasillos
+## de 2-3 celdas, sin crecer): solo para comparar en pruebas y capturas.
+var players := 1
+
 var _rng := RandomNumberGenerator.new()
 var _seed := 0
 var _hard := {}   # celdas de muro que los pasillos evitan (la cresta del rodeo)
@@ -80,10 +92,34 @@ static func applies_to(def: Dictionary) -> bool:
 		and not FIXED.has(String(def.get("id", "")))
 
 
-static func generate(def: Dictionary, p_seed: int) -> ZoneLayout:
+## `p_players` (T274): cuántos juegan al crear la zona. Con la misma semilla y el mismo
+## número sale el mismo mapa; 1 y 2 dan el mismo, y 3-4 uno más ancho y más grande.
+static func generate(def: Dictionary, p_seed: int, p_players := 1) -> ZoneLayout:
 	var l := ZoneLayout.new()
+	l.players = clampi(p_players, 0, MAX_PLAYERS)
 	l._build(def, p_seed)
 	return l
+
+
+func _wide() -> bool:
+	return players >= 1
+
+
+## ¿Cabe `c` en algún cuadrado de `k` celdas de suelo? (para las pruebas: lento)
+func fits_square(c: Vector2i, k: int) -> bool:
+	for oy in k:
+		for ox in k:
+			var ok := true
+			for dy in k:
+				for dx in k:
+					if not is_floor(c + Vector2i(dx - ox, dy - oy)):
+						ok = false
+						break
+				if not ok:
+					break
+			if ok:
+				return true
+	return false
 
 
 func size_px() -> Vector2:
@@ -329,6 +365,8 @@ func _build(def: Dictionary, p_seed: int) -> void:
 		mul = Vector2(_rng.randf_range(0.85, 0.95), _rng.randf_range(1.2, 1.3))
 	else:
 		shape = "normal"
+	if _wide():
+		mul *= float(GROW[players - 1])
 	var size := base * mul
 	width = maxi(16, int(size.x / CELL))
 	height = maxi(12, int(size.y / CELL))
@@ -346,6 +384,8 @@ func _build(def: Dictionary, p_seed: int) -> void:
 	if _rng.randf() < DETOUR_CHANCE:
 		_add_detour()
 	_connect_keys()
+	if _wide():
+		_widen()
 	_keep_reachable()
 	_make_content(def)
 
@@ -538,7 +578,7 @@ func _erode_border() -> void:
 ## Plaza abierta con islas (lagos, colinas, montones de chatarra).
 func _fill_plaza() -> void:
 	_fill_all(1)
-	var n := int(width * height / 160.0)
+	var n := int(width * height / (240.0 if _wide() else 160.0))   # (T274) menos islas
 	for k in _rng.randi_range(n, n * 2):
 		_blob(Vector2i(_rng.randi_range(MARGIN + 4, width - MARGIN - 5), _rng.randi_range(MARGIN + 3, height - MARGIN - 4)), _rng.randf_range(1.5, 4.5), 0)
 
@@ -596,11 +636,11 @@ func _fill_small_walls(min_cells: int) -> void:
 func _fill_rooms() -> void:
 	_fill_all(0)
 	var rooms: Array[Rect2i] = []
-	for attempt in 80:
+	for attempt in (240 if _wide() else 80):   # (T274) salas más grandes: cuesta más encajarlas
 		if rooms.size() >= 9:
 			break
-		var w := _rng.randi_range(6, 13)
-		var h := _rng.randi_range(5, 9)
+		var w := _rng.randi_range(8, 16) if _wide() else _rng.randi_range(6, 13)
+		var h := _rng.randi_range(7, 12) if _wide() else _rng.randi_range(5, 9)
 		var r := Rect2i(_rng.randi_range(MARGIN + 1, width - MARGIN - w - 1), _rng.randi_range(MARGIN + 1, height - MARGIN - h - 1), w, h)
 		if r.position.x < MARGIN or r.position.y < MARGIN:
 			continue
@@ -614,10 +654,11 @@ func _fill_rooms() -> void:
 	var centers: Array[Vector2i] = []
 	for r in rooms:
 		centers.append(r.get_center())
+	var hall := 2 if not _wide() else (4 if players <= 2 else 5)   # (T274)
 	for pair in _mst(centers):
-		_carve(centers[pair[0]], centers[pair[1]], 2, true)
+		_carve(centers[pair[0]], centers[pair[1]], hall, true)
 	for k in mini(2, int(centers.size() / 3.0)):   # atajos: la zona no es un árbol puro
-		_carve(centers[_rng.randi_range(0, centers.size() - 1)], centers[_rng.randi_range(0, centers.size() - 1)], 2, true)
+		_carve(centers[_rng.randi_range(0, centers.size() - 1)], centers[_rng.randi_range(0, centers.size() - 1)], hall, true)
 
 
 ## Pasillos de racks: filas de muro con huecos desplazados (laberinto suave).
@@ -634,9 +675,9 @@ func _fill_racks() -> void:
 			for k in run:
 				var c := Vector2i(a, b + k) if vertical else Vector2i(b + k, a)
 				_put(c, 0)
-			b += run + _rng.randi_range(3, 5)
-		a += _rng.randi_range(5, 7)
-	for k in _rng.randi_range(1, 3):   # claros entre los racks, para pelear
+			b += run + (_rng.randi_range(5, 7) if _wide() else _rng.randi_range(3, 5))
+		a += _rng.randi_range(7, 9) if _wide() else _rng.randi_range(5, 7)
+	for k in (_rng.randi_range(2, 4) if _wide() else _rng.randi_range(1, 3)):   # claros entre los racks, para pelear
 		_blob(Vector2i(_rng.randi_range(MARGIN + 6, width - MARGIN - 7), _rng.randi_range(MARGIN + 5, height - MARGIN - 6)), _rng.randf_range(3.5, 5.5), 1)
 
 
@@ -698,7 +739,10 @@ func _place_keys(def: Dictionary, base: Vector2) -> void:
 		var a: Vector2 = exits[0]["pos"]
 		var b: Vector2 = exits[exits.size() - 1]["pos"]
 		var mid := a.lerp(b, _rng.randf_range(0.35, 0.65)) + (b - a).orthogonal().normalized() * _rng.randf_range(-0.2, 0.2) * minf(width, height) * CELL
-		waypoint = center_of(cell_of(mid))
+		var wc := cell_of(mid)
+		if _wide():   # (T274) lejos del borde: el pasillo ancho tiene que caber
+			wc = wc.clamp(Vector2i(MARGIN + 3, MARGIN + 3), Vector2i(width - MARGIN - 4, height - MARGIN - 4))
+		waypoint = center_of(wc)
 	for k in entries:
 		if entries[k] == Vector2.INF:
 			entries[k] = waypoint + Vector2(0, CELL) if waypoint != Vector2.INF else center_of(Vector2i(int(width * 0.5), int(height * 0.5)))
@@ -800,23 +844,97 @@ func _connect_keys() -> void:
 	astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
 	astar.default_compute_heuristic = AStarGrid2D.HEURISTIC_MANHATTAN
 	astar.update()
+	# (T274) El pasillo ancho se pinta a lo largo de todo el camino, también sobre el suelo
+	# de la plantilla, sin comerse la cresta del rodeo: por eso el camino no pasa pegado al
+	# borde ni a la cresta (ahí la brocha no cabría entera).
+	var wide := _wide()
+	var ring := MARGIN + (1 if wide else 0)
 	for y in height:
 		for x in width:
 			var c := Vector2i(x, y)
-			if x < MARGIN or y < MARGIN or x >= width - MARGIN or y >= height - MARGIN:
+			if x < ring or y < ring or x >= width - ring or y >= height - ring:
+				astar.set_point_solid(c, true)
+			elif wide and not _hard.has(c) and _near_hard(c):
 				astar.set_point_solid(c, true)
 			elif not is_floor(c):
 				astar.set_point_weight_scale(c, HARD_COST if _hard.has(c) else DIG_COST)
+	var brush := WIDE_CORRIDOR if wide else CORRIDOR_CELLS
 	for pair in _mst(pts):
+		for end in pair:   # (un punto clave junto a la cresta no puede quedar tapiado)
+			astar.set_point_solid(pts[end], false)
 		var path := astar.get_id_path(pts[pair[0]], pts[pair[1]])
-		var lo := -int(CORRIDOR_CELLS * 0.5)
+		var lo := -int(brush * 0.5)
 		for c in path:
-			if is_floor(c):
+			if is_floor(c) and not wide:
 				continue   # ya se puede pasar: no hace falta ensanchar el suelo de la plantilla
-			for dy in range(lo, CORRIDOR_CELLS + lo):
-				for dx in range(lo, CORRIDOR_CELLS + lo):
-					_put(c + Vector2i(dx, dy), 1)
+			for dy in range(lo, brush + lo):
+				for dx in range(lo, brush + lo):
+					var n: Vector2i = c + Vector2i(dx, dy)
+					if not wide or n == c or not _hard.has(n):
+						_put(n, 1)
 			astar.set_point_weight_scale(c, 1.0)   # los siguientes pasillos ya lo aprovechan
+
+
+func _near_hard(c: Vector2i) -> bool:
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if _hard.has(c + Vector2i(dx, dy)):
+				return true
+	return false
+
+
+## (T274) Nada estrecho: lo que no cabe en un cuadrado de WIDE_MIN celdas se ensancha
+## una celda alrededor (las gargantas de la cueva, los huecos entre islas) y, lo que aun
+## así no quepa, pasa a muro. Los pasillos entre puntos clave ya caben (_connect_keys).
+func _widen() -> void:
+	var open := _opened(WIDE_MIN)
+	var grow: Array[Vector2i] = []
+	for y in range(MARGIN, height - MARGIN):
+		for x in range(MARGIN, width - MARGIN):
+			if cells[y * width + x] == 1 and open[y * width + x] == 0:
+				grow.append(Vector2i(x, y))
+	for c in grow:
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				if not _hard.has(c + Vector2i(dx, dy)):
+					_put(c + Vector2i(dx, dy), 1)
+	cells = _opened(WIDE_MIN)
+
+
+## Las celdas de suelo que caben en algún cuadrado de `k` celdas de suelo (1) y el resto (0).
+func _opened(k: int) -> PackedByteArray:
+	var run := PackedInt32Array()   # suelo seguido hacia la derecha desde cada celda
+	run.resize(width * height)
+	for y in height:
+		var n := 0
+		for x in range(width - 1, -1, -1):
+			n = n + 1 if cells[y * width + x] == 1 else 0
+			run[y * width + x] = n
+	var corner := PackedByteArray()   # esquina superior izquierda de un cuadrado entero
+	corner.resize(width * height)
+	for x in width:
+		var rows := 0
+		for y in range(height - 1, -1, -1):
+			rows = rows + 1 if run[y * width + x] >= k else 0
+			if rows >= k:
+				corner[y * width + x] = 1
+	var across := PackedByteArray()
+	across.resize(width * height)
+	for y in height:
+		var left := 0
+		for x in width:
+			left = k if corner[y * width + x] == 1 else left - 1
+			if left > 0:
+				across[y * width + x] = 1
+	var out := PackedByteArray()
+	out.resize(width * height)
+	for x in width:
+		var left := 0
+		for y in height:
+			left = k if across[y * width + x] == 1 else left - 1
+			if left > 0:
+				out[y * width + x] = 1
+	return out
 
 
 ## Rodeo: cresta de 2 celdas de grosor que cruza la zona de lado a lado
@@ -842,7 +960,8 @@ func _add_detour() -> void:
 		return
 	var gap_at_start := _rng.randf() < 0.5
 	for b in range(MARGIN, span - MARGIN):
-		var in_gap := (b < MARGIN + 5) if gap_at_start else (b >= span - MARGIN - 5)
+		var gap := WIDE_DETOUR_GAP if _wide() else 5
+		var in_gap := (b < MARGIN + gap) if gap_at_start else (b >= span - MARGIN - gap)
 		for t in 2:
 			var c := Vector2i(at + t, b) if horizontal_trip else Vector2i(b, at + t)
 			if in_gap:

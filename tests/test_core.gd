@@ -187,6 +187,7 @@ func _initialize() -> void:
 	_test_waypoint_reach()
 	_test_no_back_portals()
 	_test_zone_layout()
+	_test_zone_width()
 	_test_generated_zones()
 	_test_zone_shapes()
 	_test_zone_content()
@@ -6294,6 +6295,63 @@ func _test_zone_layout() -> void:
 					problems.append("%s: la salida a %s cambia de lado" % [def["id"], e["target"]])
 	_check(generated > 50 and problems.is_empty(), "el generador cumple sus garantías en %d disposiciones %s" % [generated, problems])
 
+
+## Mapas más anchos (T274): con cualquier número de jugadores, toda celda de suelo cabe en
+## un cuadrado de 4 celdas (no hay pasos estrechos) y todo sigue conectado, en 200
+## disposiciones por plantilla; misma semilla y mismo grupo = mismo mapa; 1 y 2 jugadores,
+## el mismo; con 4, más grande; y el de antes de T274 (0) sí tenía pasos estrechos.
+func _test_zone_width() -> void:
+	var defs := []
+	for path in ["res://data/act1.json", "res://data/act2.json", "res://data/act3.json", "res://data/act4.json"]:
+		for z in DataLoader.load_json(path).get("zones", []):
+			var def: Dictionary = z.duplicate(true)
+			Zone.scale_def(def)
+			if ZoneLayout.applies_to(def):
+				defs.append(def)
+	var t0 := Time.get_ticks_msec()
+	var per := {"salas": 0, "cueva": 0, "plaza": 0, "racks": 0}
+	var problems := []
+	var narrow_before := 0
+	var k := 0
+	while per.values().min() < 200 and k < 6000:
+		var def: Dictionary = defs[k % defs.size()]
+		var n := 1 + k % 4
+		var l := ZoneLayout.generate(def, 27400 + k, n)
+		k += 1
+		if int(per[l.template]) >= 200:
+			continue
+		per[l.template] = int(per[l.template]) + 1
+		var problem := l.check()
+		if problem != "":
+			problems.append("%s/%d (%d jug.): %s" % [def["id"], k, n, problem])
+		var open := l._opened(ZoneLayout.WIDE_MIN)
+		if open != l.cells:
+			problems.append("%s/%d (%d jug., %s): queda un paso estrecho" % [def["id"], k, n, l.template])
+		if l.floor_fraction() < 0.15:   # (las salas de antes rondaban el 24-29 %)
+			problems.append("%s/%d (%d jug., %s): casi sin suelo (%.0f %%)" % [def["id"], k, n, l.template, l.floor_fraction() * 100.0])
+		if per[l.template] <= 20:
+			var old := ZoneLayout.generate(def, 27400 + k, 0)
+			if old._opened(ZoneLayout.WIDE_MIN) != old.cells:
+				narrow_before += 1
+	_check(per.values().min() >= 200 and problems.is_empty(), "sin pasos de menos de %d celdas y todo conectado en 200 disposiciones por plantilla (%d ms) %s" % [ZoneLayout.WIDE_MIN, Time.get_ticks_msec() - t0, problems.slice(0, 6)])
+	_check(narrow_before >= 40, "el generador de antes sí dejaba pasos estrechos (%d de 80)" % narrow_before)
+	var def4: Dictionary = _zone_def("zona4").duplicate(true)
+	Zone.scale_def(def4)
+	var one := ZoneLayout.generate(def4, 99, 1)
+	var two := ZoneLayout.generate(def4, 99, 2)
+	var four := ZoneLayout.generate(def4, 99, 4)
+	var again := ZoneLayout.generate(def4, 99, 4)
+	var before := ZoneLayout.generate(def4, 99, 0)
+	_check(one.cells == two.cells and one.width == two.width, "con 1 y con 2 jugadores, el mismo mapa")
+	_check(four.cells == again.cells and four.exits[0]["pos"] == again.exits[0]["pos"], "misma semilla y mismo grupo, mismo mapa")
+	_check(before.width < one.width and one.width < four.width and before.height < one.height and one.height < four.height,
+		"la zona crece: %dx%d antes, %dx%d con 1, %dx%d con 4" % [before.width, before.height, one.width, one.height, four.width, four.height])
+	_check(one.fits_square(one.cell_of(one.exits[0]["pos"]), ZoneLayout.WIDE_MIN) and not one.fits_square(Vector2i(0, 0), 1), "fits_square mide el ancho libre")
+	# En el juego: la zona se hace para el grupo que se le dice y lo recuerda.
+	var zone := Zone.new()
+	zone.setup(def4, null, null, null, 99, 4)
+	_check(zone.layout != null and zone.layout.players == 4 and zone.layout.cells == four.cells, "Zone.setup hace el mapa del grupo")
+	zone.free()
 
 ## Zonas generadas en el juego (T115): 50 semillas por zona conectadas (la rejilla) y,
 ## con la zona entera (obstáculos, colisión), 3 por zona: todo punto clave sobre suelo,

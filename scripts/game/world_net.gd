@@ -133,6 +133,7 @@ func on_zone_changed() -> void:
 		_scene_on = false
 		combat.host_begin(world.enemies, "%s:%d" % [world.zone.id, world.zone._seed_base],
 			{"from": String(world.zone.def.get("waves_mode", {}).get("from", "")), "level": int(world.zone.def.get("level", 1)), "seed": world.zone._seed_base,
+			"players": world.zone.layout.players if world.zone.layout != null else 1,
 			"zone": world.zone.id, "entry": world.last_entry, "quest": String(progress["quest"]), "step": int(progress["step"]),
 			"mechanic": {"main": String(world.zone.mechanic.get("main", "")), "minor": String(world.zone.mechanic.get("minor", ""))}})
 		_drop_puppets()   # (los de la zona anterior: quien me siga vuelve a entrar)
