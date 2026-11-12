@@ -1,6 +1,7 @@
 # Jugar por internet: cómo se conectan (T262) 🛑
 
-> **Pendiente de tu decisión.** Abajo, la recomendación, lo que cuesta y lo que tendrías que hacer tú.
+> **Decidido por el usuario (11-11-2026): opción A, repetidor propio, alojado en Render** (ya tiene cuenta).
+> Lo que sigue se deja como estaba para que se vea por qué.
 
 ## El problema
 
