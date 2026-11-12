@@ -8,7 +8,9 @@
 #   -Repetidor: los dos juegos no se conectan entre sí sino a través del repetidor de internet
 #   (tools/repetidor/servidor.js, que se arranca aquí en este equipo con Node): T262.
 #   -RepetidorUrl wss://…: lo mismo, pero por un repetidor que ya está en internet.
-param([int]$Segundos = 30, [string]$MalaRed = "", [switch]$Repetidor, [string]$RepetidorUrl = "")
+#   -Historia (T266): en vez del banco de oleadas, el anfitrión recorre dos zonas de la historia y vuelve al
+#   campamento, y el invitado le sigue diciendo «Vamos» cada vez.
+param([int]$Segundos = 30, [string]$MalaRed = "", [switch]$Repetidor, [string]$RepetidorUrl = "", [switch]$Historia)
 
 $godot = $env:GODOT
 if (-not $godot) {
@@ -24,6 +26,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $comun = @("--headless", "--path", $root, "res://scenes/game/world.tscn", "--")
 $hostArgs = $comun + @("red=anfitrion", "prueba_red=$Segundos")
 if ($MalaRed -ne "") { $hostArgs += "mala_red=$MalaRed" }
+if ($Historia) { $hostArgs += "historia=1" }
 $relay = $null
 $relayArgs = @()
 if ($Repetidor) {
@@ -39,7 +42,9 @@ if ($Repetidor) {
 	$hostArgs += $relayArgs
 	Write-Host "por el repetidor: $($relayArgs -join ' ')"
 }
-$guestArgs = $comun + @("red=invitado", "prueba_red=$Segundos") + $relayArgs   # empieza 3 s después: ve irse al anfitrión
+$guestArgs = $comun + @("red=invitado", "prueba_red=$Segundos") + $relayArgs
+if ($Historia) { $guestArgs += "historia=1" }
+#   # empieza 3 s después: ve irse al anfitrión
 $hostLog = Join-Path $out "dos_anfitrion.txt"
 $guestLog = Join-Path $out "dos_invitado.txt"
 $h = Start-Process $godot -ArgumentList $hostArgs -NoNewWindow -PassThru -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err"
@@ -60,7 +65,25 @@ $i = Leer $guestLog "invitado"
 $fallos = @()
 if (-not $a) { $fallos += "el anfitrión no terminó la prueba" }
 if (-not $i) { $fallos += "el invitado no terminó la prueba" }
-if ($a -and $i) {
+if ($a -and $i -and $Historia) {
+	$az = @($a.zones); $iz = @($i.zones)
+	Write-Host ("anfitrion: {0} jugadores, {1} titere(s), zonas {2}, {3} bajas, {4} habilidades del invitado ejecutadas, {5} premios enviados, hasta {6} sucesos, acaba en {7}, {8} KB/s" -f `
+		$a.players, $a.puppets, ($az -join "+"), $a.kills, $a.casts_run, $a.rewards_sent, $a.events, $a.end_zone, $a.kbps)
+	Write-Host ("invitado:  preguntado {0}, siguio {1}, zonas {2}, hasta {3} enemigos a la vista, {4} instantaneas, {5} estados de zona, {6} habilidades enviadas, {7} premios (+{8} exp), acaba en {9} (de invitado: {10}), donde se quedo guardado: {11}" -f `
+		$i.asked, $i.followed, ($iz -join "+"), $i.mirror_max, $i.snaps, $i.zone_states, $i.casts_sent, $i.rewards_got, $i.xp_got, $i.end_zone, $i.remote, $i.saved_zone)
+	if ($a.players -ne 2) { $fallos += "el anfitrion no vio a dos jugadores" }
+	if ($az.Count -lt 1) { $fallos += "el anfitrion no entro en ninguna zona de la historia" }
+	if ($a.puppets -ne 1) { $fallos += "el anfitrion no tuvo un titere para el invitado" }
+	if ($i.asked -lt $az.Count -or $i.followed -lt $az.Count) { $fallos += "al invitado no se le pregunto o no siguio en cada zona (preguntado $($i.asked), siguio $($i.followed), zonas del anfitrion $($az.Count))" }
+	if (($iz -join "+") -ne ($az -join "+")) { $fallos += "el invitado no estuvo en las mismas zonas que el anfitrion" }
+	if ($i.mirror_max -lt 3) { $fallos += "el invitado no vio a los enemigos del anfitrion" }
+	if ($i.casts_sent -lt 3 -or $a.casts_run -lt 3) { $fallos += "las habilidades del invitado no llegaron al anfitrion ($($i.casts_sent) enviadas, $($a.casts_run) ejecutadas)" }
+	if ($a.rewards_sent -lt 1 -or $i.rewards_got -lt 1 -or $i.xp_got -le 0) { $fallos += "al invitado no le llego su parte de las bajas" }
+	if ($a.events -gt 0 -and $i.zone_states -lt 1) { $fallos += "al invitado no le llegaron los sucesos de la zona" }
+	if ($a.end_zone -ne $a.town) { $fallos += "el anfitrion no volvio al campamento" }
+	if ($i.end_zone -ne $i.town -or $i.remote) { $fallos += "el invitado no volvio al campamento con el anfitrion (acabo en $($i.end_zone))" }
+	if ($i.saved_zone -ne $i.town) { $fallos += "al invitado se le guardo la zona del anfitrion como su sitio ($($i.saved_zone))" }
+} elseif ($a -and $i) {
 	Write-Host ("anfitrión: {0} jugadores, {1} títere(s), oleada {2}, {3} bajas ({4} cerca del invitado), {5} habilidades del invitado ejecutadas, {6} premios enviados, {7} KB/s" -f `
 		$a.players, $a.puppets, $a.wave, $a.kills, $a.puppet_kills, $a.casts_run, $a.rewards_sent, $a.kbps)
 	Write-Host ("invitado:  en la arena: {0}, hasta {1} enemigos a la vista, {2} instantáneas, {3} habilidades enviadas, {4} premios (+{5} exp, {6} objetos, {7} tokens), vida mínima {8:P0}" -f `
@@ -96,5 +119,5 @@ if ($fallos.Count -gt 0) {
 	$fallos | ForEach-Object { Write-Host "  $_" }
 	exit 1
 }
-Write-Host "OK: dos juegos, un combate."
+Write-Host $(if ($Historia) { "OK: dos juegos, de zona en zona." } else { "OK: dos juegos, un combate." })
 exit 0

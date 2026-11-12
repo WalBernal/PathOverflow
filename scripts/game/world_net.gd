@@ -39,6 +39,10 @@ func _ready() -> void:
 	combat.ready_changed.connect(_on_ready_changed)
 	combat.lobby_received.connect(_on_lobby_received)
 	combat.report_received.connect(_on_report_received)
+	combat.zone_state_received.connect(_on_zone_state)
+	combat.event_use_requested.connect(_on_event_use)
+	prompt = GroupPrompt.new()
+	add_child(prompt)
 	world.team_report.connect(func(lines: Array) -> void: combat.send_report(lines))
 	session.roster_changed.connect(_on_roster_changed)
 	world.reward_granted.connect(_on_reward_granted)
@@ -56,23 +60,36 @@ func _unlink() -> void:
 			[combat.flask_requested, _on_flask_requested], [combat.combat_changed, _on_combat_changed], [combat.players_updated, _on_players_updated],
 			[combat.reward_received, _on_reward_received], [combat.party_received, _on_party_received], [combat.cast_seen, _on_cast_seen],
 			[combat.ready_changed, _on_ready_changed], [combat.lobby_received, _on_lobby_received], [combat.report_received, _on_report_received],
+			[combat.zone_state_received, _on_zone_state], [combat.event_use_requested, _on_event_use],
 			[session.roster_changed, _on_roster_changed]]:
 		if (sig[0] as Signal).is_connected(sig[1]):
 			(sig[0] as Signal).disconnect(sig[1])
 
 
+func _in_ladder() -> bool:
+	return world.zone != null and world.zone.id == Ladder.ZONE_ID
+
+
+## ¿Estoy en una zona de la historia a la que puede venir el grupo? (T266)
+func _in_story_zone() -> bool:
+	return world.zone != null and world.zone.layout != null and not _in_ladder() and World.group_zone(GameData.zones.get(world.zone.id, {}))
+
+
 func _hosting_here() -> bool:
-	return session.is_host() and world.zone != null and world.zone.id == Ladder.ZONE_ID and not world.remote_guest
+	return session.is_host() and world.zone != null and not world.remote_guest and (_in_ladder() or _in_story_zone())
 
 
 ## El mundo acaba de cargar una zona.
 func on_zone_changed() -> void:
-	if world.zone == null:
+	if world.zone == null or prompt == null:
 		return
+	prompt.cancel()
+	_blackout = -1.0
 	if world.remote_guest:
 		# Entro como invitado: mi gestor pasa a ser el espejo y le doy mi personaje al anfitrión.
 		combat.attend(world.enemies, world.character.to_dict())
 		world._ensure_markers()   # las barras de vida de los demás (T259)
+		world.zone.events.use_requested.connect(_on_use_requested)
 		return
 	if combat.mirror != null:
 		_declined = combat.open_key   # salí yo (portal, caída): no me vuelve a meter solo
@@ -81,9 +98,12 @@ func on_zone_changed() -> void:
 	if _hosting_here():
 		combat.players_provider = _player_states
 		combat.host_begin(world.enemies, "%s:%d" % [world.zone.id, world.zone._seed_base],
-			{"from": String(world.zone.def.get("waves_mode", {}).get("from", "")), "level": int(world.zone.def.get("level", 1)), "seed": world.zone._seed_base})
+			{"from": String(world.zone.def.get("waves_mode", {}).get("from", "")), "level": int(world.zone.def.get("level", 1)), "seed": world.zone._seed_base,
+			"zone": world.zone.id, "entry": world.last_entry,
+			"mechanic": {"main": String(world.zone.mechanic.get("main", "")), "minor": String(world.zone.mechanic.get("minor", ""))}})
+		_drop_puppets()   # (los de la zona anterior: quien me siga vuelve a entrar)
 	elif combat.source != null:
-		combat.host_end()
+		combat.host_end(world.zone.id)   # T266: quien venía conmigo sabe a dónde fui
 		_drop_puppets()
 	elif session.state == NetSession.State.JOINED:
 		_maybe_follow()
@@ -99,6 +119,10 @@ func _on_roster_changed() -> void:
 			world.show_team_report(lines)
 			stats["host_lost"] = 1
 			_arena_over("El anfitrión se cayó: recoge lo tuyo y sal por el portal.")
+		elif world.remote_guest:
+			# T266: en una zona de la historia no hay nada que hacer sin él: a mi campamento, con lo ganado.
+			stats["host_lost"] = 1
+			_go(world.remote_return(), "Se perdió la conexión con el anfitrión: vuelves a tu campamento con lo ganado.")
 	elif session.is_host() and combat.source == null and _hosting_here():
 		on_zone_changed()   # abrí la partida estando ya en el banco
 
@@ -138,6 +162,7 @@ func vitals_of(id: int) -> Dictionary:
 func _on_attendee_joined(id: int, data: Dictionary) -> void:
 	if not _hosting_here() or puppets.has(id):
 		return
+	_zone_force = true   # T266: el que entra recibe ya cómo está la zona
 	var character := character_from(data)
 	if character == null:
 		# Sin un personaje que se entienda no puede pelear: se queda mirando.
@@ -294,7 +319,14 @@ func _physics_process(_delta: float) -> void:
 			p.face(at["facing"])
 	_process_down(_delta)
 	_share_lobby(_delta)
+	_share_zone(_delta)
 	_watch_quality(_delta)
+	# (Invitado libre en un campamento) Por si la pregunta no se pudo hacer en su momento (una escena, un diálogo).
+	_follow_check -= _delta
+	if _follow_check <= 0.0:
+		_follow_check = 1.0
+		if combat.open_key != "" and not world.remote_guest and not prompt.showing():
+			_maybe_follow()
 	# (Invitado) Solté una habilidad canalizada.
 	if world.remote_guest and _holding and world.skills._channel.is_empty():
 		_holding = false
@@ -318,12 +350,135 @@ func _on_reward_granted(member: PartyMember, experience: int, drops: Array) -> v
 # --- Invitado ---
 
 func _on_combat_changed(key: String) -> void:
+	var host_name := String(session.roster.get(1, {}).get("name", "El anfitrión"))
 	if key == "":
 		_declined = ""
-		if world.remote_guest and world.zone != null and world.zone.id == Ladder.ZONE_ID:
+		prompt.cancel()
+		if world.remote_guest and _in_ladder():
 			_arena_over("El anfitrión cerró el banco de oleadas: recoge lo tuyo y sal por el portal.")
+		elif world.remote_guest:
+			# T266: el anfitrión salió de la zona sin abrir otra (campamento, arena de jefe…).
+			var to := String(combat.open_info.get("to", ""))
+			var to_name := String(GameData.zones.get(to, {}).get("name", "otra zona"))
+			var visited: Array = world.character.flags.get("visited", [])
+			if GameData.is_town(to) and visited.has(to):
+				_go(to, "%s volvió a %s: el grupo va con él." % [host_name, to_name])
+			elif GameData.is_town(to):
+				_go(world.remote_return(), "%s volvió a %s. Tú aún no has llegado allí: vuelves a tu campamento." % [host_name, to_name])
+			else:
+				_go(world.remote_return(), "%s entró en %s: ahí todavía no se puede ir en grupo. Vuelves a tu campamento." % [host_name, to_name])
+	elif world.remote_guest and not _in_ladder():
+		# T266: el anfitrión pasó a otra zona: la mía se queda vacía y pregunto si le sigo.
+		world.enemies.clear_all()
+		_drop_puppets()
+		_ask_follow(host_name)
 	else:
 		_maybe_follow()
+
+
+# --- Seguir al anfitrión por las zonas de la historia (T266) ---
+
+## La pregunta «¿Vamos?».
+var prompt: GroupPrompt
+## Sucesos que puede activar un invitado (los demás los usa el anfitrión).
+const GUEST_EVENTS := ["cache", "deploy", "bombs", "ticket", "escort"]
+var _zone_time := 0.0
+var _zone_force := false
+var _follow_check := 0.0
+var _blackout := -1.0
+
+
+func _ask_follow(host_name: String) -> void:
+	var key := combat.open_key
+	var zone_name := String(GameData.zones.get(String(combat.open_info.get("zone", "")), {}).get("name", "otra zona"))
+	stats["asked"] = int(stats.get("asked", 0)) + 1
+	prompt.ask(key, follow_text(host_name, zone_name), func() -> void: _follow(key), func() -> void: _stay(key))
+
+
+static func follow_text(host_name: String, zone_name: String) -> String:
+	return "%s va a %s. ¿Vamos?" % [host_name, zone_name]
+
+
+func _follow(key: String) -> void:
+	if combat.open_key != key or session.state != NetSession.State.JOINED:
+		return   # mientras lo pensaba, el anfitrión ya está en otra parte
+	if not world.player.is_alive():
+		world.player.refill()
+		world.ui.hide_death()
+	if world.enter_remote_zone(combat.open_info):
+		stats["followed"] = int(stats.get("followed", 0)) + 1
+		if session.player_count() > 1:
+			world.ui.hud.flash(PartyMember.difficulty_text(session.player_count()), Color("ff9a4a"))
+	else:
+		_stay(key)
+
+
+## «Me quedo» (o no contesté): no se me vuelve a preguntar por esa zona; si estaba en la
+## zona que el anfitrión dejó, a mi campamento.
+func _stay(key: String) -> void:
+	_declined = key
+	if world.remote_guest and not _in_ladder():
+		_go(world.remote_return(), "Te quedas: vuelves a tu campamento.")
+
+
+func _go(zone_id: String, reason: String) -> void:
+	world.ui.hud.flash(reason, Color("e0a060"))
+	if not world.player.is_alive():
+		world.player.refill()
+		world.ui.hide_death()
+	world.travel_to.call_deferred(zone_id, "waypoint")
+
+
+## (Anfitrión) Cómo están los sucesos de la zona, para quien está conmigo.
+func _share_zone(delta: float) -> void:
+	if not _hosting_here() or _in_ladder() or combat.attendees.is_empty():
+		return
+	_zone_time -= delta
+	if _zone_time > 0.0:
+		return
+	_zone_time = 0.1
+	combat.send_zone_state({"events": world.zone.events.events}, _zone_force)
+	_zone_force = false
+
+
+## (Invitado) Los sucesos de la zona, como los tiene el anfitrión.
+func _on_zone_state(state: Dictionary) -> void:
+	if not world.remote_guest or world.zone == null or not world.zone.events.mirror:
+		return
+	world.zone.events.apply_state(state["events"])
+	stats["zone_states"] = int(stats.get("zone_states", 0)) + 1
+	for e in state["events"]:
+		if e["kind"] == "blackout" and e.get("lights") is Array and not (e["lights"] as Array).is_empty():
+			var lit := (e["lights"] as Array).filter(func(l: Variant) -> bool: return l is Dictionary and bool(l.get("lit", false))).size()
+			var frac := float(lit) / float((e["lights"] as Array).size())
+			if not is_equal_approx(frac, _blackout):
+				_blackout = frac
+				world._apply_blackout(frac)
+
+
+## (Invitado) Quiero usar un suceso: se lo pido al anfitrión.
+func _on_use_requested(index: int) -> void:
+	var events: Array = world.zone.events.events
+	if index < 0 or index >= events.size():
+		return
+	if String(events[index]["kind"]) in GUEST_EVENTS:
+		combat.send_use_event(index)
+	else:
+		world.ui.hud.flash("Eso lo usa el anfitrión (es de su partida).", Color("e0a060"))
+
+
+## (Anfitrión) Un invitado quiere usar un suceso: vale si está a su lado y es de los suyos.
+func _on_event_use(id: int, index: int) -> void:
+	if not _hosting_here() or _in_ladder():
+		return
+	var events := world.zone.events
+	var p: Player = puppets.get(id)
+	if index >= events.events.size() or p == null or not is_instance_valid(p) or not p.is_alive():
+		return
+	var e := events.events[index]
+	if e["state"] == "ready" and String(e["kind"]) in GUEST_EVENTS and p.global_position.distance_to(e["pos"]) < 320.0:
+		events._fire(index)
+		stats["events_used"] = int(stats.get("events_used", 0)) + 1
 
 
 ## El combate de otro se acabó conmigo dentro (T260): la arena se queda vacía y mía, con mi
@@ -368,7 +523,7 @@ var _lobby_time := 0.0
 
 
 func _on_ready_changed(id: int, on: bool) -> void:
-	if _hosting_here():
+	if _hosting_here() and _in_ladder():
 		world.waves_ready(id, on)
 
 
@@ -407,6 +562,15 @@ func _maybe_follow() -> void:
 	if world.ui.cutscene.visible or world.ui.dialogue_box.visible:
 		return
 	var host_name := String(session.roster.get(1, {}).get("name", "El anfitrión"))
+	var where := String(combat.open_info.get("zone", ""))
+	if where != "" and where != Ladder.ZONE_ID:
+		# T266: una zona de la historia: se pregunta (el banco de oleadas sigue entrando solo).
+		if prompt.key != combat.open_key:
+			if World.group_zone(GameData.zones.get(where, {})):
+				_ask_follow(host_name)
+			else:
+				_declined = combat.open_key
+		return
 	if world.enter_remote_arena(combat.open_info):
 		world.ui.hud.flash("%s abrió el banco de oleadas: entras con el grupo.\n%s" % [host_name, PartyMember.difficulty_text(session.player_count())], Color("ff9a4a"))
 	else:
@@ -512,10 +676,96 @@ var _bot_rescue := Vector2.INF
 var _bot_report := {"kills": 0, "mirror_max": 0, "min_life": 1.0, "in_arena": false, "wave": 0}
 
 
+## `historia=1` (T266): en vez del banco de oleadas, el anfitrión va a una zona de la
+## historia, luego a otra y al final vuelve al campamento; el invitado dice «Vamos» cada vez.
+var _bot_story := false
+
+
+## Las dos primeras zonas de la historia de este acto a las que puede ir el grupo.
+func _bot_story_zones(town: String) -> Array:
+	var ids: Array = []
+	for id in GameData.zones:
+		if World.group_zone(GameData.zones[id]) and GameData.town_for_zone(String(id)) == town:
+			ids.append(String(id))
+	ids.sort()
+	return ids.slice(0, 2)
+
+
+func _bot_story_tick(town: String) -> void:
+	var p := world.player
+	var here := world.zone.id
+	if session.is_host():
+		p.invulnerable = true
+		if not _bot_opened and (session.player_count() >= 2 or _bot_time > 10.0):
+			_bot_opened = true
+			_bot_time = minf(_bot_time, 6.0)   # el reloj de la ruta empieza cuando hay con quién
+			world.enemies.enemy_killed.connect(func(_r: int, _xp: int, _pos: Vector2, _type: String) -> void: _bot_report["kills"] += 1)
+		var zones := _bot_story_zones(town)
+		if _bot_opened and not zones.is_empty():
+			var f := _bot_time / _bot_seconds
+			var want: String = zones[0] if f < 0.5 else (zones[zones.size() - 1] if f < 0.8 else town)
+			if here != want:
+				world.travel_to(want, "" if want != town else "waypoint")
+				return
+		var seen: Array = _bot_report.get("zones", [])
+		if not world.zone.safe and not seen.has(here):
+			seen.append(here)
+			_bot_report["zones"] = seen
+		for id in puppets:   # que el invitado aguante toda la prueba
+			var other: Player = puppets[id]
+			if is_instance_valid(other) and other.is_alive() and other.life < other.max_life() * 0.3:
+				other.life = other.max_life() * 0.6
+		for i in world.enemies.count():   # (enemigos blandos: que en una prueba corta haya bajas)
+			world.enemies.lives[i] = minf(world.enemies.lives[i], world.enemies.max_lives[i] * 0.35)
+		_bot_report["players"] = maxi(int(_bot_report.get("players", 0)), session.player_count())
+		_bot_report["puppets"] = maxi(int(_bot_report.get("puppets", 0)), puppets.size())
+		_bot_report["events"] = maxi(int(_bot_report.get("events", 0)), world.zone.events.events.size())
+	else:
+		if prompt.showing():
+			prompt.accept()
+			return   # (acabo de cambiar de zona: lo demás, en el siguiente paso)
+		if world.remote_guest and not _in_ladder():
+			var seen: Array = _bot_report.get("zones", [])
+			if not seen.has(here):
+				seen.append(here)
+				_bot_report["zones"] = seen
+			_bot_report["mirror_max"] = maxi(int(_bot_report["mirror_max"]), world.enemies.count())
+			_bot_report["min_life"] = minf(float(_bot_report["min_life"]), p.life / p.max_life())
+			_bot_report["copies"] = maxi(int(_bot_report.get("copies", 0)), puppets.size())
+			_bot_report["events"] = maxi(int(_bot_report.get("events", 0)), world.zone.events.events.size())
+			_bot_report["saved_zone"] = String(world.character.flags.get("zone", ""))
+	if not world.zone.safe and _bot_step <= 0.0 and p.is_alive():
+		_bot_step = 0.25
+		p.mana = p.max_mana()
+		var near := world.enemies.nearest_index(p.global_position, 3000.0)
+		if near != -1:
+			var at := world.enemies.positions[near]
+			if p.global_position.distance_to(at) > 320.0:
+				p.move_to(world.zone.free_spot_near(at + (p.global_position - at).normalized() * 200.0))
+			else:
+				world.skills.try_use(0)
+	if _bot_time >= _bot_seconds:
+		_bot_seconds = 0.0
+		var out := stats.duplicate()
+		out.merge(_bot_report)
+		out["players"] = maxi(int(out.get("players", 0)), session.player_count())
+		out["end_zone"] = here
+		out["town"] = town
+		out["remote"] = world.remote_guest
+		if session.is_host():
+			out["kbps"] = snappedf(combat.bytes_per_second() / 1024.0, 0.1)
+		else:
+			out["snaps"] = combat.snaps_received
+		print("PRUEBA_RED %s %s" % ["anfitrion" if session.is_host() else "invitado", JSON.stringify(out)])
+		get_tree().quit()
+
+
 func _enter_tree() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("prueba_red="):
 			_bot_seconds = maxf(5.0, arg.trim_prefix("prueba_red=").to_float())
+		elif arg == "historia=1":
+			_bot_story = true
 		elif arg.begins_with("captura="):
 			_bot_shot = arg.trim_prefix("captura=").validate_filename()
 		elif arg.begins_with("captura_t="):
@@ -541,7 +791,7 @@ func _process(delta: float) -> void:
 		world.ui.dialogue_box.close()
 	get_tree().paused = false
 	world.set("_since_save", -9999.0)   # la prueba no guarda nada
-	if world.zone.id != town and world.zone.id != Ladder.ZONE_ID:
+	if world.zone.id != town and world.zone.id != Ladder.ZONE_ID and not (_bot_story and (_bot_opened or world.remote_guest)):
 		world.character.flags["tutorial_step"] = 99
 		world.character.flags["tutorial_seen_done"] = true
 		world.character.flags["llegada_campamento_vista"] = true
@@ -549,6 +799,9 @@ func _process(delta: float) -> void:
 		world.travel_to(town, "")
 		return
 	Gamepad.active = true   # apunta al enemigo más cercano
+	if _bot_story:
+		_bot_story_tick(town)
+		return
 	if session.is_host():
 		p.invulnerable = true
 		if not _bot_opened and world.zone.id == town and (session.player_count() >= 2 or _bot_time > 10.0):

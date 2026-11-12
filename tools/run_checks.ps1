@@ -55,5 +55,11 @@ $ok = $LASTEXITCODE -eq 0
 if (-not $ok) { $failed = $true }
 Write-Host ("[{0}] dos_juegos" -f $(if ($ok) { "OK" } else { "FALLA" }))
 if (-not $ok) { Get-Content (Join-Path $out "dos_juegos.txt") -Encoding utf8 | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" } }
+# Y por las zonas de la historia (T266): el invitado sigue al anfitrión de zona en zona y vuelve con él.
+& powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "prueba_dos_juegos.ps1") -Segundos 40 -Historia > (Join-Path $out "dos_historia.txt") 2>&1
+$ok = $LASTEXITCODE -eq 0
+if (-not $ok) { $failed = $true }
+Write-Host ("[{0}] dos_historia" -f $(if ($ok) { "OK" } else { "FALLA" }))
+if (-not $ok) { Get-Content (Join-Path $out "dos_historia.txt") -Encoding utf8 | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" } }
 if ($failed) { exit 1 }
 exit 0

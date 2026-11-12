@@ -137,11 +137,46 @@ func enter_remote_arena(info: Dictionary) -> bool:
 		return false
 	def["level"] = int(info.get("level", def["level"]))
 	GameData.zones[Ladder.ZONE_ID] = def
-	_remote_return = zone.id
+	if not remote_guest:
+		_remote_return = zone.id
 	_remote_pending = true
 	_forced_seed = int(info.get("seed", 0))
+	_remote_mechanic = {}
 	travel_to(Ladder.ZONE_ID, "")
 	return true
+
+
+## ¿Una zona de la historia a la que puede venir el grupo? (T266: las generadas; las arenas
+## de jefe llegan en T268.)
+static func group_zone(def: Dictionary) -> bool:
+	return not def.is_empty() and def.get("enemies") is Dictionary and not def.has("boss") and not bool(def.get("safe", false)) \
+		and ZoneLayout.applies_to(def)
+
+
+## Entro en la zona de la historia donde está el anfitrión (T266): la misma zona, con su
+## semilla y su mecánica, por la entrada que usó él. Los enemigos y los sucesos son un
+## espejo de los suyos. False si no es una zona a la que se pueda ir en grupo.
+func enter_remote_zone(info: Dictionary) -> bool:
+	var id := String(info.get("zone", ""))
+	if zone == null or id == Ladder.ZONE_ID or not group_zone(GameData.zones.get(id, {})):
+		return false
+	if not remote_guest:
+		_remote_return = zone.id if zone.safe else GameData.town_for_zone(zone.id)
+	_remote_pending = true
+	_forced_seed = int(info.get("seed", 0))
+	_remote_mechanic = (info.get("mechanic", {}) as Dictionary).duplicate() if info.get("mechanic") is Dictionary else {}
+	travel_to(id, String(info.get("entry", "")))
+	return true
+
+
+## (Invitado) La mecánica de la zona del anfitrión, para que la mía sea la misma.
+var _remote_mechanic := {}
+## (Invitado) Lo que llevo explorado de cada zona del anfitrión, por «zona:semilla»: al
+## volver a entrar, mi mapa sigue como lo dejé.
+var _remote_maps := {}
+var _remote_key := ""
+## Por dónde entré a esta zona (el anfitrión se lo dice a quien le sigue).
+var last_entry := ""
 
 
 ## A dónde vuelvo al salir del combate de otro.
@@ -621,7 +656,9 @@ func _share_presence() -> void:
 	session.presence.set_local(zone.id, player.global_position, player.net_state()["facing"], player.net_state())
 	session.presence.set_look(character.appearance, player.net_equipped(), String(character.class_def.get("color", "2dd4bf")))
 	# Mi ficha en la lista de jugadores: el nivel y la zona pueden cambiar jugando.
-	session.set_me(GameData.net_identity())
+	var me := GameData.net_identity()
+	me["zone"] = zone.id   # donde estoy de verdad (de invitado en la zona de otro no es donde me quedé: T266)
+	session.set_me(me)
 
 
 ## Cerrar la ventana también guarda. En el celular (T141), salir de la app (inicio,
@@ -715,6 +752,10 @@ func travel_to(zone_id: String, entry := "") -> void:
 	if zone:
 		if not remote_guest:   # (la zona de otro no se guarda aquí)
 			_store_instance()   # antes de olvidar a los gemelos: no se guardan (ver _spawn_race_condition)
+		elif _remote_key != "":
+			_remote_maps[_remote_key] = ui.world_map.explored.duplicate()   # T266: mi mapa de la zona del anfitrión
+			if _remote_maps.size() > 24:
+				_remote_maps.erase(_remote_maps.keys()[0])
 		if peers.get_parent() != null:
 			peers.get_parent().remove_child(peers)   # los compañeros no se van con la zona vieja
 		remove_child(zone)
@@ -731,7 +772,13 @@ func travel_to(zone_id: String, entry := "") -> void:
 	if remote_guest and _forced_seed >= 0:
 		zone_seed = _forced_seed
 	_forced_seed = -1
+	last_entry = entry
 	zone.setup(def, player, character, quests, zone_seed)
+	_remote_key = "%s:%d" % [zone_id, zone_seed] if remote_guest and zone_id != Ladder.ZONE_ID else ""
+	if _remote_key != "" and not _remote_mechanic.is_empty():
+		# T266: la mecánica es la que le salió al anfitrión (la mía dependería de mi historial).
+		zone.mechanic = {"main": String(_remote_mechanic.get("main", "")), "minor": String(_remote_mechanic.get("minor", "")), "fixed": bool(zone.mechanic.get("fixed", false))}
+	_remote_mechanic = {}
 	add_child(zone)
 	move_child(zone, 0)  # debajo de todo lo demás
 	# T250: en los campamentos (sin enemigos) se ve a los compañeros de la sesión, dentro
@@ -764,7 +811,8 @@ func travel_to(zone_id: String, entry := "") -> void:
 		_spawn_event_wave(e["walker"], 7, 0.3, 0.08, 240.0))
 	zone.events.enemies = enemies
 	if remote_guest:
-		zone.events.events.clear()   # los sucesos de la zona los lleva el anfitrión
+		zone.events.events.clear()   # los sucesos de la zona los lleva el anfitrión: aquí, su espejo (T266)
+		zone.events.mirror = true
 	_event_fights.clear()
 	zone.exit_reached.connect(_on_exit_reached)
 	zone.quest_item_picked.connect(_on_quest_item_picked)
@@ -824,19 +872,29 @@ func travel_to(zone_id: String, entry := "") -> void:
 			m.drops.clear()
 			_begin_member_visit(m)
 
-	character.flags["zone"] = zone.id
-	var visited: Array = character.flags.get("visited", [])   # para los nombres del mapa de waypoints (T126)
-	if not visited.has(zone.id):
-		visited.append(zone.id)
-		character.flags["visited"] = visited
+	# T266: de invitado en una zona de la historia de otro no avanza nada mío (ni dónde me
+	# quedé, ni zonas visitadas, ni misiones): lo de las misiones en grupo es T267.
+	var visiting := _remote_key != ""
+	if not visiting:
+		character.flags["zone"] = zone.id
+		var visited: Array = character.flags.get("visited", [])   # para los nombres del mapa de waypoints (T126)
+		if not visited.has(zone.id):
+			visited.append(zone.id)
+			character.flags["visited"] = visited
 	if zone.safe and zone.has_waypoint:
 		_discover_waypoint()   # el del campamento, al entrar (T112)
 	_check_achievements()
 	ui.on_zone_changed(zone)
 	if not saved.is_empty() and (zone.layout or zone.def.has("boss")):
 		_restore_instance(saved)
+	if visiting and _remote_maps.has(_remote_key):
+		var mine: PackedByteArray = _remote_maps[_remote_key]
+		if mine.size() == ui.world_map.explored.size():
+			ui.world_map.explored = mine.duplicate()
+			ui.world_map.queue_redraw()
 	_announce_mechanic()
-	quests.notify_zone(zone.id)
+	if not visiting:
+		quests.notify_zone(zone.id)
 	_mark_dirty()
 	Sfx.ambient(String(zone.def.get("style", "ruins")))
 	Sfx.play("portal", -8.0)
@@ -941,6 +999,8 @@ func _restore_instance(saved: Dictionary) -> void:
 ## puede ser una escena o una lista (T130: la llegada al campamento y la reunión del
 ## Acto I): se pone la primera que toque. `unless_flag` puede ser una lista.
 func _check_zone_cutscene() -> void:
+	if _remote_key != "":
+		return   # de invitado, las escenas de la zona son del anfitrión (T267)
 	var c := Zone.pick_entry_cutscene(zone.def.get("cutscene_on_enter"), character.flags)
 	if c.is_empty():
 		return
@@ -976,6 +1036,10 @@ func _on_cutscene_finished(on_finish: Dictionary) -> void:
 
 
 func _on_exit_reached(e: Dictionary) -> void:
+	if _remote_key != "":
+		# T266: de invitado, el grupo cambia de zona cuando pasa el anfitrión.
+		ui.hud.flash("El grupo cambia de zona cuando pasa el anfitrión. Para irte por tu cuenta, usa un waypoint.", Color("c08aff"))
+		return
 	if e.has("cutscene"):
 		play_cutscene(e["cutscene"])   # la escena decide a dónde se viaja
 		return
@@ -1292,6 +1356,9 @@ func _on_immune_hit(_pos: Vector2) -> void:
 
 func _on_challenge_touched(c: Dictionary) -> void:
 	if not _challenge.is_empty() or ui.cutscene.is_playing():
+		return
+	if remote_guest:
+		ui.hud.flash("La prueba de estrés la abre el anfitrión (y de momento, la pelea él).", Color("e0a060"))
 		return
 	if not _challenge_previews.has(c["id"]):
 		_challenge_previews[c["id"]] = _make_challenge_rewards(c)
@@ -1678,6 +1745,8 @@ func _grant_town_waypoints(start_zone: String) -> void:
 
 
 func _discover_waypoint() -> void:
+	if _remote_key != "":
+		return   # de invitado no se descubren waypoints de la historia de otro (T267)
 	var found: Array = character.flags.get("waypoints", [])
 	if not found.has(zone.id):
 		found.append(zone.id)

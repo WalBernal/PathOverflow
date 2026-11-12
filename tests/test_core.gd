@@ -1213,6 +1213,7 @@ func _test_cloud_client() -> void:
 	_test_offline(server, make)
 	_test_online_ladder(server, make)
 	_test_friends(server, make)
+	_test_group_prompt()
 	# Tus datos son tuyos (T241): borrar la cuenta se lleva sus piezas y cierra la sesión;
 	# las de otra cuenta siguen; y la ventana lo ofrece con su aviso y explica qué se guarda.
 	var fay: CloudClient = make.call()
@@ -1741,6 +1742,28 @@ func _test_offline(server: FakeCloud, make: Callable) -> void:
 	var settings_file := FileAccess.open(GameSettings.PATH, FileAccess.WRITE)
 	settings_file.store_string(settings_before)
 	settings_file.close()
+
+
+## La pregunta del grupo «¿Vamos?» (T266): sí, no, sin contestar y una que sustituye a otra.
+func _test_group_prompt() -> void:
+	var prompt := GroupPrompt.new()
+	var got: Array = []
+	_check(not prompt.showing() and prompt.key == "", "¿vamos?: al principio no hay pregunta")
+	prompt.ask("zona1:7", "Lain va a Sótano de Legacy. ¿Vamos?", func() -> void: got.append("sí 1"), func() -> void: got.append("no 1"))
+	_check(prompt.showing() and prompt.key == "zona1:7" and prompt._text.text.ends_with("¿Vamos?") and prompt._yes.text == "Vamos" and prompt._no.text == "Me quedo", "¿vamos?: la pregunta con sus dos botones")
+	prompt.accept()
+	_check(got == ["sí 1"] and not prompt.showing() and prompt.key == "", "¿vamos?: «Vamos» hace lo suyo y quita la pregunta")
+	prompt.ask("zona1:7", "x", func() -> void: got.append("sí 2"), func() -> void: got.append("no 2"))
+	prompt.ask("zona2:9", "y", func() -> void: got.append("sí 3"), func() -> void: got.append("no 3"))
+	_check(got == ["sí 1", "no 2"] and prompt.key == "zona2:9", "¿vamos?: una pregunta nueva sustituye a la anterior, que cuenta como «no»")
+	prompt._process(GroupPrompt.STAY - 1.0)
+	_check(prompt.showing() and prompt.seconds_left() < 1.5, "¿vamos?: espera un rato")
+	prompt._process(2.0)
+	_check(got == ["sí 1", "no 2", "no 3"] and not prompt.showing(), "¿vamos?: sin contestar, cuenta como «no»")
+	prompt.ask("zona3:1", "z", func() -> void: got.append("sí 4"), func() -> void: got.append("no 4"))
+	prompt.cancel()
+	_check(got.size() == 3 and not prompt.showing(), "¿vamos?: si ya no viene a cuento se quita sin contestar")
+	prompt.free()
 
 
 ## Amigos (T264): código de amigo, añadir, quién está jugando y en qué, invitar, quitar y

@@ -120,7 +120,7 @@ func _on_roster_changed() -> void:
 
 ## Abro el combate de mi zona: los invitados pueden asistir.
 func host_begin(enemies: EnemyManager, key: String, info: Dictionary = {}) -> void:
-	host_end()
+	_host_close()   # (sin avisar del cierre: lo que sigue ya dice cuál es el combate nuevo)
 	source = enemies
 	zone_key = key
 	zone_info = info
@@ -133,9 +133,16 @@ func host_begin(enemies: EnemyManager, key: String, info: Dictionary = {}) -> vo
 		_open.rpc(key, zone_info)
 
 
-func host_end() -> void:
+## Cierro el combate. `to`: la zona a la que me voy (T266), para que quien venía conmigo
+## sepa a dónde va el grupo.
+func host_end(to := "") -> void:
+	if _host_close() and session != null and session.is_host():
+		_open.rpc("", {"to": to})
+
+
+func _host_close() -> bool:
 	if source == null:
-		return
+		return false
 	if is_instance_valid(source) and source.enemy_killed.is_connected(_on_enemy_killed):
 		source.enemy_killed.disconnect(_on_enemy_killed)
 	source = null
@@ -145,10 +152,66 @@ func host_end() -> void:
 	attendees.clear()
 	_known.clear()
 	_outbox.clear()
+	_zone_hash = 0
 	for id in were:
 		attendee_left.emit(id)
-	if session != null and session.is_host():
-		_open.rpc("", {})
+	return true
+
+
+# --- El estado de la zona: sus sucesos y mecánicas (T266) ---
+
+## (Invitado) Llegó cómo están los sucesos de la zona del anfitrión.
+signal zone_state_received(state: Dictionary)
+## (Anfitrión) El invitado `id` quiere usar el suceso `index` (abrir la caché, la consola…).
+signal event_use_requested(id: int, index: int)
+const MAX_ZONE_STATE_BYTES := 120_000
+const MAX_EVENTS := 12
+var _zone_hash := 0
+
+
+## (Anfitrión) Cómo está la zona; solo viaja si cambió (o con `force`, para quien acaba de entrar).
+func send_zone_state(state: Dictionary, force := false) -> void:
+	if source == null or attendees.is_empty() or session == null or not session.is_host():
+		return
+	var h := hash(state)
+	if h == _zone_hash and not force:
+		return
+	_zone_hash = h
+	var packed := var_to_bytes(state).compress(FileAccess.COMPRESSION_DEFLATE)
+	if packed.size() > MAX_ZONE_STATE_BYTES:
+		return
+	bytes_sent += packed.size() * attendees.size()
+	for peer in attendees:
+		_zone_state.rpc_id(peer, packed)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _zone_state(packed: PackedByteArray) -> void:
+	if mirror == null or packed.size() > MAX_ZONE_STATE_BYTES:
+		return
+	var raw := packed.decompress_dynamic(MAX_ZONE_STATE_BYTES * 20, FileAccess.COMPRESSION_DEFLATE)
+	var state: Variant = bytes_to_var(raw) if not raw.is_empty() else null
+	if not (state is Dictionary) or not (state.get("events") is Array):
+		return
+	var events: Array = []
+	for e in (state["events"] as Array).slice(0, MAX_EVENTS):
+		# Lo justo para que dibujarlo no falle: un tipo conocido, un sitio y un estado.
+		if e is Dictionary and e.get("kind") is String and ZoneEvents.KINDS.has(e["kind"]) and e.get("pos") is Vector2 \
+				and (e["pos"] as Vector2).is_finite() and e.get("state") is String and e["state"] in ["ready", "active", "done"]:
+			events.append(e)
+	zone_state_received.emit({"events": events})
+
+
+func send_use_event(index: int) -> void:
+	if mirror != null and session != null and session.state == NetSession.State.JOINED:
+		_use_event.rpc_id(1, index)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _use_event(index: int) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if attendees.has(id) and index >= 0 and index < MAX_EVENTS:
+		event_use_requested.emit(id, index)
 
 
 func reset_stats() -> void:
@@ -518,8 +581,13 @@ func _open(key: String, info: Dictionary) -> void:
 	if key == open_key:
 		return
 	open_key = key
-	open_info = {"from": String(info["from"]).left(60) if info.get("from") is String else "", "level": int(_num(info.get("level"), 1.0, 1.0, 200.0)),
-		"seed": int(_num(info.get("seed"), 0.0, 0.0, 2147483647.0))}
+	var text := func(k: String, n: int) -> String: return String(info[k]).left(n) if info.get(k) is String else ""
+	var plan: Dictionary = info["mechanic"] if info.get("mechanic") is Dictionary else {}
+	open_info = {"from": text.call("from", 60), "level": int(_num(info.get("level"), 1.0, 1.0, 200.0)),
+		"seed": int(_num(info.get("seed"), 0.0, 0.0, 2147483647.0)),
+		# T266: una zona de la historia (su id y por dónde entró el anfitrión), su mecánica, y al cerrar, a dónde se fue.
+		"zone": text.call("zone", 60), "entry": text.call("entry", 40), "to": text.call("to", 60),
+		"mechanic": {"main": String(plan["main"]).left(40) if plan.get("main") is String else "", "minor": String(plan["minor"]).left(40) if plan.get("minor") is String else ""}}
 	if key == "" and mirror != null and is_instance_valid(mirror):
 		mirror.clear_all()
 	combat_changed.emit(key)

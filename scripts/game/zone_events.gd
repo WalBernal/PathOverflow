@@ -240,13 +240,59 @@ func _escort_goal(from: Vector2, rng: RandomNumberGenerator) -> Vector2:
 	return Vector2.INF
 
 
+## Espejo (T266): estos sucesos son los de la zona del anfitrión. Aquí no se simulan: se
+## dibujan como dice él (`apply_state`) y usar uno se le pide (`use_requested`).
+var mirror := false
+## (Espejo) Quiero usar el suceso `index`.
+signal use_requested(index: int)
+
+
+## (Espejo) Los sucesos tal como están en el juego del anfitrión.
+func apply_state(list: Array) -> void:
+	var fresh: Array[Dictionary] = []
+	for e in list:
+		if e is Dictionary:
+			fresh.append(e)
+	events = fresh
+	if _pending >= events.size():
+		_pending = -1
+	queue_redraw()
+
+
+## Dónde está el jugador en pie más cercano a `point` (T266: en grupo, cualquiera activa un
+## suceso, no solo el anfitrión). Jugando solo, `mine`.
+func _near(point: Vector2, mine: Vector2) -> Vector2:
+	if enemies == null or enemies.players.size() <= 1:
+		return mine
+	var best := mine
+	var best_d := mine.distance_squared_to(point) if zone.player.is_alive() else INF
+	for other in enemies.players:
+		if other != zone.player and is_instance_valid(other) and other.is_alive():
+			var d: float = other.global_position.distance_squared_to(point)
+			if d < best_d:
+				best_d = d
+				best = other.global_position
+	return best
+
+
 func _process(delta: float) -> void:
 	_time += delta
 	if events.is_empty() or zone.player == null:
 		return
-	var pp := zone.player.global_position
+	if mirror:
+		if _pending != -1:
+			if zone.player.global_position.distance_to(events[_pending]["pos"]) <= RADIUS + 40.0:
+				zone.player.stop_auto_move()
+				use_requested.emit(_pending)
+				_pending = -1
+			elif not zone.player.has_auto_target():
+				_pending = -1
+		queue_redraw()
+		return
+	var mine := zone.player.global_position
 	for i in events.size():
 		var e := events[i]
+		var pp := _near(e["walker"] if e.has("walker") else e["pos"], mine)
 		if e["kind"] == "ambush" and e["state"] == "ready" and pp.distance_to(e["pos"]) < AMBUSH_RADIUS:
 			_fire(i)
 		elif e["kind"] == "cache" and e["state"] == "ready" and pp.distance_to(e["pos"]) < CACHE_TRIGGER_RADIUS:
@@ -254,24 +300,24 @@ func _process(delta: float) -> void:
 				_pending = -1
 			_fire(i)
 		elif e["state"] == "active" and e["kind"] == "bombs":
-			_update_bombs(e, pp, delta)
+			_update_bombs(e, mine, delta)
 		elif e["state"] == "active" and e["kind"] == "escort":
 			_update_escort(e, pp, delta)
 		elif e["state"] == "active" and e["kind"] == "gc":
-			_update_gc(e, pp, delta)
+			_update_gc(e, mine, delta)
 		elif e["state"] == "active" and e["kind"] == "blackout":
-			_update_blackout(e, pp)
+			_update_blackout(e, mine)
 		elif e["state"] == "active" and e["kind"] == "ticket":
 			_update_ticket(e, delta)
 		elif e["state"] == "active" and e["kind"] == "merge":
-			_update_merge(e, pp, delta)
+			_update_merge(e, mine, delta)
 		elif e["state"] == "active" and e["kind"] == "friday":
 			_update_friday(e, pp, delta)
 		elif e["state"] == "active" and e["kind"] == "hot_cache":
-			_update_hot_cache(e, pp, delta)
+			_update_hot_cache(e, mine, delta)
 	if _pending != -1:
 		var e := events[_pending]
-		if pp.distance_to(e["pos"]) <= RADIUS + 40.0:
+		if mine.distance_to(e["pos"]) <= RADIUS + 40.0:
 			zone.player.stop_auto_move()
 			_fire(_pending)
 			_pending = -1
@@ -304,7 +350,7 @@ func _update_bombs(e: Dictionary, pp: Vector2, delta: float) -> void:
 	for b in e["bombs"]:
 		if b["done"]:
 			continue
-		if pp.distance_to(b["pos"]) <= DEFUSE_RADIUS:
+		if _near(b["pos"], pp).distance_to(b["pos"]) <= DEFUSE_RADIUS:
 			b["progress"] = float(b["progress"]) + delta
 			if b["progress"] >= DEFUSE_TIME:
 				b["done"] = true
@@ -383,7 +429,7 @@ func _update_blackout(e: Dictionary, pp: Vector2) -> void:
 	var changed := false
 	var lit := 0
 	for l in lights:
-		if not l["lit"] and pp.distance_to(l["pos"]) < LIGHT_RADIUS:
+		if not l["lit"] and _near(l["pos"], pp).distance_to(l["pos"]) < LIGHT_RADIUS:
 			l["lit"] = true
 			changed = true
 		if l["lit"]:
@@ -516,7 +562,7 @@ func _update_hot_cache(e: Dictionary, pp: Vector2, delta: float) -> void:
 		if t["move"] <= 0.0:
 			t["move"] = HOT_CACHE_MOVE
 			t["pos"] = _hot_spot(null, zone.key_points(), e["tiles"])
-		elif pp.distance_to(t["pos"]) < HOT_CACHE_RADIUS:
+		elif _near(t["pos"], pp).distance_to(t["pos"]) < HOT_CACHE_RADIUS:
 			t["cold"] = HOT_CACHE_COOLDOWN
 			e["used"] = int(e["used"]) + 1
 			hot_cache_hit.emit(e, String(t["buff"]))

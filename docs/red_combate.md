@@ -94,6 +94,40 @@ su vida (mínimo 32 %). El envío fue de **1,2 KB/s** (oleadas de 8 a 12 enemigo
 - `_report(líneas)` (fiable): el informe de equipo al acabar, ya escrito, igual para todos.
 - Si el anfitrión cierra el banco o se cae, el invitado se queda en la arena (vacía, con su botín) hasta que salga.
 
+## Las zonas de la historia en grupo (T266)
+
+- El anfitrión abre combate en **cualquier zona generada de la historia** (no en campamentos ni, todavía, en arenas de
+  jefe). `_open` dice además qué zona es, por qué entrada pasó y qué mecánica le salió; como la zona se genera con la
+  semilla del anfitrión, todos ven la misma.
+- **«¿Vamos?»** (`GroupPrompt`): el invitado que está en un campamento, o en la zona que el anfitrión acaba de dejar,
+  recibe «Lain va a Sótano de Legacy. ¿Vamos?» con «Vamos» y «Me quedo» (25 s; sin contestar es «no»). Manda el
+  anfitrión: él cambia de zona (por una salida o por waypoint) y los demás deciden si le siguen. El banco de oleadas
+  sigue entrando solo, como antes.
+- Si el anfitrión vuelve a un campamento, quien venía con él va al mismo (si ya lo conoce; si no, al suyo). Si entra
+  donde aún no se puede ir en grupo (una arena de jefe), los invitados vuelven a su campamento. Si se cae, también, con
+  lo ganado.
+- **De invitado no avanza nada tuyo**: ni dónde te quedaste, ni zonas visitadas, ni waypoints, ni misiones, ni escenas
+  (lo de las misiones en grupo es T267). Las salidas de la zona no te llevan a ningún sitio («cambia cuando pasa el
+  anfitrión»); para irte por tu cuenta, un waypoint.
+- **Tu mapa explorado** de cada zona del anfitrión es tuyo y se conserva si volvéis a entrar en la misma instancia.
+- **Sucesos y mecánicas** (`_zone_state`, fiable y comprimido, hasta 10 por segundo y solo si algo cambió): los
+  sucesos de `ZoneEvents` se simulan en el anfitrión y cada invitado los dibuja en modo espejo (caché, bombas, escolta,
+  Garbage Collector, apagón, merge conflict, deploy de viernes, caché caliente…). En el anfitrión cuenta el jugador en
+  pie más cercano: cualquiera dispara una emboscada, desactiva una bomba, acompaña al proceso o enciende una luz.
+  Un invitado puede **usar** la caché, la consola del deploy, las bombas, el ticket y la escolta (`_use_event`; el
+  anfitrión comprueba que está al lado); el santuario y el mercader los usa el anfitrión.
+- Quien llega tarde recibe todos los enemigos y el estado de la zona al entrar; quien se va solo quita su títere.
+
+Probado con dos juegos de verdad en este equipo (`tools/prueba_dos_juegos.ps1 -Historia`, en `run_checks` como
+«dos_historia»): en 40 s el anfitrión recorre dos zonas y vuelve al campamento; al invitado se le pregunta dos veces,
+sigue las dos, ve hasta 171 enemigos, le llegan 103 estados de zona y 23 premios, acaba en el campamento con el
+anfitrión y su «dónde me quedé» sigue siendo su campamento. Envío: 2,4 KB/s.
+
+Lo que **no** hace todavía: los efectos de una mecánica sobre un invitado que no pasan por los enemigos (el bono de una
+baldosa de caché caliente o de un santuario es solo para el anfitrión; el merge conflict solo mira dónde está él); los
+cofres y los objetos de misión son de cada juego; la prueba de estrés la pelea solo el anfitrión; un invitado no puede
+pedir entrar en una zona que rechazó; arenas de jefe (T268).
+
 ## Lo que todavía no viaja
 
 - Los avisos de las habilidades de jefe mientras se cargan (`casting`), las fases de jefe y sus frases.
@@ -102,4 +136,4 @@ su vida (mínimo 32 %). El envío fue de **1,2 KB/s** (oleadas de 8 a 12 enemigo
 - El maná del invitado lo lleva él (el anfitrión no se lo corrige; a su copia nunca le falta).
 - El texto de la oleada («OLEADAS · 3 · Enemigos: 5») en la pantalla del invitado, la sala de espera y el informe de
   equipo (T260).
-- Las zonas de la historia: solo el banco de oleadas admite invitados (T267).
+- Las misiones, escenas y diálogos en grupo (T267) y los jefes (T268).

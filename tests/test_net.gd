@@ -446,15 +446,56 @@ func _test_combat(host: NetSession, guest: NetSession) -> void:
 		"una instantánea que llega tarde (más vieja que la última) no se aplica")
 	_check(NetCombat._clean_marks([{"pos": Vector2.ZERO, "kind": "otra_cosa"}, "x", {"pos": "no"}, {"pos": Vector2(1, 1), "radius": 1.0e30, "kind": "beam", "dir": "x"}], "hazard").size() == 1
 		and is_equal_approx(NetCombat._clean_marks([{"pos": Vector2(1, 1), "radius": 1.0e30, "kind": "beam", "dir": "x"}], "hazard")[0]["radius"], 6000.0), "los avisos que llegan se sanean")
+	# T266: los sucesos de la zona viajan cuando cambian, saneados; y el invitado puede pedir usar uno.
+	var states: Array = []
+	var uses: Array = []
+	var on_state := func(s: Dictionary) -> void: states.append(s)
+	var on_use := func(id: int, index: int) -> void: uses.append([id, index])
+	guest.combat.zone_state_received.connect(on_state)
+	host.combat.event_use_requested.connect(on_use)
+	var zone_state := {"events": [{"kind": "cache", "pos": Vector2(100, 50), "state": "ready"}, {"kind": "no_existe", "pos": Vector2.ZERO, "state": "ready"},
+		{"kind": "gc", "pos": Vector2(INF, 0), "state": "active"}, {"kind": "shrine", "pos": Vector2.ZERO, "state": "raro"}, "basura"]}
+	host.combat.send_zone_state(zone_state)
+	ok = await _until(func() -> bool: return states.size() == 1)
+	_check(ok and (states[0]["events"] as Array).size() == 1 and states[0]["events"][0]["kind"] == "cache" and states[0]["events"][0]["pos"] == Vector2(100, 50),
+		"los sucesos de la zona llegan al invitado, y lo que no cuadra se descarta")
+	host.combat.send_zone_state(zone_state)   # igual que antes: no viaja
+	zone_state["events"][0]["state"] = "active"
+	host.combat.send_zone_state(zone_state)
+	ok = await _until(func() -> bool: return states.size() >= 2)
+	await _until(func() -> bool: return false, 0.2)
+	_check(ok and states.size() == 2 and states[1]["events"][0]["state"] == "active", "el estado de la zona solo viaja cuando cambia")
+	guest.combat.send_use_event(0)
+	guest.combat.send_use_event(99)
+	ok = await _until(func() -> bool: return uses.size() >= 1)
+	await _until(func() -> bool: return false, 0.2)
+	_check(ok and uses == [[guest.my_id(), 0]], "el invitado pide usar un suceso y el anfitrión sabe quién (uno imposible se ignora)")
+	guest.combat.zone_state_received.disconnect(on_state)
+	host.combat.event_use_requested.disconnect(on_use)
 	# Se van sin morir, y el combate se cierra.
 	em.clear_all()
 	ok = await _until(func() -> bool: return mirror.count() == 0)
 	_check(ok and died.size() == 1, "si el anfitrión limpia la zona, en el invitado desaparecen sin «morir»")
-	host.combat.host_end()
+	host.combat.host_end("campamento")
 	ok = await _until(func() -> bool: return guest.combat.open_key == "")
-	_check(ok and host.combat.attendees.is_empty(), "el anfitrión cierra el combate y el invitado se entera")
+	_check(ok and host.combat.attendees.is_empty() and guest.combat.open_info["to"] == "campamento", "el anfitrión cierra el combate y el invitado se entera, y de a dónde se fue")
 	guest.combat.leave()
 	_check(not mirror.mirror and guest.combat.mirror == null, "al salir, el gestor del invitado vuelve a ser uno normal")
+	# T266: una zona de la historia: qué zona, por dónde, con qué mecánica; y al pasar a otra no hay un «cerrado» en medio.
+	var keys: Array = []
+	var on_key := func(k: String) -> void: keys.append(k)
+	guest.combat.combat_changed.connect(on_key)
+	host.combat.host_begin(em, "bosque:7", {"zone": "bosque", "entry": "norte", "seed": 7, "level": 3, "mechanic": {"main": "gc", "minor": 5}, "from": 12})
+	ok = await _until(func() -> bool: return guest.combat.open_key == "bosque:7")
+	var seen_info: Dictionary = guest.combat.open_info
+	_check(ok and seen_info["zone"] == "bosque" and seen_info["entry"] == "norte" and seen_info["seed"] == 7 and seen_info["mechanic"] == {"main": "gc", "minor": ""} and seen_info["from"] == "",
+		"abrir el combate de una zona de la historia: llega cuál es, por dónde y su mecánica (saneado)")
+	host.combat.host_begin(em, "cueva:8", {"zone": "cueva", "seed": 8})
+	ok = await _until(func() -> bool: return guest.combat.open_key == "cueva:8")
+	_check(ok and keys == ["bosque:7", "cueva:8"], "al pasar el anfitrión de una zona a otra, el invitado recibe la nueva sin un cierre en medio")
+	host.combat.host_end()
+	await _until(func() -> bool: return guest.combat.open_key == "")
+	guest.combat.combat_changed.disconnect(on_key)
 	guest.combat.combat_changed.disconnect(on_open)
 	host.combat.players_provider = Callable()
 	em.queue_free()

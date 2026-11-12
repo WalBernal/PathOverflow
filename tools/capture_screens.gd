@@ -3908,6 +3908,16 @@ func _capture_friends() -> void:
 		bad += 0 if ok else 1
 		print("amigos · %s · solicitud: %s" % [tag, "cabe arriba, con Aceptar y Ahora no" if ok else "FALLA"])
 		_save("264_solicitud_" + tag)
+		card.dismiss()
+		# T266: la pregunta del grupo al cambiar de zona.
+		var ask := GroupPrompt.new()
+		menu.add_child(ask)
+		ask.ask("zona1:7", "Lain va a Sótano de Legacy. ¿Vamos?", Callable())
+		await _wait(0.4)
+		ok = ask.showing() and view.grow(1.0).encloses(ask._card.get_global_rect())
+		bad += 0 if ok else 1
+		print("amigos · %s · ¿vamos?: %s" % [tag, "cabe arriba, con Vamos y Me quedo" if ok else "FALLA"])
+		_save("266_vamos_" + tag)
 		menu.queue_free()
 		_current = null
 		await _wait(0.5)
