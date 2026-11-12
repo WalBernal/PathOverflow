@@ -380,22 +380,23 @@ Pedido por el usuario tras jugar la historia en grupo: con dos o más jugadores 
 
 ### [ ] T274 · El generador conoce el tamaño del grupo · M
 Origen: usuario
-- `ZoneLayout.generate(def, semilla, jugadores)`. Con 1 jugador, **el mapa de cada semilla es idéntico al de hoy** (prueba celda a celda contra el generador actual). Con 2 o más:
+- **Crece para todos, también con 1 jugador** (decidido por el usuario el 12-11-2026): el mapa de solitario deja de ser el de hoy. `ZoneLayout.generate(def, semilla, jugadores)`:
   - Salas y pasillos: pasillos de 2 → 4 celdas (5 con 3-4 jugadores) y salas más grandes (de 6-13 × 5-9 a 8-16 × 7-12).
   - Pasillos entre puntos clave: de 3 → 5 celdas. Paso del rodeo: de 5 → 8.
   - Racks: calles más anchas y más claros «para pelear». Plaza: menos islas y más separadas.
   - Cueva: una pasada que ensancha toda garganta de menos de 4 celdas.
-  - La zona crece (≈ +15 % de lado con 2, hasta +30 % con 4) para que lo ancho no se coma las salas ni los rincones.
-- Garantía con prueba: en grupo, entre dos puntos clave cualesquiera hay un camino por el que cabe un círculo de 2 celdas de radio (320 px de ancho libre), en 200 semillas por plantilla. Y lo de siempre (`check()`): todo alcanzable, salidas lejos de la entrada.
+  - La zona crece para que lo ancho no se coma las salas ni los rincones: ≈ +15 % de lado con 1 o 2 jugadores, hasta +30 % con 4.
+- Las zonas ya visitadas de una partida guardada se regeneran con la forma nueva al volver (misma semilla, otro mapa): comprobar que el botín y las monedas guardados en el suelo caen en suelo alcanzable y que el mapa explorado guardado no queda desencajado (si no encaja, se borra el de esa zona).
+- Garantía con prueba: con cualquier número de jugadores, entre dos puntos clave cualesquiera hay un camino por el que cabe un círculo de 2 celdas de radio (320 px de ancho libre), en 200 semillas por plantilla. Y lo de siempre (`check()`): todo alcanzable, salidas lejos de la entrada.
 - El tamaño del grupo se fija **al crear la zona** y viaja con la semilla: el invitado y quien llega tarde generan el mismo mapa, y no cambia aunque alguien entre o salga a mitad. Se guarda con la instancia, para que volver a una zona ya visitada no la cambie.
-- `capture_screens -- semillas` con la misma semilla en solitario y en grupo, lado a lado, de las cuatro plantillas (`docs/capturas/estetica/274_*.png`).
+- `capture_screens -- semillas` con la misma semilla antes (generador de hoy), en solitario y con 4 jugadores, lado a lado, de las cuatro plantillas (`docs/capturas/estetica/274_*.png`).
 
 ### [ ] T275 · Lo que va dentro del mapa ancho · M
 Origen: usuario
-- Que lo ancho no quede vacío ni se vuelva a estrechar: las manadas se reparten por la superficie nueva (misma densidad por celda que en solitario, sobre el ajuste por jugadores que ya existe), y los obstáculos y el decorado no taponan los pasillos (ancho libre medido **después** de colocarlos).
+- Que lo ancho no quede vacío ni se vuelva a estrechar: las manadas se reparten por la superficie nueva (misma densidad por celda que antes de T274, también en solitario, sobre el ajuste por jugadores que ya existe), y los obstáculos y el decorado no taponan los pasillos (ancho libre medido **después** de colocarlos).
 - Los enemigos usan el ancho: rodean en vez de hacer cola en fila. La cámara y el minimapa siguen leyéndose con la zona más grande.
 - Mecánicas de zona, salas temáticas, rincón del tesoro y eventos: caben y siguen alcanzables en las zonas de grupo de los cuatro actos (`-Zonas` con una por estilo).
-- Que no se haga larga: el paseo de la entrada a la salida no crece más de un 20 % respecto a solitario (prueba). En el perfil de celular, la zona más grande de grupo no baja los FPS de la medida actual.
+- Que no se haga larga: el paseo de la entrada a la salida no crece más de un 20 % respecto al generador de antes de T274 (prueba). En el perfil de celular, la zona más grande de grupo no baja los FPS de la medida actual.
 - `dos_historia` y `dos_jefe` siguen en `[OK]`.
 
 ### [ ] T276 · Versión 6.2.0 · S 🛑
