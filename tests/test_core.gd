@@ -189,6 +189,7 @@ func _initialize() -> void:
 	_test_zone_layout()
 	_test_zone_width()
 	_test_wide_content()
+	_test_flanking()
 	_test_generated_zones()
 	_test_zone_shapes()
 	_test_zone_content()
@@ -6426,6 +6427,45 @@ func _test_wide_content() -> void:
 	print("T275 · manadas %.0f → %.0f (1 jug., ×%.2f por celda) → %.0f (4 jug., ×%.2f) · obstáculos %.0f → %.0f → %.0f · paseo ×%.2f y ×%.2f · zona más lenta %d ms" % [
 		packs[0], packs[1], d1 / d0, packs[4], d4 / d0, obstacles[0], obstacles[1], obstacles[4], walk[1] / walk[0], walk[4] / walk[0], slowest])
 	_check(walk[1] <= walk[0] * 1.2 and walk[4] <= walk[0] * 1.4, "el paseo de la entrada a la salida: ×%.2f con 1-2 jugadores (tope 1,20) y ×%.2f con 4 (tope 1,40)" % [walk[1] / walk[0], walk[4] / walk[0]])
+
+## Pelear en lo ancho (T275b): doce enemigos cuerpo a cuerpo que llegan en fila no hacen
+## cola: se apartan unos de otros y acaban alrededor del jugador en pocos segundos. (Se
+## probó añadir un paso lateral para flanquear, en cuatro variantes: rodeaban entre un 7 %
+## antes y un 15 % después, sin mejora clara, así que el movimiento se queda como estaba.)
+func _test_flanking() -> void:
+	var c := _new_character()
+	c.set_level(10)
+	var em := EnemyManager.new()
+	root.add_child(em)
+	var player: Player = load("res://scenes/game/player.tscn").instantiate()
+	root.add_child(player)
+	player.setup(c, em)
+	player.global_position = Vector2(20000, 20000)
+	player.invulnerable = true
+	em.player = player
+	em.area_level = 10
+	var bug := em.type_index_of("bug")
+	for k in 12:
+		em.spawn(player.global_position + Vector2(380 + k * 34, (k % 2) * 6.0 - 3.0), Rarity.Enemy.NORMAL, bug)
+	var around := -1    # fotograma en que ya hay enemigos en 5 de los 8 sectores
+	var eight := -1     # fotograma en que 8 de los 12 lo tienen a mano
+	for f in 600:
+		em._physics_process(1.0 / 60.0)
+		var sectors := {}
+		var close := 0
+		for p in em.positions:
+			var off: Vector2 = p - player.global_position
+			if off.length() < 110.0:
+				close += 1
+				sectors[int(floor((off.angle() + PI) / (TAU / 8.0))) % 8] = true
+		if around < 0 and sectors.size() >= 5:
+			around = f
+		if eight < 0 and close >= 8:
+			eight = f
+	_check(around >= 0 and around <= 300, "doce enemigos en fila rodean al jugador (5 de 8 sectores) en menos de 5 s (%d fotogramas)" % around)
+	_check(eight >= 0 and eight <= 300, "y ocho de los doce lo tienen a mano en menos de 5 s (%d fotogramas)" % eight)
+	em.queue_free()
+	player.queue_free()
 
 ## Zonas generadas en el juego (T115): 50 semillas por zona conectadas (la rejilla) y,
 ## con la zona entera (obstáculos, colisión), 3 por zona: todo punto clave sobre suelo,

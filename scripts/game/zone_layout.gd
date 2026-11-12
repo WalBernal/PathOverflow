@@ -75,6 +75,9 @@ var set_pieces: Array[Dictionary] = []
 ## Para cuántos jugadores se hizo (T274). 0 = el generador de antes de T274 (pasillos
 ## de 2-3 celdas, sin crecer): solo para comparar en pruebas y capturas.
 var players := 1
+## Solo para herramientas de medida (tools/bench_zone.gd): hace todas las zonas para este
+## número de jugadores (0 = el generador de antes), diga lo que diga quien las pide. -1 = no.
+static var force_players := -1
 
 var _rng := RandomNumberGenerator.new()
 var _seed := 0
@@ -96,7 +99,7 @@ static func applies_to(def: Dictionary) -> bool:
 ## número sale el mismo mapa; 1 y 2 dan el mismo, y 3-4 uno más ancho y más grande.
 static func generate(def: Dictionary, p_seed: int, p_players := 1) -> ZoneLayout:
 	var l := ZoneLayout.new()
-	l.players = clampi(p_players, 0, MAX_PLAYERS)
+	l.players = clampi(p_players if force_players < 0 else force_players, 0, MAX_PLAYERS)
 	l._build(def, p_seed)
 	return l
 
