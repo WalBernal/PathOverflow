@@ -12,7 +12,7 @@ var world: World
 
 
 func _process(_delta: float) -> void:
-	visible = world != null and (world.members.size() > 1 or world.remote_guest)
+	visible = world != null and (world.members.size() > 1 or world.remote_guest or not world.group_attack.is_empty())
 	if visible:
 		queue_redraw()
 
@@ -34,8 +34,40 @@ func entries() -> Array:
 
 
 
+## Los anillos del ataque de grupo del jefe (T268): [{pos, radius, fraction (0..1 de aviso
+## cumplido), color, burst}]. Uno por jugador marcado.
+func attack_rings() -> Array:
+	var out: Array = []
+	if world == null or world.group_attack.is_empty():
+		return out
+	var a: Dictionary = world.group_attack
+	var total := maxf(0.1, float(a.get("total", 1.0)))
+	for p in a.get("players", []):
+		if is_instance_valid(p) and (p as Player).is_alive():
+			out.append({"pos": (p as Player).global_position, "radius": BossGroup.radius_of(String(a["kind"])),
+				"fraction": clampf(1.0 - float(a["left"]) / total, 0.0, 1.0), "color": Color(String(BossGroup.COLORS.get(a["kind"], "ffffff"))),
+				"burst": bool(a.get("burst", false))})
+	return out
+
+
+func _draw_attack_rings() -> void:
+	for r in attack_rings():
+		var c: Color = r["color"]
+		var pos: Vector2 = r["pos"]
+		var radius: float = r["radius"]
+		if r["burst"]:
+			draw_circle(pos, radius, Color(c, 0.45))
+			draw_arc(pos, radius, 0.0, TAU, 64, Color(1, 1, 1, 0.9), 5.0, true)
+			continue
+		draw_circle(pos, radius, Color(c, 0.08 + 0.14 * float(r["fraction"])))
+		draw_arc(pos, radius, 0.0, TAU, 64, Color(c, 0.9), 3.0, true)
+		# El aviso se cierra hacia dentro: cuando llega al centro, estalla.
+		draw_arc(pos, radius * (1.0 - float(r["fraction"])), 0.0, TAU, 48, Color(1, 1, 1, 0.55), 2.0, true)
+
+
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
+	_draw_attack_rings()
 	for e in entries():
 		var top: Vector2 = (e["pos"] as Vector2) + Vector2(0, -HEAD)
 		var color: Color = e["color"] if e["alive"] else Color("6b7280")

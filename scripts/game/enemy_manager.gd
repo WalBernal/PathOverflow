@@ -848,6 +848,25 @@ func set_phases(id: int, list: Array) -> void:
 		boss_phases[id] = {"list": list, "next": 0}
 
 
+## (T268) Cambió el número de jugadores: los jefes que aún no han recibido un golpe pasan a
+## tener la vida que toca (los demás se quedan como están: no se les regala ni se les quita).
+func rescale_fresh_bosses(ratio: float) -> void:
+	if ratio <= 0.0 or is_equal_approx(ratio, 1.0):
+		return
+	for i in rarities.size():
+		if rarities[i] == Rarity.Enemy.UNIQUE and lives[i] >= max_lives[i] - 0.5:
+			max_lives[i] *= ratio
+			lives[i] = max_lives[i]
+
+
+## ¿Hay algún jefe que ya haya recibido un golpe? (La pelea ha empezado.)
+func boss_engaged() -> bool:
+	for i in rarities.size():
+		if rarities[i] == Rarity.Enemy.UNIQUE and lives[i] < max_lives[i] - 0.5:
+			return true
+	return false
+
+
 ## Info para la barra de jefe: {id, index (fase actual 0..n), thresholds, frac, shield}.
 func boss_info() -> Dictionary:
 	for id in boss_phases:

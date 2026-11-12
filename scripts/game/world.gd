@@ -147,11 +147,16 @@ func enter_remote_arena(info: Dictionary) -> bool:
 	return true
 
 
-## ¿Una zona de la historia a la que puede venir el grupo? (T266: las generadas; las arenas
-## de jefe llegan en T268.)
+## ¿Una zona de la historia a la que puede venir el grupo? Las generadas (T266) y las
+## arenas de jefe (T268).
 static func group_zone(def: Dictionary) -> bool:
-	return not def.is_empty() and def.get("enemies") is Dictionary and not def.has("boss") and not bool(def.get("safe", false)) \
-		and ZoneLayout.applies_to(def)
+	if def.is_empty() or bool(def.get("safe", false)):
+		return false
+	return boss_arena(def) or (def.get("enemies") is Dictionary and not def.has("boss") and ZoneLayout.applies_to(def))
+
+
+static func boss_arena(def: Dictionary) -> bool:
+	return def.get("boss") is Dictionary and not bool(def.get("safe", false))
 
 
 ## Entro en la zona de la historia donde está el anfitrión (T266): la misma zona, con su
@@ -417,6 +422,8 @@ func _ready() -> void:
 		Sfx.play("wave")
 		_boss_phase += 1
 		MusicPlayer.set_intensity(_boss_phase)
+		if net_link != null:
+			net_link.boss_event({"t": "phase", "name": phase_name, "text": text, "color": color.to_html(false), "index": _boss_phase})   # T268: la fase, para todos
 		var bp: Dictionary = enemies.boss_phases.get(id, {})
 		_boss_talk(id, int(bp.get("next", 0)) + 1))
 	skills = SkillController.new()
@@ -554,14 +561,51 @@ func _boss_talk(id: int, phase := 0) -> void:
 	if moment == "":
 		return
 	said[moment] = true
+	boss_says(boss_type, moment)
+	if net_link != null:
+		net_link.boss_event({"t": "say", "type": boss_type, "moment": moment})   # T268: sus frases, para todos
+
+
+## Entrada de jefe (T103): su nombre y su pose, una vez por jefe. En grupo (T268) la ven
+## todos cuando la ve el primero.
+func show_boss_intro(id: int) -> void:
+	var i := enemies.index_of(id)
+	if i == -1 or _intro_shown.has(id):
+		return
+	_intro_shown[id] = true
+	_sighted[id] = true
+	if not BossIntro.enabled:
+		return
+	var intro := BossIntro.new()
+	intro.boss_name = String(enemies.names[i])
+	intro.region = enemies.sprite_region(i)
+	intro.color = Rarity.enemy_color(enemies.rarities[i])
+	add_child(intro)
+
+
+var _intro_shown := {}
+
+
+## El jefe dice una frase: su voz y el subtítulo bajo su barra.
+func boss_says(boss_type: String, moment: String) -> void:
+	if ui.cutscene.visible:
+		return
 	VoiceLines.play(BossLines.id_for(boss_type, moment))
 	ui.hud.boss_say(BossLines.text_for(boss_type, moment))
+
+
+## Empieza una fase del jefe en el juego del anfitrión (T268, de invitado).
+func boss_phase_seen(phase_name: String, text: String, color: Color, index: int) -> void:
+	ui.hud.flash("%s\n%s" % [phase_name, text], color)
+	Sfx.play("wave")
+	_boss_phase = maxi(_boss_phase, index)
+	MusicPlayer.set_intensity(_boss_phase)
 
 
 ## Despertar y poca vida del jefe (las fases llegan con phase_started).
 func _update_boss_talk() -> void:
 	var info := enemies.boss_info()
-	if info.is_empty() or player == null:
+	if info.is_empty() or player == null or remote_guest:   # (de invitado, lo que dice el jefe lo decide el anfitrión)
 		return
 	if (info["pos"] as Vector2).distance_to(player.global_position) > 1300.0 and float(info["frac"]) >= 0.999:
 		return   # aún no ha despertado (como la barra del HUD)
@@ -614,13 +658,10 @@ func _update_combat_music(delta: float) -> void:
 			if sting != "" and not _sighted.has(enemies.ids[i]):
 				_sighted[enemies.ids[i]] = true
 				SoundMap.stinger(sting)
-				if enemies.rarities[i] == Rarity.Enemy.UNIQUE and BossIntro.enabled:
-					# Entrada de jefe (T103): su nombre y su pose, una vez por jefe.
-					var intro := BossIntro.new()
-					intro.boss_name = String(enemies.names[i])
-					intro.region = enemies.sprite_region(i)
-					intro.color = Rarity.enemy_color(enemies.rarities[i])
-					add_child(intro)
+				if enemies.rarities[i] == Rarity.Enemy.UNIQUE:
+					show_boss_intro(enemies.ids[i])
+					if net_link != null:
+						net_link.boss_event({"t": "intro", "id": enemies.ids[i]})   # T268: la entrada, a la vez para todos
 	if near >= COMBAT_ON or (strong and near >= COMBAT_ON / 2):
 		_combat_calm = COMBAT_CALM
 		MusicPlayer.set_combat(true)
@@ -651,6 +692,7 @@ func _process(delta: float) -> void:
 	_measure_fps(delta)
 	_update_streak()
 	_update_downed(delta)
+	_update_boss_group(delta)
 	if members.size() > 1:   # T267: quién está jugando y quién mirando
 		for m in members:
 			if is_instance_valid(m.player):
@@ -829,6 +871,9 @@ func travel_to(zone_id: String, entry := "") -> void:
 	weather.setup(zone.style, zone, zone.layout.ambience if zone.layout else {})   # el tiempo de la instancia (T117)
 	SoundMap.floor_style = zone.style   # pasos según el suelo (T77)
 	_sighted.clear()
+	_intro_shown.clear()
+	boss_group.reset()
+	group_attack = {}
 	post.attach(self, zone)   # el pixelado justo después de la zona; la luz, encima
 	post.set_style(zone.style, float(zone.layout.ambience.get("dark", 0.0)) if zone.layout else 0.0)   # apagón parcial (T117)
 	zone.npc_interacted.connect(_on_npc_interacted)
@@ -1758,7 +1803,13 @@ func _end_waves(reason: String) -> void:
 	_mark_dirty()
 
 
+## Una prueba automática: nada de lo que pase aquí entra en los récords de este equipo.
+var test_run := false
+
+
 func _record_boss_time(boss_id: String, seconds: float) -> void:
+	if test_run:
+		return
 	var best := Ladder.record_boss(character, boss_id, seconds)
 	var board := Ladder.load_board()
 	var rank := Ladder.submit_boss(board, boss_id, Ladder.entry(character, 0, seconds))
@@ -1822,6 +1873,7 @@ func _apply_party_difficulty() -> void:
 	var mult := PartyMember.life_mult(n)
 	if is_equal_approx(mult, enemies.party_life_mult):
 		return
+	enemies.rescale_fresh_bosses(mult / enemies.party_life_mult)   # T268: el jefe que aún no ha recibido un golpe, con la vida del grupo
 	enemies.party_life_mult = mult
 	if ui != null and ui.hud != null:
 		ui.hud.flash(PartyMember.difficulty_text(n) if n > 1 else "Vuelves a estar solo: los enemigos, como siempre.", Color("ff9a4a"))
@@ -1863,6 +1915,116 @@ func _update_downed(delta: float) -> void:
 		ui.log_event("Ha caído todo el grupo.", Color("e0503a"))
 		if not _waves.is_empty():
 			_end_waves("Cayó todo el grupo en el banco de oleadas.")
+		elif zone != null and boss_arena(zone.def) and _boss_alive:
+			reset_boss_arena.call_deferred()   # T268: la arena se reinicia para todos
+
+
+# --- Jefes para un grupo (T268) ---
+
+## Los ataques que el jefe solo hace contra un grupo (los lleva quien simula).
+var boss_group := BossGroup.new()
+## El ataque de grupo a la vista: {kind, left, total, players: [Player]} o vacío. Lo pinta
+## PartyMarkers (en el anfitrión y en cada invitado).
+var group_attack := {}
+## Se reinició la arena del jefe (cayó todo el grupo).
+signal arena_reset
+## Empieza o estalla un ataque de grupo: `players`, a quién apunta.
+signal group_attack_changed(kind: String, players: Array, total: float)
+
+
+## Cayó todo el grupo ante el jefe: todos en pie en la entrada y el jefe, entero y en su
+## primera fase. (En el anfitrión; los invitados se enteran por `arena_reset`.)
+func reset_boss_arena() -> void:
+	if zone == null or not boss_arena(zone.def):
+		return
+	enemies.clear_all()
+	_boss_phase = 0
+	_boss_said.clear()
+	_sighted.clear()
+	_intro_shown.clear()
+	boss_group.reset()
+	group_attack = {}
+	MusicPlayer.set_intensity(0)
+	_spawn_zone_enemies()
+	var at := zone.entry_point(last_entry)
+	for m in members:
+		if not is_instance_valid(m.player):
+			continue
+		m.stand_up()
+		m.player.refill()
+		m.player._iframes = 2.0
+		m.player.global_position = zone.free_spot_near(at + Vector2(46.0 * members.find(m), 20.0))
+	_wiped = false
+	ui.hide_death()
+	ui.hud.flash("Cayó todo el grupo: la arena se reinicia. El jefe vuelve entero.", Color("e0503a"))
+	Sfx.play("portal", -6.0)
+	arena_reset.emit()
+
+
+## (Invitado) El anfitrión reinició la arena: yo también vuelvo a la entrada, en pie.
+func arena_reset_seen() -> void:
+	_boss_phase = 0
+	_sighted.clear()
+	_intro_shown.clear()
+	group_attack = {}
+	MusicPlayer.set_intensity(0)
+	player.refill()
+	player.global_position = zone.free_spot_near(zone.entry_point(last_entry) + Vector2(46.0, 20.0))
+	player.stop_auto_move()
+	ui.hide_death()
+	ui.hud.flash("Cayó todo el grupo: la arena se reinicia. El jefe vuelve entero.", Color("e0503a"))
+
+
+## Los ataques de grupo del jefe: solo con dos o más jugadores, en su arena y con la pelea
+## empezada.
+func _update_boss_group(delta: float) -> void:
+	if not group_attack.is_empty():
+		group_attack["left"] = float(group_attack["left"]) - delta
+		if float(group_attack["left"]) < -0.6:
+			group_attack = {}
+	if remote_guest or zone == null or members.size() < 2 or not _boss_alive or not boss_arena(zone.def) or enemies.frozen or not enemies.boss_engaged():
+		if boss_group.kind != "" and not remote_guest:
+			boss_group.reset()
+			group_attack = {}
+			group_attack_changed.emit("", [], 0.0)
+		return
+	var alive: Array = []
+	var positions: Array = []
+	var max_lives: Array = []
+	for m in members:
+		var ok := is_instance_valid(m.player)
+		alive.append(ok and m.player.is_alive())
+		positions.append(m.player.global_position if ok else Vector2.INF)
+		max_lives.append(m.player.max_life() if ok else 1.0)
+	match boss_group.tick(delta, alive, _rng):
+		"start":
+			var who: Array = []
+			for t in boss_group.targets:
+				who.append(members[t].player)
+			show_group_attack(boss_group.kind, who, BossGroup.WARN)
+			group_attack_changed.emit(boss_group.kind, who, BossGroup.WARN)
+		"resolve":
+			var kind := boss_group.kind
+			var hits: Array = boss_group.resolve(positions, alive, max_lives)
+			for k in members.size():
+				if float(hits[k]) > 0.0 and is_instance_valid(members[k].player):
+					members[k].player.take_damage(float(hits[k]))
+			Sfx.play("wave", -2.0, 0.8)
+			player.camera_shake(5.0, 0.2)
+			group_attack["left"] = minf(float(group_attack.get("left", 0.0)), 0.0)
+			group_attack["burst"] = true
+			group_attack_changed.emit("burst:" + kind, [], 0.0)
+
+
+## Enseña el aviso de un ataque de grupo (en el anfitrión y, cuando llega, en cada invitado).
+func show_group_attack(kind: String, who: Array, total: float) -> void:
+	group_attack = {"kind": kind, "left": total, "total": total, "players": who}
+	var target_name := ""
+	if kind == BossGroup.STACK and not who.is_empty() and is_instance_valid(who[0]):
+		target_name = "ti" if who[0] == player else String((who[0] as Player).character.character_name)
+	ui.hud.flash(BossGroup.announce(kind, target_name), Color(String(BossGroup.COLORS.get(kind, "ffffff"))), BossGroup.WARN)
+	Sfx.play("aura_on", -2.0, 0.7)
+	_ensure_markers()
 
 
 ## Un compañero levanta a un caído: vuelve con parte de la vida y un momento de respiro.
@@ -2378,6 +2540,18 @@ func _on_boss_defeated(pos: Vector2) -> void:
 	for r in [Rarity.Item.UNIQUE, Rarity.Item.RARE, Rarity.Item.RARE, Rarity.Item.ULTRA_RARE]:
 		loot.drop_item(item_generator.generate(enemies.area_level, r), zone.free_spot_near(pos + Vector2(Sim.randf_range(-80, 80), Sim.randf_range(-60, 60))))
 	loot.drop_item(item_generator.generate_motherboard(enemies.area_level, "", 6), zone.free_spot_near(pos + Vector2(0, 70)))
+	# T268: el botín de jefe es de cada uno: a cada compañero, el suyo, tirado con sus dados.
+	for m in members:
+		if m.local or not is_instance_valid(m.player):
+			continue
+		var theirs: Array = []
+		for r in [Rarity.Item.UNIQUE, Rarity.Item.RARE, Rarity.Item.RARE, Rarity.Item.ULTRA_RARE]:
+			theirs.append({"kind": "item", "item": m.generator.generate(enemies.area_level, r), "pos": pos + Vector2(m.rng.randf_range(-80, 80), m.rng.randf_range(-60, 60))})
+		theirs.append({"kind": "item", "item": m.generator.generate_motherboard(enemies.area_level, "", 6), "pos": pos + Vector2(0, 70)})
+		m.drops.append_array(theirs)
+		reward_granted.emit(m, 0, theirs)
+	boss_group.reset()
+	group_attack = {}
 	quests.refresh()
 	save_now()
 	if boss.has("death_cutscene"):

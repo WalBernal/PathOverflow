@@ -48,6 +48,9 @@ func _ready() -> void:
 	combat.scene_watch_changed.connect(_on_scene_watch)
 	combat.scene_vote_received.connect(_on_scene_vote)
 	world.enemies.enemy_killed.connect(_on_host_kill)
+	combat.boss_event_received.connect(_on_boss_event)
+	world.arena_reset.connect(_on_arena_reset)
+	world.group_attack_changed.connect(_on_group_attack)
 	_warn_levels.call_deferred()
 	prompt = GroupPrompt.new()
 	add_child(prompt)
@@ -69,7 +72,7 @@ func _unlink() -> void:
 			[combat.reward_received, _on_reward_received], [combat.party_received, _on_party_received], [combat.cast_seen, _on_cast_seen],
 			[combat.ready_changed, _on_ready_changed], [combat.lobby_received, _on_lobby_received], [combat.report_received, _on_report_received],
 			[combat.zone_state_received, _on_zone_state], [combat.event_use_requested, _on_event_use],
-			[combat.story_received, _on_story], [combat.scene_started, _on_scene_started], [combat.scene_ended, _on_scene_ended],
+			[combat.boss_event_received, _on_boss_event], [combat.story_received, _on_story], [combat.scene_started, _on_scene_started], [combat.scene_ended, _on_scene_ended],
 			[combat.scene_votes_changed, _on_scene_votes], [combat.scene_watch_changed, _on_scene_watch], [combat.scene_vote_received, _on_scene_vote],
 			[session.roster_changed, _on_roster_changed]]:
 		if (sig[0] as Signal).is_connected(sig[1]):
@@ -80,9 +83,13 @@ func _in_ladder() -> bool:
 	return world.zone != null and world.zone.id == Ladder.ZONE_ID
 
 
-## ¿Estoy en una zona de la historia a la que puede venir el grupo? (T266)
+## ¿Estoy en una zona de la historia a la que puede venir el grupo? (T266; con las arenas
+## de jefe, T268.)
 func _in_story_zone() -> bool:
-	return world.zone != null and world.zone.layout != null and not _in_ladder() and World.group_zone(GameData.zones.get(world.zone.id, {}))
+	if world.zone == null or _in_ladder():
+		return false
+	var def: Dictionary = GameData.zones.get(world.zone.id, {})
+	return World.group_zone(def) and (world.zone.layout != null or World.boss_arena(def))
 
 
 func _hosting_here() -> bool:
@@ -636,8 +643,95 @@ func _share_zone(delta: float) -> void:
 	if _zone_time > 0.0:
 		return
 	_zone_time = 0.1
-	combat.send_zone_state({"events": world.zone.events.events}, _zone_force)
+	var state := {"events": world.zone.events.events}
+	# T268: la barra del jefe y lo que está cargando.
+	for id in world.enemies.boss_phases:
+		var bp: Dictionary = world.enemies.boss_phases[id]
+		var list: Array = []
+		for ph in bp["list"]:
+			list.append({"at": float(ph["at"]), "name": String(ph.get("name", ""))})
+		state["boss"] = {"id": id, "next": int(bp["next"]), "list": list, "shield": snappedf(float(world.enemies.phase_shield.get(id, 0.0)), 0.1)}
+		break
+	if not world.enemies.casting.is_empty():
+		var casts := {}
+		for id in world.enemies.casting:
+			var c: Dictionary = world.enemies.casting[id]
+			var def: Dictionary = c["def"]
+			casts[id] = {"def": {"name": String(def.get("name", "")), "color": String(def.get("color", "ff8c2a")), "kind": String(def.get("kind", "")), "count": int(def.get("count", 12))},
+				"time": snappedf(float(c["time"]), 0.05), "total": float(c["total"]), "target": c.get("target", Vector2.ZERO), "offset": float(c.get("offset", 0.0))}
+		state["casting"] = casts
+	elif _had_casting:
+		state["casting"] = {}
+	_had_casting = not world.enemies.casting.is_empty()
+	combat.send_zone_state(state, _zone_force)
 	_zone_force = false
+
+
+var _had_casting := false
+
+
+# --- Jefes para un grupo (T268) ---
+
+## (Lo llama el mundo, en el anfitrión) Algo del jefe que tienen que ver todos.
+func boss_event(event: Dictionary) -> void:
+	if _hosting_here() and not combat.attendees.is_empty():
+		combat.send_boss(event)
+
+
+func _on_arena_reset() -> void:
+	boss_event({"t": "reset"})
+
+
+## Un ataque de grupo empieza (a quién apunta), estalla («burst:tipo») o se cancela ("").
+func _on_group_attack(kind: String, players: Array, total: float) -> void:
+	if kind == "":
+		boss_event({"t": "group_off"})
+	elif kind.begins_with("burst:"):
+		boss_event({"t": "burst", "kind": kind.trim_prefix("burst:")})
+	else:
+		var ids: Array = []
+		for p in players:
+			if p == world.player:
+				ids.append(1)
+			else:
+				for id in puppets:
+					if puppets[id] == p:
+						ids.append(id)
+		boss_event({"t": "group", "kind": kind, "targets": ids, "total": total})
+
+
+## (Invitado) Lo del jefe, como pasa en el juego del anfitrión.
+func _on_boss_event(event: Dictionary) -> void:
+	if not world.remote_guest or _in_ladder():
+		return
+	stats["boss_events"] = int(stats.get("boss_events", 0)) + 1
+	match String(event["t"]):
+		"phase":
+			world.boss_phase_seen(String(event["name"]), String(event["text"]), Color(String(event["color"])), int(event["index"]))
+		"say":
+			world.boss_says(String(event["type"]), String(event["moment"]))
+		"intro":
+			world.show_boss_intro(int(event["id"]))
+		"group":
+			var who: Array = []
+			for id in event["targets"]:
+				var p: Player = world.player if id == session.my_id() else puppets.get(id)
+				if p != null and is_instance_valid(p):
+					who.append(p)
+			world.show_group_attack(String(event["kind"]), who, float(event["total"]))
+			stats["group_attacks"] = int(stats.get("group_attacks", 0)) + 1
+		"burst":
+			if not world.group_attack.is_empty():
+				world.group_attack["left"] = minf(float(world.group_attack["left"]), 0.0)
+				world.group_attack["burst"] = true
+			world.player.camera_shake(5.0, 0.2)
+			Sfx.play("wave", -2.0, 0.8)
+		"group_off":
+			world.group_attack = {}
+		"reset":
+			_down_for = 0.0
+			stats["arena_resets"] = int(stats.get("arena_resets", 0)) + 1
+			world.arena_reset_seen()
 
 
 ## (Invitado) Los sucesos de la zona, como los tiene el anfitrión.
@@ -646,6 +740,24 @@ func _on_zone_state(state: Dictionary) -> void:
 		return
 	world.zone.events.apply_state(state["events"])
 	stats["zone_states"] = int(stats.get("zone_states", 0)) + 1
+	# T268: la barra del jefe (sus fases y su escudo) y lo que está cargando.
+	var em := world.enemies
+	if state.has("boss") and em.index_of(int(state["boss"]["id"])) != -1:
+		var boss: Dictionary = state["boss"]
+		em.boss_phases = {int(boss["id"]): {"list": boss["list"], "next": int(boss["next"])}}
+		if float(boss["shield"]) > 0.0:
+			em.phase_shield[int(boss["id"])] = float(boss["shield"])
+		else:
+			em.phase_shield.erase(int(boss["id"]))
+		stats["boss_bar"] = 1
+	elif not state.has("boss"):
+		em.boss_phases.clear()
+	if state.has("casting"):
+		var casts := {}
+		for id in state["casting"]:
+			if em.index_of(id) != -1:
+				casts[id] = state["casting"][id]
+		em.casting = casts
 	for e in state["events"]:
 		if e["kind"] == "blackout" and e.get("lights") is Array and not (e["lights"] as Array).is_empty():
 			var lit := (e["lights"] as Array).filter(func(l: Variant) -> bool: return l is Dictionary and bool(l.get("lit", false))).size()
@@ -908,7 +1020,121 @@ func _bot_story_zones(town: String) -> Array:
 	return ids.slice(0, 2)
 
 
+## `historia=jefe` (T268): el anfitrión va a la arena del jefe de este acto y el invitado le
+## sigue; pelean hasta ver un ataque de grupo, caen los dos (la arena se reinicia), y luego
+## el anfitrión mata al jefe: a cada uno, su botín.
+var _bot_boss := false
+var _bot_boss_step := 0
+
+
+func _bot_boss_arena(town: String) -> String:
+	var ids: Array = []
+	for id in GameData.zones:
+		if World.boss_arena(GameData.zones[id]) and GameData.town_for_zone(String(id)) == town:
+			ids.append(String(id))
+	ids.sort()
+	return ids[0] if not ids.is_empty() else ""
+
+
+func _bot_boss_tick(town: String) -> void:
+	var p := world.player
+	var here := world.zone.id
+	var em := world.enemies
+	world.test_run = true
+	if session.is_host():
+		var arena := _bot_boss_arena(town)
+		if not _bot_opened and (session.player_count() >= 2 or _bot_time > 10.0):
+			_bot_opened = true
+			_bot_time = minf(_bot_time, 6.0)
+			world.arena_reset.connect(func() -> void: _bot_report["resets"] = int(_bot_report.get("resets", 0)) + 1)
+		if _bot_opened and arena != "" and here != arena and _bot_boss_step < 4:
+			_bot_report["boss_zone"] = arena
+			world.travel_to(arena, "")
+			return
+		if here == arena:
+			var boss := -1
+			for i in em.count():
+				if em.rarities[i] == Rarity.Enemy.UNIQUE:
+					boss = i
+			_bot_report["puppets"] = maxi(int(_bot_report.get("puppets", 0)), puppets.size())
+			_bot_report["players"] = maxi(int(_bot_report.get("players", 0)), session.player_count())
+			_bot_report["group_done"] = world.boss_group.done
+			match _bot_boss_step:
+				0:   # espero al invitado y empiezo la pelea (un golpe al jefe)
+					p.invulnerable = true
+					if not puppets.is_empty() and boss != -1:
+						_bot_report["boss_life_mult"] = snappedf(em.party_life_mult, 0.01)
+						em.lives[boss] = em.max_lives[boss] * 0.95
+						_bot_boss_step = 1
+				1:   # aguantamos hasta que estalle un ataque de grupo
+					for id in puppets:
+						var other: Player = puppets[id]
+						if is_instance_valid(other) and other.is_alive() and other.life < other.max_life() * 0.5:
+							other.life = other.max_life()
+					if boss != -1:
+						em.lives[boss] = maxf(em.lives[boss], em.max_lives[boss] * 0.6)
+					if world.boss_group.done >= 1:
+						_bot_boss_step = 2
+				2:   # caemos los dos: la arena se reinicia
+					if int(_bot_report.get("resets", 0)) == 0:
+						p.invulnerable = false
+						p.take_damage(1.0e9)
+						for id in puppets:
+							if is_instance_valid(puppets[id]):
+								(puppets[id] as Player).invulnerable = false
+								(puppets[id] as Player).take_damage(1.0e9)
+					else:
+						_bot_report["alive_after_reset"] = p.is_alive() and puppets.values().all(func(o: Variant) -> bool: return is_instance_valid(o) and (o as Player).is_alive())
+						_bot_report["boss_full_after_reset"] = boss != -1 and em.lives[boss] >= em.max_lives[boss] - 0.5
+						_bot_boss_step = 3
+						_bot_step = 1.0
+				3:   # y ahora sí: cae el jefe
+					p.invulnerable = true
+					if boss != -1 and _bot_step <= 0.0:
+						# (Rematado por la prueba: sus fases le dan invulnerabilidad y no hay tiempo.)
+						em.immune[boss] = 0
+						em.phase_shield.erase(em.ids[boss])
+						em._damage(boss, 1.0e12, 1.0e12, 0.0, 100.0)
+					if boss == -1 and not bool(world.get("_boss_alive")):
+						_bot_report["boss_dead"] = 1
+						_bot_boss_step = 4
+	else:
+		if prompt.showing():
+			prompt.accept()
+			return
+		if world.remote_guest and not _in_ladder():
+			_bot_report["boss_zone"] = here
+			_bot_report["mirror_max"] = maxi(int(_bot_report["mirror_max"]), em.count())
+			_bot_report["boss_bar_seen"] = 1 if not em.boss_info().is_empty() else int(_bot_report.get("boss_bar_seen", 0))
+			_bot_report["rings"] = maxi(int(_bot_report.get("rings", 0)), world._markers.attack_rings().size() if world._markers != null else 0)
+	if not world.zone.safe and _bot_step <= 0.0 and p.is_alive():
+		_bot_step = 0.25
+		p.mana = p.max_mana()
+		var near := em.nearest_index(p.global_position, 3000.0)
+		if near != -1:
+			var at := em.positions[near]
+			if p.global_position.distance_to(at) > 320.0:
+				p.move_to(world.zone.free_spot_near(at + (p.global_position - at).normalized() * 200.0))
+			else:
+				world.skills.try_use(0)
+	if _bot_time >= _bot_seconds:
+		_bot_seconds = 0.0
+		var out := stats.duplicate()
+		out.merge(_bot_report)
+		out["end_zone"] = here
+		out["town"] = town
+		out["alive"] = p.is_alive()
+		if session.is_host():
+			var boss_def: Dictionary = GameData.zones.get(_bot_boss_arena(town), {}).get("boss", {})
+			out["boss_dead"] = 1 if world.character.flags.has(String(boss_def.get("complete_flag", "act1_complete"))) else 0
+		print("PRUEBA_RED %s %s" % ["anfitrion" if session.is_host() else "invitado", JSON.stringify(out)])
+		get_tree().quit()
+
+
 func _bot_story_tick(town: String) -> void:
+	if _bot_boss:
+		_bot_boss_tick(town)
+		return
 	var p := world.player
 	var here := world.zone.id
 	if session.is_host():
@@ -1011,6 +1237,9 @@ func _enter_tree() -> void:
 			_bot_seconds = maxf(5.0, arg.trim_prefix("prueba_red=").to_float())
 		elif arg == "historia=1":
 			_bot_story = true
+		elif arg == "historia=jefe":
+			_bot_story = true
+			_bot_boss = true
 		elif arg.begins_with("captura="):
 			_bot_shot = arg.trim_prefix("captura=").validate_filename()
 		elif arg.begins_with("captura_t="):

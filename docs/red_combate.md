@@ -160,12 +160,41 @@ Lo que **no** hace: las escenas de los campamentos (llegadas, reuniones) las ve 
 líneas de una escena no van sincronizadas una a una; los diálogos con NPC son de cada uno; quien llega tarde no recibe
 las banderas que el anfitrión consiguió antes de que entrara.
 
+## Jefes para un grupo (T268)
+
+- **Las arenas de jefe admiten al grupo** (`World.boss_arena`): el anfitrión abre el combate, «¿Vamos?» y los demás entran.
+- **Vida**: como todos los enemigos, +70 % por jugador de más. El jefe nace al entrar el anfitrión (solo); cuando entra
+  o sale alguien y **aún no ha recibido un golpe**, pasa a tener la vida que toca (`rescale_fresh_bosses`). Empezada la
+  pelea, ya no cambia.
+- **Su barra, sus fases y lo que carga** viajan con el estado de la zona (`boss`, `casting`): el invitado ve la misma
+  barra con sus fases y su escudo, y el aviso de cada habilidad mientras se carga (su nombre, el arco, las líneas de la nova).
+- **Sus frases y sus fases** (`_boss`, fiable): el aviso de cada fase, la música que sube, y cada frase con su voz y su
+  subtítulo, a la vez para todos. La **entrada de jefe** la ven todos cuando la ve el primero.
+- **Dos ataques solo para grupos** (`BossGroup`, los decide el anfitrión; con dos o más en pie y la pelea empezada), que
+  se turnan cada 16 s con dos jugadores, 14 con tres y 12 con cuatro, con 2,8 s de aviso:
+  - **Fork bomb (repartirse)**: cada jugador lleva un anillo; al estallar, cada marca quita el 30 % de la vida a los
+    **demás** que tenga dentro.
+  - **Carga compartida (juntarse)**: un golpe del 90 % de la vida sobre uno, repartido entre los que estén en su anillo.
+  Los anillos se ven sobre cada jugador en todos los juegos (`PartyMarkers.attack_rings`).
+- **Reanimar** en plena pelea funciona como en el resto. **Si cae todo el grupo, la arena se reinicia para todos**
+  (`World.reset_boss_arena`): todos en pie en la entrada y el jefe entero, en su primera fase.
+- **Botín de jefe propio**: a cada compañero, sus cinco objetos tirados con sus dados, en su suelo. La bandera de «jefe
+  caído» le vale a quien va por esa misión (T267), y el **epílogo** lo ven a la vez los que van a su par.
+
+Probado con dos juegos de verdad (`prueba_dos_juegos.ps1 -Jefe`, en `run_checks` como «dos_jefe»): el invitado entra
+en la arena, el jefe tiene ×1,7 de vida, ve su barra, ve el ataque de grupo con los dos anillos, la arena se reinicia
+una vez para los dos (todos en pie, jefe entero) y al caer el jefe le llegan 6 objetos. Ojo: en la prueba al jefe lo
+remata el propio piloto (sus fases le dan invulnerabilidad y no da tiempo), no los golpes.
+
+Lo que **no** hace: los patrones propios de cada jefe no cambian con el número de jugadores (solo se añaden los dos
+ataques de grupo, iguales para los jefes de los cuatro actos); el récord de tiempo contra el jefe solo se apunta al
+anfitrión; los subjefes y élites de las zonas no tienen ataques de grupo.
+
 ## Lo que todavía no viaja
 
-- Los avisos de las habilidades de jefe mientras se cargan (`casting`), las fases de jefe y sus frases.
 - Las invocaciones se simulan en cada juego por separado: las de verdad pelean en el anfitrión y las copias de los
   demás juegos las acompañan «a ojo» (mismo sitio de salida, sin sincronizar después).
 - El maná del invitado lo lleva él (el anfitrión no se lo corrige; a su copia nunca le falta).
 - El texto de la oleada («OLEADAS · 3 · Enemigos: 5») en la pantalla del invitado, la sala de espera y el informe de
   equipo (T260).
-- Los jefes en grupo (T268).
+- Los avisos de habilidades que se cargan solo viajan en las zonas de la historia y las arenas de jefe (no en el banco de oleadas).

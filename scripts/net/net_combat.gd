@@ -199,7 +199,70 @@ func _zone_state(packed: PackedByteArray) -> void:
 		if e is Dictionary and e.get("kind") is String and ZoneEvents.KINDS.has(e["kind"]) and e.get("pos") is Vector2 \
 				and (e["pos"] as Vector2).is_finite() and e.get("state") is String and e["state"] in ["ready", "active", "done"]:
 			events.append(e)
-	zone_state_received.emit({"events": events})
+	var out := {"events": events}
+	# T268: la barra del jefe (sus fases) y lo que está cargando, para dibujarlo igual.
+	var boss: Variant = state.get("boss")
+	if boss is Dictionary and (boss.get("id") is int) and boss.get("list") is Array:
+		var list: Array = []
+		for ph in (boss["list"] as Array).slice(0, 8):
+			if ph is Dictionary:
+				list.append({"at": _num(ph.get("at"), 0.0, 0.0, 1.0), "name": String(ph["name"]).left(60) if ph.get("name") is String else ""})
+		out["boss"] = {"id": int(boss["id"]), "next": int(_num(boss.get("next"), 0.0, 0.0, 8.0)), "list": list, "shield": _num(boss.get("shield"), 0.0, 0.0, 60.0)}
+	var casting: Variant = state.get("casting")
+	if casting is Dictionary:
+		var casts := {}
+		for id in casting:
+			var c: Variant = casting[id]
+			if not (id is int) or not (c is Dictionary) or casts.size() >= 4:
+				continue
+			var def: Dictionary = c["def"] if c.get("def") is Dictionary else {}
+			var text := func(k: String, fallback: String) -> String: return String(def[k]).left(60) if def.get(k) is String else fallback
+			casts[id] = {"def": {"name": text.call("name", ""), "color": text.call("color", "ff8c2a") if Color.html_is_valid(text.call("color", "ff8c2a")) else "ff8c2a",
+				"kind": text.call("kind", ""), "count": int(_num(def.get("count"), 12.0, 1.0, 64.0))},
+				"time": _num(c.get("time"), 0.0, 0.0, 30.0), "total": _num(c.get("total"), 1.0, 0.05, 30.0),
+				"target": c["target"] if c.get("target") is Vector2 and (c["target"] as Vector2).is_finite() else Vector2.ZERO, "offset": _num(c.get("offset"), 0.0, -100.0, 100.0)}
+		out["casting"] = casts
+	zone_state_received.emit(out)
+
+
+# --- Jefes para un grupo (T268) ---
+
+## (Invitado) Algo del jefe: {t: "phase", name, text, color, index} | {t: "say", type, moment}
+## | {t: "intro", id} | {t: "group", kind, targets: [ids de sesión], total} | {t: "burst", kind}
+## | {t: "group_off"} | {t: "reset"}.
+signal boss_event_received(event: Dictionary)
+
+
+func send_boss(event: Dictionary) -> void:
+	if source != null and session != null and session.is_host():
+		for peer in attendees:
+			_boss.rpc_id(peer, event)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _boss(event: Dictionary) -> void:
+	if mirror == null:
+		return
+	var text := func(k: String, n: int) -> String: return String(event[k]).left(n) if event.get(k) is String else ""
+	match event.get("t"):
+		"phase":
+			var color: String = text.call("color", 12)
+			boss_event_received.emit({"t": "phase", "name": text.call("name", 80), "text": text.call("text", 240),
+				"color": color if Color.html_is_valid(color) else "ff8c2a", "index": int(_num(event.get("index"), 1.0, 0.0, 12.0))})
+		"say":
+			boss_event_received.emit({"t": "say", "type": text.call("type", 60), "moment": text.call("moment", 40)})
+		"intro":
+			boss_event_received.emit({"t": "intro", "id": int(_num(event.get("id"), 0.0, 0.0, 2147483647.0))})
+		"group":
+			var targets: Array = []
+			if event.get("targets") is Array:
+				for id in (event["targets"] as Array).slice(0, NetSession.MAX_PLAYERS):
+					if id is int:
+						targets.append(id)
+			if text.call("kind", 12) in [BossGroup.SPREAD, BossGroup.STACK] and not targets.is_empty():
+				boss_event_received.emit({"t": "group", "kind": text.call("kind", 12), "targets": targets, "total": _num(event.get("total"), BossGroup.WARN, 0.3, 10.0)})
+		"burst", "group_off", "reset":
+			boss_event_received.emit({"t": String(event["t"]), "kind": text.call("kind", 12)})
 
 
 # --- La historia en grupo: misiones y escenas (T267) ---

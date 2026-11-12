@@ -1215,6 +1215,7 @@ func _test_cloud_client() -> void:
 	_test_friends(server, make)
 	_test_group_prompt()
 	_test_group_story()
+	_test_boss_group()
 	# Tus datos son tuyos (T241): borrar la cuenta se lleva sus piezas y cierra la sesión;
 	# las de otra cuenta siguen; y la ventana lo ofrece con su aviso y explica qué se guarda.
 	var fay: CloudClient = make.call()
@@ -1811,6 +1812,45 @@ func _test_group_story() -> void:
 		and PartyMember.level_warning(40, 12, "Lain").contains("ganará menos"), "niveles distintos: aviso al juntarse, en los dos sentidos, solo si la diferencia es grande")
 	_check(PartyMember.zone_warning(20, 22) == "" and PartyMember.zone_warning(12, 30).contains("nivel 30") and PartyMember.zone_warning(12, 30).contains("10 %"),
 		"niveles distintos: al entrar en una zona muy por encima se dice cuánta experiencia llega")
+
+
+## Jefes para un grupo (T268): los dos ataques que obligan a repartirse o a juntarse.
+func _test_boss_group() -> void:
+	_check(BossGroup.interval(2) == 16.0 and BossGroup.interval(3) == 14.0 and BossGroup.interval(4) == 12.0 and BossGroup.interval(9) == 10.0, "jefe en grupo: con más jugadores, ataques de grupo más seguidos")
+	var far := [Vector2(0, 0), Vector2(600, 0), Vector2(0, 600)]
+	var near := [Vector2(0, 0), Vector2(60, 0), Vector2(0, 80)]
+	var all := [true, true, true]
+	var lives := [100.0, 200.0, 400.0]
+	# Repartirse: juntos se dañan entre sí; separados, nada.
+	_check(BossGroup.damage(BossGroup.SPREAD, [0, 1, 2], far, all, lives) == [0.0, 0.0, 0.0], "repartirse: bien separados, nadie recibe nada")
+	var hit: Array = BossGroup.damage(BossGroup.SPREAD, [0, 1, 2], near, all, lives)
+	_check(is_equal_approx(hit[0], 100.0 * BossGroup.SPREAD_DAMAGE * 2) and is_equal_approx(hit[1], 200.0 * BossGroup.SPREAD_DAMAGE * 2) and is_equal_approx(hit[2], 400.0 * BossGroup.SPREAD_DAMAGE * 2),
+		"repartirse: juntos, cada uno recibe la marca de los otros dos (la suya no)")
+	hit = BossGroup.damage(BossGroup.SPREAD, [0, 1, 2], near, [true, false, true], lives)
+	_check(is_equal_approx(hit[0], 100.0 * BossGroup.SPREAD_DAMAGE) and hit[1] == 0.0, "repartirse: un caído ni marca ni recibe")
+	# Juntarse: el golpe se reparte entre los que estén en el anillo.
+	hit = BossGroup.damage(BossGroup.STACK, [1], far, all, lives)
+	_check(hit[0] == 0.0 and is_equal_approx(hit[1], 200.0 * BossGroup.STACK_DAMAGE) and hit[2] == 0.0, "juntarse: solo, se lo lleva entero")
+	hit = BossGroup.damage(BossGroup.STACK, [1], near, all, lives)
+	_check(is_equal_approx(hit[0], 100.0 * BossGroup.STACK_DAMAGE / 3.0) and is_equal_approx(hit[1], 200.0 * BossGroup.STACK_DAMAGE / 3.0) and is_equal_approx(hit[2], 400.0 * BossGroup.STACK_DAMAGE / 3.0),
+		"juntarse: los tres juntos, un tercio cada uno")
+	_check(BossGroup.STACK_DAMAGE < 1.0 and BossGroup.SPREAD_DAMAGE * 3 < 1.0, "jefe en grupo: ningún ataque de grupo mata por sí solo a quien tiene la vida entera")
+	# El ritmo: avisa, estalla, y se turnan; con uno solo en pie no hay ataque.
+	var bg := BossGroup.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	_check(bg.tick(1.0, [true, false], rng) == "" and bg.tick(60.0, [true], rng) == "" and bg.kind == "", "jefe en grupo: con un solo jugador en pie no hay ataques de grupo")
+	var first := BossGroup.interval(2) * 0.6
+	_check(bg.tick(first - 0.5, [true, true], rng) == "" and bg.tick(1.0, [true, true], rng) == "start" and bg.kind == BossGroup.SPREAD and bg.targets == [0, 1]
+		and is_equal_approx(bg.left, BossGroup.WARN), "jefe en grupo: el primero es repartirse y marca a todos los que están en pie")
+	_check(bg.tick(BossGroup.WARN - 0.1, [true, true], rng) == "" and bg.tick(0.2, [true, true], rng) == "resolve", "jefe en grupo: tras el aviso, estalla")
+	hit = bg.resolve([Vector2.ZERO, Vector2(50, 0)], [true, true], [100.0, 100.0])
+	_check(is_equal_approx(hit[0], 30.0) and bg.kind == "" and bg.done == 1, "jefe en grupo: al estallar aplica su daño y termina")
+	_check(bg.tick(BossGroup.interval(2) - 0.5, [true, true], rng) == "" and bg.tick(1.0, [true, true], rng) == "start" and bg.kind == BossGroup.STACK and bg.targets.size() == 1,
+		"jefe en grupo: el siguiente es juntarse, sobre uno solo")
+	_check(bg.tick(1.0, [true, false], rng) == "" and bg.kind == "", "jefe en grupo: si en mitad del aviso solo queda uno en pie, se cancela")
+	_check(BossGroup.announce(BossGroup.SPREAD).begins_with("Fork bomb\n¡Repartíos!") and BossGroup.announce(BossGroup.STACK, "Lain").contains("¡Juntaos con Lain!")
+		and BossGroup.radius_of(BossGroup.SPREAD) == BossGroup.SPREAD_RADIUS, "jefe en grupo: los avisos dicen qué hacer")
 
 
 ## La pregunta del grupo «¿Vamos?» (T266): sí, no, sin contestar y una que sustituye a otra.

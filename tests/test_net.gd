@@ -505,6 +505,31 @@ func _test_combat(host: NetSession, guest: NetSession) -> void:
 	ok = await _until(func() -> bool: return scenes.size() >= 5)
 	_check(ok and scenes.has(["mira", guest.my_id(), true]) and scenes.has(["vota", guest.my_id()]) and scenes.has([1, 2]) and scenes.has("fin"),
 		"ver la escena, votar saltarla, cuántos han votado y el final viajan entre los dos")
+	# T268: lo del jefe (fase, frase, entrada, ataque de grupo, reinicio) y su barra en el estado de la zona.
+	var boss_events: Array = []
+	var on_boss := func(e: Dictionary) -> void: boss_events.append(e)
+	guest.combat.boss_event_received.connect(on_boss)
+	host.combat.send_boss({"t": "phase", "name": "Fase 2", "text": "Se enfada", "color": "no es un color", "index": 99})
+	host.combat.send_boss({"t": "say", "type": "daemon", "moment": "wake"})
+	host.combat.send_boss({"t": "group", "kind": "spread", "targets": [1, "x", guest.my_id()], "total": 999.0})
+	host.combat.send_boss({"t": "group", "kind": "otra", "targets": [1]})
+	host.combat.send_boss({"t": "inventado"})
+	host.combat.send_boss({"t": "reset"})
+	ok = await _until(func() -> bool: return boss_events.size() >= 4)
+	await _until(func() -> bool: return false, 0.2)
+	_check(ok and boss_events.size() == 4 and boss_events[0] == {"t": "phase", "name": "Fase 2", "text": "Se enfada", "color": "ff8c2a", "index": 12}
+		and boss_events[1] == {"t": "say", "type": "daemon", "moment": "wake"} and boss_events[2]["targets"] == [1, guest.my_id()] and boss_events[2]["total"] == 10.0
+		and boss_events[3]["t"] == "reset", "lo del jefe (fase, frase, ataque de grupo, reinicio) llega al invitado, saneado")
+	states.clear()
+	guest.combat.zone_state_received.connect(on_state)
+	host.combat.send_zone_state({"events": [], "boss": {"id": 5, "next": 1, "list": [{"at": 0.66, "name": "Fase 2"}, "x", {"at": 7.0}], "shield": 1.5},
+		"casting": {5: {"def": {"name": "Nova", "color": "zzz", "kind": "projectile_nova", "count": 9999, "otro": [1, 2]}, "time": 0.5, "total": 1.0, "target": Vector2(INF, 0)}, "x": 3}})
+	ok = await _until(func() -> bool: return states.size() == 1)
+	_check(ok and states[0]["boss"] == {"id": 5, "next": 1, "list": [{"at": 0.66, "name": "Fase 2"}, {"at": 1.0, "name": ""}], "shield": 1.5}
+		and states[0]["casting"].size() == 1 and states[0]["casting"][5]["def"] == {"name": "Nova", "color": "ff8c2a", "kind": "projectile_nova", "count": 64}
+		and states[0]["casting"][5]["target"] == Vector2.ZERO, "la barra del jefe y lo que está cargando viajan con el estado de la zona, saneados")
+	guest.combat.zone_state_received.disconnect(on_state)
+	guest.combat.boss_event_received.disconnect(on_boss)
 	guest.combat.story_received.disconnect(on_story)
 	guest.combat.scene_started.disconnect(on_scene)
 	guest.combat.scene_ended.disconnect(on_scene_end)

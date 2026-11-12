@@ -61,5 +61,11 @@ $ok = $LASTEXITCODE -eq 0
 if (-not $ok) { $failed = $true }
 Write-Host ("[{0}] dos_historia" -f $(if ($ok) { "OK" } else { "FALLA" }))
 if (-not $ok) { Get-Content (Join-Path $out "dos_historia.txt") -Encoding utf8 | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" } }
+# Y contra un jefe (T268): barra y ataques de grupo para los dos, la arena se reinicia si caen, y a cada uno su botín.
+& powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "prueba_dos_juegos.ps1") -Segundos 50 -Jefe > (Join-Path $out "dos_jefe.txt") 2>&1
+$ok = $LASTEXITCODE -eq 0
+if (-not $ok) { $failed = $true }
+Write-Host ("[{0}] dos_jefe" -f $(if ($ok) { "OK" } else { "FALLA" }))
+if (-not $ok) { Get-Content (Join-Path $out "dos_jefe.txt") -Encoding utf8 | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" } }
 if ($failed) { exit 1 }
 exit 0
