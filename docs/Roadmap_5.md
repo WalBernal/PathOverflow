@@ -500,7 +500,32 @@ Ideas que no están en la cola. Se pasan a tareas cuando el usuario las elija.
 - **«Enviar informe»** desde la pausa: registro y datos del dispositivo en un archivo para compartir, sin cuenta.
 - **Tickets del día**: tres encargos diarios cortos con recompensa.
 
+### Móvil y portátil (propuestas del 12-11-2026)
+
+Lo que salió de la partida de prueba con la interfaz de celular (`tools/play_mobile.tscn`, un piloto que juega con toques simulados):
+- **Presión de enemigos en lo abierto**: en los mapas anchos llegan 20-50 enemigos a la vez sobre el jugador (antes los pasillos los dosificaban). Tope de perseguidores a la vez, radio de alerta más corto y una zona de calma a la entrada.
+- **Multitudes legibles**: los avisos de ataque (conos rojos) de treinta enemigos se apilan y tapan al personaje; fundirlos en una sola mancha y limitar los nombres de élite que se pisan.
+- **Rendimiento con multitudes**: 28 fps en PC con 50 enemigos encima (perfil de celular); medir qué cuesta (avisos, nombres, sombras) y recortarlo.
+- **Mapa grande para el dedo**: la leyenda habla de Tab, rueda y clic derecho; pellizcar para acercar, tocar para marcar y un botón de cerrar.
+- **Casillas vacías fuera**: las habilidades y pociones sin equipar ocupan media esquina en táctil; no dibujarlas.
+- **La salida, a la vista**: icono de la salida en el minimapa desde que se entra y flecha en el borde de la pantalla hacia la salida o la misión (Diablo IV tuvo que añadirlo en un parche).
+
+Lo que hacen otros ARPG de móvil, consola y Steam Deck:
+- **«Es mejor»**: al recoger algo mejor que lo puesto, aviso con flecha verde y equipar con un toque, sin abrir el inventario (Diablo III de consola).
+- **Recogida automática por rareza** y de todo lo apilable, elegible en ajustes (Diablo Immortal, Grim Dawn).
+- **Reciclar o vender en lote por rareza** con un botón (Diablo Immortal).
+- **Ir solo al objetivo**: tocar la misión lleva al personaje; cualquier toque lo cancela. Opcional (Diablo Immortal).
+- **Mapa superpuesto**: tocar el minimapa lo abre translúcido sobre el juego, sin parar de jugar (Path of Exile, Diablo).
+- **Poción automática** por debajo de un porcentaje de vida, opcional (Undecember).
+- **Rueda rápida**: mantener un botón abre una rueda con frases, emotes y consumibles (Diablo IV).
+- **Texto extra grande** y escala del HUD con un máximo de verdad grande (queja repetida en Diablo IV, Last Epoch y Titan Quest móvil).
+- **Sensibilidad del apuntado a mano** y poder apuntar también el ataque principal (Diablo Immortal).
+- **Ventanas que no tapan en grupo**: inventario y hoja como panel lateral, con el combate a la vista (Path of Exile 2; la pantalla completa es la gran queja de Diablo III en Switch).
+- **Ahorro de batería**: tope de 30 fps y brillo de efectos reducido, con aviso de cuánto carga cada ajuste (Diablo Immortal).
+- **Pausa al salir de la app** (llamada, bloqueo) y volver donde estabas; en grupo, quedar protegido unos segundos.
+
 ### Técnica
+- Piloto táctil (`tools/play_mobile.tscn`) dentro de `run_checks`, con topes de muertes y de FPS por zona.
 - Capturas automáticas de pantallas clave para detectar cambios visuales sin querer.
 - Medidor de FPS por pantalla en las pruebas del perfil de celular.
 
@@ -570,3 +595,4 @@ Ideas que no están en la cola. Se pasan a tareas cuando el usuario las elija.
 - 2026-11-12 · T274 · Mapas más anchos y más grandes, también con un jugador. `ZoneLayout.generate(def, semilla, jugadores)`: pasillos entre salas de 4 celdas (5 con 3-4 jugadores; antes 2), salas de 8-16 × 7-12, pasillo de 5 entre puntos clave pintado a lo largo de todo el camino (antes 3 y solo donde cavaba) sin comerse la cresta del rodeo, paso del rodeo de 8, racks con calles de 6-8 y más claros, plaza con menos islas, y una pasada final (`_widen`) que ensancha lo estrecho y tapia lo que aun así no quepa en un cuadrado de 4 celdas; la zona crece un 15 % de lado con 1-2 jugadores, 22 % con 3 y 30 % con 4. El tamaño del grupo se fija al crear la zona, se guarda con su instancia y viaja con la semilla (`players` en la apertura del combate, acotado): el invitado y quien llega tarde generan el mismo mapa. `jugadores = 0` conserva el generador de antes, solo para comparar. Prueba `_test_zone_width`: 200 disposiciones por plantilla con 1-4 jugadores sin ningún paso de menos de 4 celdas y todo conectado; el de antes sí los tenía. Las instancias de zona solo viven en memoria y el mapa explorado de las zonas generadas no se guarda en el personaje, así que no hay zonas guardadas que regenerar. Capturas antes / 1 jugador / 4 jugadores: docs/capturas/estetica/274_*.png. **Sin jugar a mano**; la densidad de enemigos y los obstáculos en el mapa más grande son de T275.
 - 2026-11-12 · T275 · Lo que va dentro del mapa ancho. Medido: el mapa nuevo tiene un 71 % más de suelo que el de antes con 1-2 jugadores y un 120 % más con 4. `ZoneLayout.content_scale()` (por plantilla y por tamaño del grupo) multiplica manadas, obstáculos y accidentes (`Zone.scaled_count`): en 39 zonas, 489 manadas antes → 914 con 1 jugador (×1,10 por celda) → 1134 con 4 (×1,08). **Consecuencia: una zona trae casi el doble de enemigos que antes, también en solitario** (más experiencia y botín por zona, y dura más); si es demasiado, es una sola tabla. Los obstáculos que no dejan pasar a un cuerpo de 45 px de radio hasta todos los puntos clave se quitan (`_ensure_reachable` con `WIDE_BODY`). Paseo de la entrada a la salida: ×1,10 con 1-2 jugadores y ×1,25 con 4 (topes 1,20 y 1,40). Prueba `_test_wide_content`; cajas y salas temáticas caen en suelo con 1 y con 4. La zona más lenta de montar tarda 174 ms en PC. Pasados a T275b: que los enemigos rodeen (hoy no se apartan entre sí), capturas de cámara y mapas con la zona mayor, y FPS dentro de la zona en el perfil de celular (no hay con qué medirlos todavía). Sin jugar a mano.
 - 2026-11-12 · T275b · Pelear en lo ancho. **Los enemigos ya rodeaban**: la premisa de la tarea («no se apartan») era falsa; se separan por empujones y doce que llegan en fila ocupan 5 de 8 sectores alrededor del jugador en 200 fotogramas (3,3 s). Se probó un paso lateral para flanquear en cuatro variantes: entre un 7 % antes y un 15 % después, sin mejora clara, así que **el movimiento de los enemigos no se tocó**; queda la prueba `_test_flanking` que lo documenta. Medidor nuevo `tools/bench_zone.tscn` (FPS, ms por fotograma y ms de simulación de enemigos dentro de la zona generada más grande, con el generador de antes, para 1 y para 4 jugadores; `ZoneLayout.force_players` solo para medir). En este PC con el renderizador y el perfil de celular, zona3: antes 78 fps (173 enemigos, 1,73 ms de enemigos), 1 jugador 100 fps (232 enemigos, 2,11 ms), 4 jugadores 70 fps (389 enemigos, 3,81 ms). **Con 4 jugadores baja un 10 % y la simulación de enemigos cuesta el doble; en un teléfono de verdad no está medido.** Cámara, minimapa y mapa grande se leen con la zona de 8720 × 4240 px (docs/capturas/estetica/275b_*.png).
+- 12-11-2026 · Partida de prueba con interfaz de celular antes de la 6.2.0 (`tools/play_mobile.tscn`): sin atascos en los mapas anchos, pero llegan 20-50 enemigos a la vez y el piloto muere mucho más que con el generador de antes; 28 fps con multitud. Ideas de móvil y portátil al banco.
