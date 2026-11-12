@@ -137,6 +137,67 @@ var _rate: Dictionary = {}   # id → horas de sus últimos gestos y señales
 const INSPECT_MAX_BYTES := 200_000
 
 
+## ¿Está silenciado el jugador `id`? (Chat.is_muted, por su nombre.) A mí no me silencio.
+func muted(id: int) -> bool:
+	if session == null or id == session.my_id():
+		return false
+	return Chat.is_muted(String((session.roster.get(id, {}) as Dictionary).get("name", "")))
+
+
+# --- Frases rápidas y chat de texto (T271) ---
+
+## Alguien (o yo) dijo la frase rápida `index` (Chat.PHRASES).
+signal said(id: int, index: int)
+## Alguien (o yo) escribió en el chat (ya filtrado).
+signal chatted(id: int, text: String)
+
+var _chat_rate: Dictionary = {}   # id → horas de sus últimos mensajes
+
+
+func send_phrase(index: int) -> void:
+	if Chat.phrase(index).is_empty() or session == null or not session.active():
+		return
+	if not Emotes.allow(_rate.get_or_add(session.my_id(), []), _clock):
+		return
+	said.emit(session.my_id(), index)
+	_phrase.rpc(index)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _phrase(index: int) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if session == null or not session.roster.has(id) or Chat.phrase(index).is_empty() or muted(id):
+		return
+	if Emotes.allow(_rate.get_or_add(id, []), _clock):
+		said.emit(id, index)
+
+
+## Escribe en el chat. Devuelve "" si salió; si no, por qué no.
+func send_chat(text: String) -> String:
+	if session == null or not session.active():
+		return "No hay partida abierta."
+	if not Chat.enabled():
+		return "El chat de texto está apagado (Pausa → Diálogos)."
+	var clean := Chat.clean(text)
+	if clean == "":
+		return ""
+	if not Chat.allow(_chat_rate.get_or_add(session.my_id(), []), _clock):
+		return "Demasiados mensajes seguidos. Respira."
+	chatted.emit(session.my_id(), clean)
+	_chat.rpc(clean)
+	return ""
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _chat(text: String) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if session == null or not session.roster.has(id) or not Chat.enabled() or muted(id) or text.length() > Chat.MAX_TEXT * 4:
+		return
+	var clean := Chat.clean(text)
+	if clean != "" and Chat.allow(_chat_rate.get_or_add(id, []), _clock):
+		chatted.emit(id, clean)
+
+
 func send_emote(index: int) -> void:
 	if Emotes.emote(index).is_empty() or session == null or not session.active():
 		return
@@ -149,7 +210,7 @@ func send_emote(index: int) -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _emote(index: int) -> void:
 	var id := multiplayer.get_remote_sender_id()
-	if session == null or not session.roster.has(id) or Emotes.emote(index).is_empty():
+	if session == null or not session.roster.has(id) or Emotes.emote(index).is_empty() or muted(id):
 		return
 	if Emotes.allow(_rate.get_or_add(id, []), _clock):
 		emoted.emit(id, index)
@@ -168,7 +229,7 @@ func send_ping(index: int, pos: Vector2) -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _ping(zone: String, pos: Vector2, index: int) -> void:
 	var id := multiplayer.get_remote_sender_id()
-	if session == null or not session.roster.has(id) or Emotes.ping(index).is_empty() or not pos.is_finite():
+	if session == null or not session.roster.has(id) or Emotes.ping(index).is_empty() or not pos.is_finite() or muted(id):
 		return
 	if Emotes.allow(_rate.get_or_add(id, []), _clock):
 		pinged.emit(id, zone.left(40), pos, index)

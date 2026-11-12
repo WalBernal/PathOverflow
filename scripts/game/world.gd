@@ -469,6 +469,11 @@ func _ready() -> void:
 	peers = PeerAvatars.new()
 	peers.presence = GameData.net().presence
 	peers.local_pos = func() -> Vector2: return player.global_position   # mi propio bocadillo de gesto (T252)
+	# T271: mis frases suenan con mi voz, y en combate el bocadillo sale sobre el títere del compañero.
+	peers.local_voice = func() -> int: return int(CharacterAppearance.sanitize(character.appearance).get("voice", 0))
+	peers.fallback_pos = func(id: int) -> Vector2:
+		var other: Variant = net_link.puppets.get(id) if net_link != null else null
+		return (other as Player).global_position if is_instance_valid(other) else Vector2.INF
 	# Lo que enseño si un compañero quiere ver mi equipo: lo puesto y las placas con sus RAM.
 	GameData.net().presence.inspect_provider = func() -> Dictionary:
 		var inv: Dictionary = character.inventory.to_dict()

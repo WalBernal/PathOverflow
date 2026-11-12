@@ -1217,6 +1217,7 @@ func _test_cloud_client() -> void:
 	_test_group_story()
 	_test_boss_group()
 	_test_trade()
+	_test_chat()
 	# Tus datos son tuyos (T241): borrar la cuenta se lleva sus piezas y cierra la sesión;
 	# las de otra cuenta siguen; y la ventana lo ofrece con su aviso y explica qué se guarda.
 	var fay: CloudClient = make.call()
@@ -1813,6 +1814,45 @@ func _test_group_story() -> void:
 		and PartyMember.level_warning(40, 12, "Lain").contains("ganará menos"), "niveles distintos: aviso al juntarse, en los dos sentidos, solo si la diferencia es grande")
 	_check(PartyMember.zone_warning(20, 22) == "" and PartyMember.zone_warning(12, 30).contains("nivel 30") and PartyMember.zone_warning(12, 30).contains("10 %"),
 		"niveles distintos: al entrar en una zona muy por encima se dice cuánta experiencia llega")
+
+
+## Hablar sin teclado (T271): las frases rápidas, el filtro del chat y silenciar.
+func _test_chat() -> void:
+	var ids := {}
+	for i in Chat.PHRASES.size():
+		var p: Dictionary = Chat.PHRASES[i]
+		ids[p["id"]] = true
+		_check(String(p["text"]) != "" and Color(String(p["color"])).a > 0.0, "frase «%s» con texto y color" % p["id"])
+		for voice in 2:
+			_check(VoiceLines.has_line(Chat.voice_id(i, voice)), "la frase «%s» tiene su toma con la voz %d" % [p["id"], voice])
+	_check(Chat.PHRASES.size() == 8 and ids.size() == 8 and Chat.phrase(-1).is_empty() and Chat.phrase(8).is_empty() and Chat.voice_id(99, 0) == "", "ocho frases rápidas, sin repetir")
+	var all_texts := " ".join(Chat.PHRASES.map(func(p: Dictionary) -> String: return String(p["text"]).to_lower()))
+	_check(all_texts.contains("voy") and all_texts.contains("espera") and all_texts.contains("refrescos") and all_texts.contains("buen commit"), "las frases que pedía la tarea están")
+	_check(Chat.voice_id(0, 0) == "frase_voy_m" and Chat.voice_id(0, 1) == "frase_voy_f", "cada frase, con la voz del personaje que la dice")
+	# El filtro.
+	_check(Chat.clean("  hola   a\ttodos\n\n ") == "hola a todos" and Chat.clean("") == "" and Chat.clean(" \n ") == "", "chat: una línea, sin espacios de más")
+	_check(Chat.clean("x".repeat(500)).length() == Chat.MAX_TEXT, "chat: recortado a su tope")
+	_check(Chat.clean("a" + char(7) + "b" + char(0x200B) + "c" + char(0x202E) + "d") == "abcd", "chat: sin caracteres de control ni invisibles")
+	_check(Chat.clean("[color=red]hola[/color]") == "[color=red]hola[/color]" and EventLog.console_line(Chat.clean("[b]x[/b]"), Color.WHITE, 0.0).contains("[lb]b[rb]"), "chat: los corchetes llegan como texto, no como formato")
+	for bad in ["mierda", "MIERDA", "m1erd4", "Miérda!", "¡mierda!", "miiierda", "puta", "p.u.t.a", "pendejos", "fucking"]:
+		_check(not Chat.clean("eres " + bad).contains(bad) and Chat.clean("eres " + bad).contains("*"), "chat: «%s» se tapa" % bad)
+	for fine in ["computadora", "disputa", "reputación", "putativo", "commit", "espera", "¡Voy!", "analizar", "shitake"]:
+		_check(Chat.clean(fine) == fine, "chat: «%s» no se tapa" % fine)
+	_check(Chat.normalize("¡¡M1ÉRD4!!") == "mierda" and Chat.normalize("123") == "ie" and Chat.normalize("…") == "", "chat: cómo se compara una palabra")
+	_check(Chat.line("Lain", "voy") == "Lain: voy" and Chat.bubble("corto") == "corto" and Chat.bubble("x".repeat(80)).length() == Chat.BUBBLE_TEXT, "chat: la línea del registro y el bocadillo recortado")
+	var times: Array = []
+	var allowed := 0
+	for k in 9:
+		allowed += 1 if Chat.allow(times, 1.0 + k * 0.1) else 0
+	_check(allowed == Chat.CHAT_LIMIT and Chat.allow(times, 2.0 + Chat.CHAT_WINDOW), "chat: tope de mensajes seguidos, y pasado un rato se puede otra vez")
+	# Silenciar (sin guardar nada en los ajustes de este equipo).
+	var was := Chat.is_muted("Prueba Muda")
+	Chat.set_muted("Prueba Muda", true, false)
+	_check(Chat.is_muted("prueba muda") and Chat.is_muted("  PRUEBA MUDA ") and not Chat.is_muted("Otra") and not Chat.is_muted(""), "silenciar: por nombre, sin mirar mayúsculas")
+	Chat.set_muted("Prueba Muda", was, false)
+	_check(Chat.is_muted("Prueba Muda") == was, "silenciar: se puede quitar")
+	_check(PartyPanel.mute_text(false) == "Silenciar" and PartyPanel.mute_text(true) == "Quitar silencio", "silenciar: el botón dice lo que hará")
+	_check(EmoteWheel.switch_text(true) == "Ver gestos" and EmoteWheel.switch_text(false) == "Ver frases", "rueda: el botón del centro lleva a la otra página")
 
 
 ## Comercio entre jugadores (T270): las reglas del trato y el cambio en la bolsa.

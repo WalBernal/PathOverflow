@@ -153,6 +153,10 @@ func _run() -> void:
 		await _capture_friends()
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("frases"):
+		await _capture_phrases()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("comercio"):
 		await _capture_trade()
 		get_tree().quit()
@@ -3827,6 +3831,67 @@ func _capture_safe_area() -> void:
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 	world.queue_free()
+
+
+## Hablar sin teclado (T271): la rueda en la página de frases (PC y celular al 140 %) y la
+## casilla del chat de texto (solo PC).
+func _capture_phrases() -> void:
+	var scale_was: float = GameSettings.get_value("interface", "scale", 1.0)
+	GameSettings.set_value("interface", "scale", 1.4)
+	var bad := 0
+	for device in [["pc", Vector2i(1600, 900), false], ["tactil", Vector2i(2400, 1080), true]]:
+		var tag: String = device[0]
+		Touch.force = device[2]
+		get_window().size = device[1]
+		var menu: Node = load("res://scenes/menu/main_menu.tscn").instantiate()
+		_swap(menu)
+		await _wait(1.0)
+		var layer := CanvasLayer.new()
+		layer.layer = 90
+		menu.add_child(layer)
+		var root := Control.new()
+		root.theme = UiStyle.make_theme()
+		layer.add_child(root)
+		root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var wheel := EmoteWheel.new()
+		root.add_child(wheel)
+		wheel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		await _wait(0.2)
+		wheel.open(true)
+		await _wait(0.4)
+		var rects: Array = wheel.button_rects()
+		var texts: Array = wheel.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.visible).map(func(b: Button) -> String: return b.text)
+		var ok: bool = rects.size() == 12 and texts.has("¡Voy!") and texts.has("Necesito refrescos.") and texts.has("Ver gestos") and not texts.has("LGTM")
+		for i in rects.size():
+			ok = ok and Rect2(Vector2.ZERO, wheel.size).encloses(rects[i])
+			for j in range(i + 1, rects.size()):
+				ok = ok and not (rects[i] as Rect2).grow(-2.0).intersects((rects[j] as Rect2).grow(-2.0))
+		bad += 0 if ok else 1
+		print("frases · %s · rueda: %s" % [tag, "las ocho frases, el cambio de página y las señales, sin pisarse" if ok else "FALLA"])
+		_save("271_frases_" + tag)
+		wheel.close()
+		if tag == "pc":
+			var chat := ChatInput.new()
+			root.add_child(chat)
+			chat.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE)
+			chat.offset_left = 14.0
+			chat.offset_top -= 150.0
+			chat.offset_bottom -= 150.0
+			var was_chat := Chat.enabled()
+			chat.open()
+			chat._line.text = "voy por el waypoint, esperadme en la entrada"
+			await _wait(0.4)
+			ok = (chat.is_open() or not was_chat) and get_viewport().get_visible_rect().encloses(chat.get_global_rect())
+			bad += 0 if ok else 1
+			print("frases · pc · chat: %s" % ["la casilla abajo a la izquierda, dentro de la pantalla" if ok else "FALLA"])
+			_save("271_chat_pc")
+		menu.queue_free()
+		_current = null
+		await _wait(0.5)
+	print("frases: %d con problemas" % bad)
+	GameSettings.set_value("interface", "scale", scale_was)
+	Touch.force = false
+	get_window().size = Vector2i(1600, 900)
 
 
 ## Comercio (T270): la ventana de intercambio a medias (yo ofrezco dos objetos, Lain uno y

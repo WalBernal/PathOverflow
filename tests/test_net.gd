@@ -149,7 +149,8 @@ func _test_party(host: NetSession, guest: NetSession) -> void:
 	var hud := PartyHud.new(host, classes, {"bosque": "Bosque de Bugs"})
 	hud.my_zone = func() -> String: return "campamento"
 	hud.refresh()
-	_check(hud.others().size() == 1 and hud.others()[0]["name"] == "Invitado" and hud.visible and hud.get_child_count() == 2 and hud.get_child(1) is Button, "el HUD enseña a los compañeros, no a mí, y el botón de gestos")
+	_check(hud.others().size() == 1 and hud.others()[0]["name"] == "Invitado" and hud.visible and hud.get_child_count() == 2 and hud.get_child(1).get_child_count() == 2 and hud.get_child(1).get_child(0) is Button and (hud.get_child(1).get_child(1) as Button).text.begins_with("Frases"),
+		"el HUD enseña a los compañeros, no a mí, y los botones de gestos y de frases")
 	hud.free()
 
 	# La ventana con una partida abierta: quién está, quién es el anfitrión y cómo salir.
@@ -223,18 +224,25 @@ func _test_emotes(host: NetSession, guest: NetSession) -> void:
 	wheel.size = Vector2(1440, 648)   # (2400×1080 al 140 % menos algo de muesca)
 	wheel._layout()
 	var rects: Array = wheel.button_rects()
-	var fit := rects.size() == 11
-	for i in rects.size():
-		fit = fit and Rect2(Vector2.ZERO, wheel.size).encloses(rects[i])
-		for j in range(i + 1, rects.size()):
-			fit = fit and not (rects[i] as Rect2).grow(-2.0).intersects((rects[j] as Rect2).grow(-2.0))
-	_check(fit, "la rueda de gestos cabe en el celular y sus botones no se pisan")
-	var picked := {"emote": -1, "ping": -1}
+	# (Once y el del centro, que cambia entre gestos y frases: T271.)
+	for page in [false, true]:
+		wheel.show_page(page)
+		rects = wheel.button_rects()
+		var fit := rects.size() == 12
+		for i in rects.size():
+			fit = fit and Rect2(Vector2.ZERO, wheel.size).encloses(rects[i])
+			for j in range(i + 1, rects.size()):
+				fit = fit and not (rects[i] as Rect2).grow(-2.0).intersects((rects[j] as Rect2).grow(-2.0))
+		_check(fit, "la rueda de %s cabe en el celular y sus botones no se pisan" % ("frases" if page else "gestos"))
+	_check(wheel.phrases and wheel._switch.text == "Ver gestos" and EmoteWheel.switch_text(false) == "Ver frases", "la rueda dice a qué página lleva el botón del centro")
+	var picked := {"emote": -1, "ping": -1, "phrase": -1}
 	wheel.emote_chosen.connect(func(i: int) -> void: picked["emote"] = i)
 	wheel.ping_chosen.connect(func(i: int) -> void: picked["ping"] = i)
+	wheel.phrase_chosen.connect(func(i: int) -> void: picked["phrase"] = i)
 	wheel._pick_emote(4)
 	wheel._pick_ping(2)
-	_check(picked["emote"] == 4 and picked["ping"] == 2 and not wheel.is_open(), "elegir un gesto o una señal cierra la rueda y avisa")
+	wheel._pick_phrase(3)
+	_check(picked["emote"] == 4 and picked["ping"] == 2 and picked["phrase"] == 3 and not wheel.is_open(), "elegir un gesto, una señal o una frase cierra la rueda y avisa")
 	wheel.free()
 
 	# Por la red.
@@ -275,7 +283,65 @@ func _test_emotes(host: NetSession, guest: NetSession) -> void:
 	host.presence.send_ping(2, Vector2(5, 5))
 	await _until(func() -> bool: return got["guest_ping"].size() >= 3)
 	_check(avatars.pings().size() == 1, "una señal de otra zona no se dibuja aquí")
+	# T271: frases rápidas y chat de texto.
+	var talk := {"host_said": [], "guest_said": [], "host_chat": [], "guest_chat": []}
+	var hs := func(id: int, index: int) -> void: talk["host_said"].append([id, index])
+	var gs := func(id: int, index: int) -> void: talk["guest_said"].append([id, index])
+	var hc := func(id: int, text: String) -> void: talk["host_chat"].append([id, text])
+	var gc := func(id: int, text: String) -> void: talk["guest_chat"].append([id, text])
+	host.presence.said.connect(hs)
+	guest.presence.said.connect(gs)
+	host.presence.chatted.connect(hc)
+	guest.presence.chatted.connect(gc)
+	for s: NetSession in [host, guest]:   # (que los gestos de antes no cuenten para el tope)
+		s.presence._rate = {}
+	host.presence.send_phrase(0)
+	host.presence.send_phrase(99)
+	ok = await _until(func() -> bool: return talk["guest_said"] == [[1, 0]] and avatars._bubbles.has(1) and avatars._bubbles[1].get("phrase") == 0)
+	_check(ok and talk["host_said"] == [[1, 0]] and avatars._bubbles[1]["text"] == "¡Voy!", "una frase rápida llega al compañero y sale en el bocadillo de quien la dijo")
+	if Chat.enabled():
+		_check(guest.presence.send_chat("  hola,\n¿vamos   al jefe? mierda ") == "" and talk["guest_chat"] == [[guest_id, "hola, ¿vamos al jefe? ******"]], "mi mensaje sale limpio: una línea, sin espacios de más y con la palabrota tapada")
+		ok = await _until(func() -> bool: return talk["host_chat"].size() == 1)
+		_check(ok and talk["host_chat"][0] == [guest_id, "hola, ¿vamos al jefe? ******"], "el mensaje le llega al otro, con quién lo escribió")
+		guest.presence._chat.rpc("puta " + "a".repeat(300))
+		ok = await _until(func() -> bool: return talk["host_chat"].size() == 2)
+		_check(ok and (talk["host_chat"][1][1] as String).length() <= Chat.MAX_TEXT and (talk["host_chat"][1][1] as String).begins_with("****"), "lo que llega sin limpiar se limpia y se recorta al recibirlo")
+		_check(guest.presence.send_chat("   ") == "" and talk["guest_chat"].size() == 1, "un mensaje vacío no se manda")
+		host.presence.send_chat("mensaje largo para el bocadillo, que no cabe entero sobre la cabeza de nadie")
+		ok = await _until(func() -> bool: return avatars._bubbles.has(1) and not avatars._bubbles[1].has("phrase"))
+		_check(ok and (avatars._bubbles[1]["text"] as String).length() == Chat.BUBBLE_TEXT and (avatars._bubbles[1]["text"] as String).ends_with("…"), "el mensaje escrito también sale en un bocadillo, recortado")
+		# Tope de mensajes seguidos.
+		var sent := 0
+		for k in 10:
+			sent += 1 if guest.presence.send_chat("uno más %d" % k) == "" else 0
+		_check(sent == Chat.CHAT_LIMIT - 1, "una ráfaga de mensajes se queda en el tope (y se me dice)")
+		await _until(func() -> bool: return false, 0.4)
+	# Silenciar: de esa persona no llega nada (ni gestos, ni frases, ni chat, ni señales).
+	Chat.set_muted("Invitado", true, false)
+	_check(host.presence.muted(guest_id) and not host.presence.muted(1) and not guest.presence.muted(1), "silenciar es por nombre, y solo en mi juego")
+	var counts := [talk["host_said"].size(), talk["host_chat"].size(), got["host_emote"].size(), got["host_ping"].size()]
+	guest.presence._rate = {}
+	guest.presence._chat_rate = {}
+	guest.presence.send_phrase(2)
+	guest.presence.send_emote(1)
+	guest.presence.send_ping(0, Vector2(9, 9))
+	guest.presence._chat.rpc("me oyes")
+	await _until(func() -> bool: return false, 0.5)
+	_check(counts == [talk["host_said"].size(), talk["host_chat"].size(), got["host_emote"].size(), got["host_ping"].size()], "de alguien silenciado no llega nada")
+	Chat.set_muted("Invitado", false, false)
+	_check(not host.presence.muted(guest_id), "quitar el silencio")
+	guest.presence._rate = {}
+	host.presence._rate = {}
+	guest.presence.send_phrase(2)
+	ok = await _until(func() -> bool: return talk["host_said"].size() == counts[0] + 1)
+	_check(ok, "y vuelve a oírse")
+	host.presence.said.disconnect(hs)
+	guest.presence.said.disconnect(gs)
+	host.presence.chatted.disconnect(hc)
+	guest.presence.chatted.disconnect(gc)
 	avatars.queue_free()
+	for s: NetSession in [host, guest]:
+		s.presence._rate = {}
 	# Tope: una ráfaga de gestos no inunda a los demás.
 	var before: int = got["host_emote"].size()
 	for k in 12:

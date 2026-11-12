@@ -596,6 +596,14 @@ func _build_pause_menu() -> Control:
 		VoiceLines.stop()
 		refresh_narrator.call())
 	right.add_child(narrator)
+	# T271: el chat de texto del grupo se puede apagar del todo (las frases rápidas siguen).
+	var chat_toggle := UiStyle.button("", func() -> void: pass, PAUSE_BUTTON_W)
+	chat_toggle.text = "Chat de texto del grupo: " + ("sí" if Chat.enabled() else "no")
+	chat_toggle.tooltip_text = "Con el chat apagado no ves lo que escriben los demás ni puedes escribir (Enter).\nLas frases rápidas de la rueda siguen funcionando. Para callar a una sola persona: «Jugar con alguien» → «Silenciar»."
+	chat_toggle.pressed.connect(func() -> void:
+		Chat.set_enabled(not Chat.enabled())
+		chat_toggle.text = "Chat de texto del grupo: " + ("sí" if Chat.enabled() else "no"))
+	right.add_child(chat_toggle)
 	var blips := UiStyle.button("", func() -> void: pass, PAUSE_BUTTON_W)
 	blips.text = "Pitidos del texto: " + ("sí" if DialogueBox.blips_enabled() else "no")
 	blips.tooltip_text = "Sonido retro mientras se escribe el texto (cuando no habla el narrador)."
@@ -1405,7 +1413,9 @@ func _add_emotes() -> void:
 		if is_instance_valid(p):
 			session.presence.send_ping(index, p.global_position if Touch.shown() else p.get_global_mouse_position()))
 	if party_hud != null:
-		party_hud.gestures_pressed.connect(emote_wheel.toggle)
+		party_hud.gestures_pressed.connect(func() -> void: emote_wheel.toggle(false))
+		party_hud.phrases_pressed.connect(func() -> void: emote_wheel.toggle(true))
+	_add_chat()
 	var shown := func(id: int, data: Dictionary) -> void:
 		if id != _inspect_wait or not is_instance_valid(_root):
 			return
@@ -1420,6 +1430,40 @@ func _add_emotes() -> void:
 			session.roster_changed.disconnect(_on_roster_for_pause)
 		if session.presence.inspected.is_connected(shown):
 			session.presence.inspected.disconnect(shown))
+
+
+# --- Hablar con el grupo: frases rápidas y chat de texto (T271) ---
+
+var chat_input: ChatInput
+
+
+## Las frases de la rueda y la casilla del chat (Enter, solo con teclado). Lo que dice
+## cada uno sale en su bocadillo (PeerAvatars) y, aquí, en el registro.
+func _add_chat() -> void:
+	var session := GameData.net()
+	emote_wheel.phrase_chosen.connect(func(index: int) -> void: session.presence.send_phrase(index))
+	chat_input = ChatInput.new()
+	chat_input.can_open = func() -> bool: return session.shared() and not UiModal.is_open() and get_tree().get_nodes_in_group(&"ui_windows").is_empty() and not emote_wheel.is_open()
+	_root.add_child(chat_input)
+	chat_input.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE)
+	chat_input.offset_left = 14.0
+	chat_input.offset_top -= 150.0
+	chat_input.offset_bottom -= 150.0
+	chat_input.submitted.connect(func(text: String) -> void:
+		var problem := session.presence.send_chat(text)
+		if problem != "":
+			hud.flash(problem, UiStyle.WARN))
+	var said := func(id: int, index: int) -> void:
+		log_event(Chat.line(_peer_name(id), String(Chat.phrase(index)["text"])), Color(String(Chat.phrase(index)["color"])).lightened(0.3))
+	var chatted := func(id: int, text: String) -> void:
+		log_event(Chat.line(_peer_name(id), text), Color(Chat.CHAT_COLOR))
+	session.presence.said.connect(said)
+	session.presence.chatted.connect(chatted)
+	tree_exiting.connect(func() -> void:
+		if session.presence.said.is_connected(said):
+			session.presence.said.disconnect(said)
+		if session.presence.chatted.is_connected(chatted):
+			session.presence.chatted.disconnect(chatted))
 
 
 ## Pide ver el equipo del compañero `id`; la ventana se abre cuando responde.

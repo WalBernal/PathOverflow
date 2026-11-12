@@ -1,0 +1,94 @@
+{
+    "voces":  {
+                  "egresado":  {
+                                   "ref":  "referencias/egresado.wav",
+                                   "ref_texto":  "Vengo por mi constancia de servicio social. Hice mis 480 horas: seis meses pelando cables UTP, cambiando HDMI y limpiando las computadoras del centro de cómputo, bajo las órdenes del Inge Pepe. Si no tengo el sello, Servicios Escolares me anula la titulación."
+                               },
+                  "egresada":  {
+                                   "ref":  "referencias/egresada.wav",
+                                   "ref_texto":  "Eh, no, yo vengo por..."
+                               }
+              },
+    "lineas":  [
+                   {
+                       "id":  "frase_voy_m",
+                       "voz":  "egresado",
+                       "texto":  "¡Voy!"
+                   },
+                   {
+                       "id":  "frase_voy_f",
+                       "voz":  "egresada",
+                       "texto":  "¡Voy!"
+                   },
+                   {
+                       "id":  "frase_espera_m",
+                       "voz":  "egresado",
+                       "texto":  "¡Espera!"
+                   },
+                   {
+                       "id":  "frase_espera_f",
+                       "voz":  "egresada",
+                       "texto":  "¡Espera!"
+                   },
+                   {
+                       "id":  "frase_refrescos_m",
+                       "voz":  "egresado",
+                       "texto":  "Necesito refrescos."
+                   },
+                   {
+                       "id":  "frase_refrescos_f",
+                       "voz":  "egresada",
+                       "texto":  "Necesito refrescos."
+                   },
+                   {
+                       "id":  "frase_commit_m",
+                       "voz":  "egresado",
+                       "texto":  "¡Buen commit!"
+                   },
+                   {
+                       "id":  "frase_commit_f",
+                       "voz":  "egresada",
+                       "texto":  "¡Buen commit!"
+                   },
+                   {
+                       "id":  "frase_ayuda_m",
+                       "voz":  "egresado",
+                       "texto":  "¡Necesito un hotfix!"
+                   },
+                   {
+                       "id":  "frase_ayuda_f",
+                       "voz":  "egresada",
+                       "texto":  "¡Necesito un hotfix!"
+                   },
+                   {
+                       "id":  "frase_rollback_m",
+                       "voz":  "egresado",
+                       "texto":  "¡Rollback, atrás!"
+                   },
+                   {
+                       "id":  "frase_rollback_f",
+                       "voz":  "egresada",
+                       "texto":  "¡Rollback, atrás!"
+                   },
+                   {
+                       "id":  "frase_listo_m",
+                       "voz":  "egresado",
+                       "texto":  "Listo para el deploy."
+                   },
+                   {
+                       "id":  "frase_listo_f",
+                       "voz":  "egresada",
+                       "texto":  "Listo para el deploy."
+                   },
+                   {
+                       "id":  "frase_perdon_m",
+                       "voz":  "egresado",
+                       "texto":  "Culpa mía, lo arreglo."
+                   },
+                   {
+                       "id":  "frase_perdon_f",
+                       "voz":  "egresada",
+                       "texto":  "Culpa mía, lo arreglo."
+                   }
+               ]
+}

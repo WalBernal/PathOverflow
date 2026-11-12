@@ -74,3 +74,4 @@ Todo en local (Qwen3-TTS, Apache 2.0; ~8 GB en `tools/voces/modelo/`, fuera de g
 
 Hecho: el prólogo (26 audios, 3 min 17 s, 1,4 MB).- 2026-11-06 · B.O.B.: la primera propuesta sonaba con acento inglés; se rehízo como robotito divertido y algo chillón, y el usuario aprobó la toma D (acento neutro). Referencia: tools/voces/referencias/bob.wav.
 - 2026-11-06 · T220 aprobado: Clara A, Eugenio A, Tomás B, DBA B, Berta B, Iris B, Recolector A, Sindicato B, Nacho A, init A, admin B, Arquitecto B, fw_update B, Sistema B.
+- 2026-11-12 · T271: las ocho frases rápidas del grupo (`Chat.PHRASES`) con las voces del egresado y la egresada: `generar_qwen.py tools/voces/lineas_frases.json tools/voces/salida_frases` y `al_juego.py tools/voces/salida_frases` → `audio/voces/frase_<id>_<m|f>.ogg` (16 audios, 22 s). Pendientes de que el usuario las escuche.

@@ -1,13 +1,16 @@
 class_name EmoteWheel
 extends Control
-## Rueda de gestos y señales (T252). Ocho gestos en círculo y, debajo, las tres señales
-## para el suelo. Se abre con la tecla G, con el botón «Gestos» del grupo o, con el dedo,
-## manteniendo pulsado sobre tu propio personaje. Tocar un gesto lo hace y cierra; tocar
-## fuera o Esc cierra sin hacer nada. Solo existe con una partida abierta.
+## Rueda de gestos, frases y señales (T252, T271). Ocho botones en círculo —los gestos o
+## las frases rápidas, según la página— y, debajo, las tres señales para el suelo; en el
+## centro, el botón que cambia de página. Se abre con la tecla G (gestos) o V (frases),
+## con los botones «Gestos» y «Frases» del grupo o, con el dedo, manteniendo pulsado
+## sobre tu propio personaje. Tocar una opción la hace y cierra; tocar fuera o Esc cierra
+## sin hacer nada. Solo existe con una partida abierta.
 
-## Eligió un gesto (índice de Emotes.LIST) o una señal (índice de Emotes.PINGS).
+## Eligió un gesto (índice de Emotes.LIST), una señal (Emotes.PINGS) o una frase (Chat.PHRASES).
 signal emote_chosen(index: int)
 signal ping_chosen(index: int)
+signal phrase_chosen(index: int)
 
 const RADIUS := 168.0
 const BUTTON := Vector2(190, 52)
@@ -18,11 +21,17 @@ const HOLD_RADIUS := 46.0
 var can_open := Callable()
 ## Dónde está mi personaje en la pantalla: func() -> Vector2 (para el toque mantenido).
 var player_screen_pos := Callable()
+## La página a la vista: false = gestos, true = frases rápidas.
+var phrases := false
 
 var _dim: ColorRect
 var _hold := -1.0
 var _hold_at := Vector2.ZERO
 var _buttons: Array[Button] = []
+var _emote_buttons: Array[Button] = []
+var _phrase_buttons: Array[Button] = []
+var _ping_buttons: Array[Button] = []
+var _switch: Button
 
 
 func _init() -> void:
@@ -39,10 +48,15 @@ func _init() -> void:
 	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for i in Emotes.LIST.size():
 		var e: Dictionary = Emotes.LIST[i]
-		_dim.add_child(_make(String(e["text"]), Color(String(e["color"])), func() -> void: _pick_emote(i)))
+		_emote_buttons.append(_make(String(e["text"]), Color(String(e["color"])), func() -> void: _pick_emote(i)))
 	for i in Emotes.PINGS.size():
 		var p: Dictionary = Emotes.PINGS[i]
-		_dim.add_child(_make("Señal: " + String(p["text"]), Color(String(p["color"])), func() -> void: _pick_ping(i)))
+		_ping_buttons.append(_make("Señal: " + String(p["text"]), Color(String(p["color"])), func() -> void: _pick_ping(i)))
+	for i in Chat.PHRASES.size():
+		var f: Dictionary = Chat.PHRASES[i]
+		_phrase_buttons.append(_make(String(f["text"]), Color(String(f["color"])), func() -> void: _pick_phrase(i)))
+	_switch = _make("", UiStyle.TEXT, func() -> void: show_page(not phrases))
+	show_page(false)
 
 
 func _make(text: String, color: Color, callback: Callable) -> Button:
@@ -62,16 +76,33 @@ func _make(text: String, color: Color, callback: Callable) -> Button:
 		style.set_corner_radius_all(8)
 		b.add_theme_stylebox_override(state, style)
 	_buttons.append(b)
+	_dim.add_child(b)
 	return b
+
+
+## Enseña los gestos (false) o las frases rápidas (true).
+func show_page(p_phrases: bool) -> void:
+	phrases = p_phrases
+	for b in _emote_buttons:
+		b.visible = not phrases
+	for b in _phrase_buttons:
+		b.visible = phrases
+	_switch.text = switch_text(phrases)
+
+
+## Lo que dice el botón del centro: a qué página lleva.
+static func switch_text(showing_phrases: bool) -> String:
+	return "Ver gestos" if showing_phrases else "Ver frases"
 
 
 func is_open() -> bool:
 	return _dim.visible
 
 
-func open() -> void:
+func open(p_phrases := false) -> void:
 	if is_open() or (can_open.is_valid() and not can_open.call()):
 		return
+	show_page(p_phrases)
 	_layout()
 	_dim.visible = true
 	Sfx.play("ui_open", -12.0, 1.3)
@@ -81,32 +112,38 @@ func close() -> void:
 	_dim.visible = false
 
 
-func toggle() -> void:
-	if is_open():
+## Abre en esa página; si ya está abierta en ella, cierra; si está en la otra, cambia.
+func toggle(p_phrases := false) -> void:
+	if not is_open():
+		open(p_phrases)
+	elif phrases == p_phrases:
 		close()
 	else:
-		open()
+		show_page(p_phrases)
 
 
-## Los gestos en círculo alrededor del centro; las señales en una fila debajo. Todo
-## dentro de la pantalla aunque sea baja.
+## Las ocho opciones en círculo alrededor del centro (gestos y frases comparten sitio: solo
+## se ve una página), el cambio de página en el centro y las señales en una fila debajo.
+## Todo dentro de la pantalla aunque sea baja.
 func _layout() -> void:
 	var view := size if size.x > 0.0 else get_viewport_rect().size
 	var r := minf(RADIUS, view.y * 0.5 - BUTTON.y * 1.9)
 	var center := Vector2(view.x * 0.5, view.y * 0.5 - BUTTON.y * 0.7)
-	var n := Emotes.LIST.size()
-	for i in n:
-		var angle := -PI / 2.0 + TAU * float(i) / float(n)
-		_buttons[i].position = center + Vector2(cos(angle) * r * 1.55, sin(angle) * r) - BUTTON / 2.0
-	var pings := Emotes.PINGS.size()
+	for list: Array[Button] in [_emote_buttons, _phrase_buttons]:
+		var n := list.size()
+		for i in n:
+			var angle := -PI / 2.0 + TAU * float(i) / float(n)
+			list[i].position = center + Vector2(cos(angle) * r * 1.55, sin(angle) * r) - BUTTON / 2.0
+	_switch.position = center - BUTTON / 2.0
+	var pings := _ping_buttons.size()
 	var total := pings * BUTTON.x + (pings - 1) * 12.0
 	for i in pings:
-		_buttons[n + i].position = Vector2(center.x - total / 2.0 + i * (BUTTON.x + 12.0), center.y + r + BUTTON.y * 0.9)
+		_ping_buttons[i].position = Vector2(center.x - total / 2.0 + i * (BUTTON.x + 12.0), center.y + r + BUTTON.y * 0.9)
 
 
-## Dónde quedó cada botón (para comprobar que caben y no se pisan).
+## Dónde quedó cada botón de la página a la vista (para comprobar que caben y no se pisan).
 func button_rects() -> Array:
-	return _buttons.map(func(b: Button) -> Rect2: return Rect2(b.position, b.size))
+	return _buttons.filter(func(b: Button) -> bool: return b.visible).map(func(b: Button) -> Rect2: return Rect2(b.position, b.size))
 
 
 func _pick_emote(index: int) -> void:
@@ -119,9 +156,14 @@ func _pick_ping(index: int) -> void:
 	ping_chosen.emit(index)
 
 
+func _pick_phrase(index: int) -> void:
+	close()
+	phrase_chosen.emit(index)
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_G and not UiStyle.typing():
-		toggle()
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_G, KEY_V] and not UiStyle.typing():
+		toggle(event.physical_keycode == KEY_V)
 		get_viewport().set_input_as_handled()
 	elif is_open() and event.is_action_pressed(&"ui_cancel"):
 		close()
@@ -149,4 +191,4 @@ func _process(delta: float) -> void:
 		_hold += delta
 		if _hold >= HOLD_TIME:
 			_hold = -1.0
-			open()
+			open(true)   # con el dedo, lo que más se usa: las frases

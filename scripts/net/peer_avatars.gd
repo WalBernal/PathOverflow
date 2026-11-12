@@ -42,12 +42,46 @@ func _hook() -> void:
 	_hooked = presence
 	presence.emoted.connect(_on_emoted)
 	presence.pinged.connect(_on_pinged)
+	presence.said.connect(_on_said)
+	presence.chatted.connect(_on_chatted)
 
 
 func _on_emoted(id: int, index: int) -> void:
-	_bubbles[id] = {"index": index, "t": 0.0}
+	var e := Emotes.emote(index)
+	_bubbles[id] = {"index": index, "t": 0.0, "text": String(e["text"]), "color": String(e["color"]), "time": Emotes.EMOTE_TIME}
 	if is_inside_tree():
-		Sfx.play("ui_hover", -9.0, float(Emotes.emote(index).get("pitch", 1.0)))
+		Sfx.play("ui_hover", -9.0, float(e.get("pitch", 1.0)))
+
+
+## Dónde está un compañero que no dibujo yo (en combate es un títere): func(id) -> Vector2.
+var fallback_pos := Callable()
+## Mi voz (0 masculina, 1 femenina), para mis propias frases: func() -> int.
+var local_voice := Callable()
+
+
+## La voz del personaje de `id` (la del creador; 0 si no se sabe).
+func voice_of(id: int) -> int:
+	if presence == null or presence.session == null:
+		return 0
+	if id == presence.session.my_id():
+		return int(local_voice.call()) if local_voice.is_valid() else 0
+	var look: Dictionary = (presence.peers.get(id, {}) as Dictionary).get("look_appearance", {})
+	return clampi(int(look.get("voice", 0)), 0, 1)
+
+
+## Una frase rápida (T271): bocadillo y, si la frase tiene toma, la voz de su personaje.
+func _on_said(id: int, index: int) -> void:
+	var p := Chat.phrase(index)
+	_bubbles[id] = {"phrase": index, "t": 0.0, "text": String(p["text"]), "color": String(p["color"]), "time": Chat.SAY_TIME}
+	if is_inside_tree() and not Chat.play_voice(index, voice_of(id)):
+		Sfx.play("ui_hover", -8.0, 1.1)
+
+
+## Un mensaje escrito (T271): también sale sobre su cabeza, recortado.
+func _on_chatted(id: int, text: String) -> void:
+	_bubbles[id] = {"t": 0.0, "text": Chat.bubble(text), "color": Chat.CHAT_COLOR, "time": Chat.SAY_TIME}
+	if is_inside_tree():
+		Sfx.play("ui_hover", -12.0, 1.4)
 
 
 func _on_pinged(id: int, zone: String, pos: Vector2, index: int) -> void:
@@ -108,7 +142,7 @@ func _process(delta: float) -> void:
 	_hook()
 	for id in _bubbles.keys():
 		_bubbles[id]["t"] = float(_bubbles[id]["t"]) + delta
-		if float(_bubbles[id]["t"]) > Emotes.EMOTE_TIME:
+		if float(_bubbles[id]["t"]) > float(_bubbles[id]["time"]):
 			_bubbles.erase(id)
 	for i in range(_pings.size() - 1, -1, -1):
 		_pings[i]["t"] = float(_pings[i]["t"]) + delta
@@ -183,13 +217,15 @@ func _draw() -> void:
 			feet = _shown[id]["pos"]
 		elif presence != null and presence.session != null and int(id) == presence.session.my_id() and local_pos.is_valid():
 			feet = local_pos.call()
+		elif fallback_pos.is_valid():
+			feet = fallback_pos.call(int(id))   # en combate, el títere de ese compañero
 		if not feet.is_finite():
 			continue
 		var b: Dictionary = _bubbles[id]
-		var e := Emotes.emote(int(b["index"]))
+		var e: Dictionary = b
 		var t := float(b["t"])
 		var pop := minf(1.0, t / 0.12) * (1.0 + 0.18 * maxf(0.0, 1.0 - t / 0.3))   # aparece de golpe y se asienta
-		var alpha := clampf((Emotes.EMOTE_TIME - t) / 0.5, 0.0, 1.0)
+		var alpha := clampf((float(b["time"]) - t) / 0.5, 0.0, 1.0)
 		var text_size := int(round(20.0 * pop))
 		var w := font.get_string_size(String(e["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, text_size).x + 22.0
 		var top := feet + Vector2(0, -label_height() - 44.0 - minf(8.0, t * 6.0))

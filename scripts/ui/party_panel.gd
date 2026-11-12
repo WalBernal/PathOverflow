@@ -542,7 +542,20 @@ func _player_row(p: Dictionary) -> PanelContainer:
 		swap.disabled = not can
 		swap.tooltip_text = "" if can else "Tenéis que estar los dos en el mismo campamento."
 		row.add_child(swap)
+	if not bool(p["me"]):
+		# T271: silenciar a esta persona (sus gestos, señales, frases y chat).
+		var who := String(p["name"])
+		var mute := UiStyle.button(mute_text(Chat.is_muted(who)), func() -> void:
+			Chat.set_muted(who, not Chat.is_muted(who))
+			refresh(), 130)
+		mute.custom_minimum_size.y = 46
+		mute.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(mute)
 	return card
+
+
+static func mute_text(muted: bool) -> String:
+	return "Quitar silencio" if muted else "Silenciar"
 
 
 ## Se pidió intercambiar con el compañero `id` (T270).

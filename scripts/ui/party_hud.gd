@@ -7,6 +7,8 @@ extends VBoxContainer
 
 ## Se pulsó «Gestos» (abre la rueda).
 signal gestures_pressed
+## Se pulsó «Frases» (abre la rueda en las frases rápidas, T271).
+signal phrases_pressed
 
 const PORTRAIT := 40.0
 
@@ -96,8 +98,16 @@ func refresh() -> void:
 		var gestures := UiStyle.button("Gestos" if Touch.shown() else "Gestos (G)", func() -> void: gestures_pressed.emit(), 0)
 		gestures.custom_minimum_size = Vector2(120, 44)
 		gestures.focus_mode = Control.FOCUS_NONE
-		gestures.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		add_child(gestures)
+		# Y las frases rápidas (T271): hablar sin teclado.
+		var phrases := UiStyle.button("Frases" if Touch.shown() else "Frases (V)", func() -> void: phrases_pressed.emit(), 0)
+		phrases.custom_minimum_size = Vector2(120, 44)
+		phrases.focus_mode = Control.FOCUS_NONE
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(gestures)
+		row.add_child(phrases)
+		add_child(row)
 
 
 func _process(_delta: float) -> void:
