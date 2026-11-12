@@ -27,6 +27,10 @@ Path Overflow deja de ser un juego de un solo dispositivo y de un solo jugador. 
 | 5.4 | 55 | Por internet con código de sala y lista de amigos |
 | 6.0 | 56 | Historia cooperativa: zonas, misiones y jefes de 2 a 4 |
 | 6.1 | 57 | Vida en común: comercio, chat rápido y reconexión |
+| 6.2 | 58 | Mapas más anchos y más grandes |
+| 6.3 | 59 | Fluido en el celular con muchos enemigos en pantalla |
+| 6.4 | 60 | Pelear en lo abierto: menos agobio y multitudes que se leen |
+| 6.5 | 61 | Cómodo en la mano: HUD despejado, «es mejor», recoger solo |
 
 **Decisiones que son del usuario** (cada una es una tarea 🛑 con propuesta, prueba pequeña y recomendación; nada se construye encima hasta tener el visto bueno):
 - **Servicio de cuentas** (T236). **Decidido: Supabase, con correo y contraseña**, una fila por personaje. (El código al correo, que era la recomendación de partida, pide un servicio de correo propio: Supabase no deja editar las plantillas con el envío incluido. Queda para después.) El usuario creó el proyecto `Path-Overflow`; Claude no crea cuentas ni maneja contraseñas.
@@ -76,6 +80,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (co
 - Revisión de la 5.2.0 (T253 🛑), la 5.3.0 (T261 🛑) y la 5.4.0 (T265 🛑): `docs/prueba_celular_5.2.md`, `5.3.md` y `5.4.md`. Encontrarse en la wifi, pelear juntos, y jugar por internet con código y con amigos (dos cuentas; el celular por datos).
 - Revisión de la 6.0.0 (T269 🛑): `docs/prueba_celular_6.0.md`. Un acto entero con otra persona, de principio a jefe.
 - Revisión de la 6.1.0 (T273 🛑): `docs/prueba_celular_6.1.md`. Intercambiar y regalar, frases y chat (y **escuchar las 16 tomas de voz**), reconectar apagando la wifi del celular y relevar al anfitrión.
+- Revisión de la 6.2.0 (T276 🛑): `docs/prueba_celular_6.2.md`. Las zonas donde se sintió estrecho, solo y en grupo; si agobia, si queda vacío y si va lento en el celular con multitud.
 - Del usuario, fuera del juego: cambiar la clave secreta de Supabase que pegó en el chat y la contraseña de su cuenta; variables `NUBE_URL` y `NUBE_CLAVE_PUBLICA` en GitHub y el flujo en la rama principal (`tools/nube/README.md`); borrar la tabla `prueba`.
 
 ---
@@ -404,9 +409,122 @@ Origen: usuario (separada de T275: toca el movimiento de los enemigos y pide sus
 - La cámara, el minimapa y el mapa grande siguen leyéndose con la zona más grande (capturas en PC y celular de la zona mayor con 4 jugadores).
 - Medir en el perfil de celular los FPS dentro de la zona más grande de grupo con sus manadas (hoy solo se miden las pantallas iniciales, `tools/bench_screens.gd`) y compararlos con la misma zona hecha con el generador de antes.
 
-### [ ] T276 · Versión 6.2.0 · S 🛑
+### [x] T276 · Versión 6.2.0 · S 🛑
 Origen: usuario
 - Prueba del usuario con otra persona: las mismas zonas donde se sintió estrecho. `docs/prueba_celular_6.2.md` con qué mirar (pasillos, salas, cueva, y si ahora queda vacío o largo).
+
+## Jugar a gusto en el celular (fases 59-61, pedidas el 12-11-2026)
+
+Pedido por el usuario tras la partida de prueba con interfaz de celular: jugabilidad, experiencia de usuario y **que no se sienta lento en el móvil con muchos enemigos en pantalla**. El punto de partida, medido con `tools/play_mobile.tscn` (un piloto que juega con toques simulados) en este PC con el renderizador de celular: 65 fps con 26 enemigos en pantalla, 52 con 40 y 28 con 66; el peor fotograma, de 94 a 218 ms; la simulación de enemigos, solo 2-5 ms (lo caro es dibujar). En un teléfono de verdad no hay ninguna medida todavía.
+
+Orden: primero que vaya fluido (59), luego que la multitud se pueda jugar y leer (60) y al final las comodidades (61). Cada fase es una versión.
+
+## Fase 59 — Fluido con multitud (versión 6.3.0)
+
+### [ ] T277 · Saber dónde se va el fotograma · M
+Origen: usuario
+- Banco de multitud (`tools/bench_crowd.tscn`): 30, 60, 100 y 150 enemigos en pantalla peleando, con el perfil de celular. Por cada tramo: FPS medios, percentil 1 %, peor fotograma, y el coste **por partes** apagando una cada vez (cuerpos de enemigos, avisos de ataque, nombres y barras de vida, números de daño, efectos de habilidades, sombras y luces, filtro de píxeles, HUD, simulación).
+- **Medir en el teléfono de verdad**: «Prueba de rendimiento» en Pausa → Ajustes (60 s de multitud fija) que deja un informe de texto para compartir, con el modelo del teléfono y los mismos números. Sin esto todo lo demás se ajusta a ciegas.
+- Presupuesto escrito en `docs/rendimiento.md`: qué FPS se exigen con 60 enemigos en pantalla en PC con perfil de celular y cuál se espera en el teléfono del usuario; la lista de lo más caro, ordenada. Las tareas siguientes atacan esa lista en orden (si la medida contradice lo que se supone aquí, se reescriben).
+
+### [ ] T278 · Dibujar la multitud barato · M
+Origen: usuario
+- Lo que T277 señale primero. Lo previsible: los enemigos en un solo lote de dibujo (`MultiMesh` o un `_draw` único por hoja de sprites), nada fuera de la pantalla, y sus sombras y contornos sin pases extra.
+- Avisos de ataque: los de la misma manada se funden en una sola forma; tope de avisos dibujados a la vez (los más cercanos al jugador primero).
+- Nombres, barras de vida y números de daño: tope por pantalla, agrupar números del mismo golpe en área («×12 · 340») y sin crear nodos por número.
+- Meta: con 60 enemigos en pantalla, los FPS del banco no bajan de los que da con 20. Capturas antes y después: no debe verse peor.
+
+### [ ] T279 · Simular la multitud barato · M
+Origen: usuario
+- Los enemigos lejos del jugador (fuera de pantalla y medio más) piensan cada varios fotogramas y no buscan camino; los que no han visto a nadie, dormidos hasta que alguien se acerque.
+- Los empujones entre vecinos y los golpes en área, por la rejilla que ya existe, con tope de vecinos mirados.
+- En grupo: el anfitrión no manda por la red a quien no ve a ese enemigo (o lo manda menos veces). `dos_historia` y `dos_jefe` en `[OK]` y el espejo del invitado sin saltos.
+- Meta: la simulación con 400 enemigos en la zona de 4 jugadores, por debajo de 2 ms (hoy 3,8-4,9).
+
+### [ ] T280 · Que responda al dedo · M
+Origen: usuario
+- Los tirones: fuera los fotogramas de más de 50 ms. Precargar al entrar en la zona lo que hoy se compila o se carga en el primer uso (sombreadores, partículas, sonidos, hojas de sprites de los enemigos de esa zona) y reutilizar proyectiles, efectos y números en vez de crearlos y borrarlos.
+- El toque no espera: joystick y botones leídos en el mismo fotograma en que llegan, el personaje empieza a moverse y a girar en ese fotograma, y el botón se hunde y suena aunque la habilidad tarde. Medir el retraso toque → movimiento en fotogramas y dejarlo en 1.
+- Con FPS bajos el juego no va a cámara lenta ni pierde toques: el movimiento del jugador, con el tiempo real.
+- Meta: en el banco de T277, peor fotograma < 50 ms con 60 enemigos y ningún toque del piloto perdido.
+
+### [ ] T281 · Calidad que se adapta sola · S
+Origen: usuario
+- Si los FPS bajan de 45 durante 2 s, el juego recorta por pasos (partículas, sombras, números agrupados, tope de avisos) y lo devuelve cuando hay margen; un aviso discreto la primera vez. Se puede apagar en Ajustes.
+- «Ahorro de batería»: tope de 30 fps y efectos reducidos, con una línea que dice cuánto carga cada ajuste gráfico.
+- Ajustes recomendados según el teléfono al primer arranque (con la prueba de T277 en corto).
+
+### [ ] T282 · Versión 6.3.0 · S 🛑
+Origen: usuario
+- `docs/prueba_celular_6.3.md`: pasar la «Prueba de rendimiento» en el teléfono y mandar el informe; jugar una zona de plaza con multitud y decir si se siente lento y dónde.
+
+## Fase 60 — Pelear en lo abierto (versión 6.4.0)
+
+En los mapas anchos ya no hay pasillos que dosifiquen a los enemigos: llegan 20-50 a la vez. La 6.2 lo alivió con un 20 % menos de manadas y más aire en las entradas; aquí se arregla de verdad.
+
+### [ ] T283 · El piloto táctil, en las comprobaciones · S
+Origen: partida de prueba del 12-11-2026
+- `tools/play_mobile.tscn` reaparece en el campamento al morir (como el juego) y lleva un personaje con el equipo y las habilidades que tocan a su nivel. Con semilla fija y `-Zonas`, entra en `run_checks` con topes por zona: muertes, FPS mínimos, atascos y «llegó a la salida».
+- Tabla de partida en `docs/jugabilidad.md` (una zona por plantilla y por acto, 1 y 4 jugadores) para comparar las tareas siguientes.
+
+### [ ] T284 · Cuántos te persiguen a la vez · M
+Origen: partida de prueba del 12-11-2026
+- Las manadas despiertan por cercanía y por ruido, no media zona a la vez: radio de alerta revisado y contagio entre manadas con retraso.
+- Turnos de ataque cuerpo a cuerpo: alrededor de un jugador pegan a la vez unos pocos (según su nivel y el número de jugadores); los demás rodean, amagan y esperan su hueco. Los que disparan, repartidos, no todos al mismo.
+- Sin cambiar la vida ni el daño de cada enemigo. Meta con el piloto de T283: menos de la mitad de las muertes de hoy por zona con las mismas manadas, y el invitado viéndolo igual.
+
+### [ ] T285 · Multitudes que se leen · M
+Origen: partida de prueba del 12-11-2026
+- El personaje siempre a la vista: contorno cuando lo tapan enemigos o avisos, y los avisos se dibujan por debajo de él.
+- Lo peligroso destaca y lo demás se apaga: el aviso que te va a dar en medio segundo, más fuerte; los nombres de élite no se pisan (se apilan o se abrevian) y los bocadillos de los enemigos, uno a la vez.
+- Capturas antes y después con 30 y 60 enemigos encima, PC y celular.
+
+### [ ] T286 · El ritmo de la zona · M
+Origen: usuario
+- Que lo ancho tenga altibajos: tramos de calma, un par de encuentros grandes por zona en los claros (con su aviso) y el resto manadas sueltas, en vez de densidad uniforme.
+- Motivos para moverse: la salida y los rincones (tesoro, sala temática, evento) se anuncian desde lejos, y despejar un claro da un respiro (los cercanos no llegan en cinco segundos).
+- Meta con el piloto: llega a la salida en el tiempo previsto por zona y pasa entre un 15 y un 35 % del tiempo sin pelea.
+
+### [ ] T287 · Versión 6.4.0 · S 🛑
+Origen: usuario
+- `docs/prueba_celular_6.4.md`: una zona de cada plantilla en solitario y una en grupo; si agobia, si aburre, y si se entiende qué te está pegando.
+
+## Fase 61 — Cómodo en la mano (versión 6.5.0)
+
+Lo que la partida de prueba dejó a la vista y lo que hacen otros ARPG de móvil, consola y Steam Deck (la lista entera, en el banco: «Móvil y portátil»).
+
+### [ ] T288 · HUD táctil despejado y mapa para el dedo · S
+Origen: partida de prueba del 12-11-2026
+- Fuera las casillas vacías de habilidades y pociones en táctil; lo que queda se recoloca.
+- Mapa grande: leyenda de toques (no «Tab», «rueda» ni «clic derecho»), pellizcar para acercar, arrastrar para mover, tocar para marcar y un botón de cerrar grande.
+- Tocar el minimapa abre el mapa superpuesto y translúcido sobre el juego, sin dejar de moverte.
+
+### [ ] T289 · La salida y la misión, a la vista · S
+Origen: partida de prueba del 12-11-2026
+- Icono de la salida en el minimapa y en el mapa desde que entras en la zona (aunque no esté explorada).
+- Flecha en el borde de la pantalla hacia la salida o el objetivo de la misión, y hacia el compañero en grupo; se puede apagar.
+
+### [ ] T290 · «Es mejor»: equipar con un toque · M
+Origen: otros ARPG (Diablo III de consola)
+- Al recoger algo mejor que lo puesto (por la misma cuenta que usa «comparar»), un aviso pequeño junto al botón de usar con la flecha verde y lo que cambia; tocarlo lo equipa y deja lo viejo en la mochila. Se va solo a los pocos segundos y no sale en mitad de un combate apretado.
+- Lista de los últimos diez objetos recogidos, a un toque, con la misma flecha.
+
+### [ ] T291 · Recoger solo y vender en lote · M
+Origen: otros ARPG (Diablo Immortal, Grim Dawn)
+- Recogida automática elegible en Ajustes: monedas, fragmentos y todo lo apilable siempre; el equipo, desde la rareza que elijas y respetando el filtro de botín.
+- En la tienda y en el reciclaje: «todo lo normal», «todo lo mágico»… con un toque, mostrando antes qué se va y cuánto da; lo marcado como favorito no entra.
+- Mochila llena: aviso claro con «Vender chatarra» si hay tienda a mano.
+
+### [ ] T292 · Letra grande, poción automática y pausa al salir · S
+Origen: otros ARPG (Diablo IV, Undecember)
+- Texto «extra grande» de verdad (también nombres, números de daño y descripciones) y escala del HUD con un máximo mayor.
+- Poción automática por debajo del porcentaje de vida que elijas (apagada de entrada).
+- Al salir de la app (llamada, bloqueo): pausa en solitario; en grupo, unos segundos protegido y aviso a los demás.
+- Sensibilidad del apuntado a mano.
+
+### [ ] T293 · Versión 6.5.0 · S 🛑
+Origen: usuario
+- `docs/prueba_celular_6.5.md`: una sesión corta con todo lo nuevo, a una mano y a dos.
 
 ## Después de la 6.1 (sin cola todavía)
 
@@ -596,3 +714,4 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 2026-11-12 · T275 · Lo que va dentro del mapa ancho. Medido: el mapa nuevo tiene un 71 % más de suelo que el de antes con 1-2 jugadores y un 120 % más con 4. `ZoneLayout.content_scale()` (por plantilla y por tamaño del grupo) multiplica manadas, obstáculos y accidentes (`Zone.scaled_count`): en 39 zonas, 489 manadas antes → 914 con 1 jugador (×1,10 por celda) → 1134 con 4 (×1,08). **Consecuencia: una zona trae casi el doble de enemigos que antes, también en solitario** (más experiencia y botín por zona, y dura más); si es demasiado, es una sola tabla. Los obstáculos que no dejan pasar a un cuerpo de 45 px de radio hasta todos los puntos clave se quitan (`_ensure_reachable` con `WIDE_BODY`). Paseo de la entrada a la salida: ×1,10 con 1-2 jugadores y ×1,25 con 4 (topes 1,20 y 1,40). Prueba `_test_wide_content`; cajas y salas temáticas caen en suelo con 1 y con 4. La zona más lenta de montar tarda 174 ms en PC. Pasados a T275b: que los enemigos rodeen (hoy no se apartan entre sí), capturas de cámara y mapas con la zona mayor, y FPS dentro de la zona en el perfil de celular (no hay con qué medirlos todavía). Sin jugar a mano.
 - 2026-11-12 · T275b · Pelear en lo ancho. **Los enemigos ya rodeaban**: la premisa de la tarea («no se apartan») era falsa; se separan por empujones y doce que llegan en fila ocupan 5 de 8 sectores alrededor del jugador en 200 fotogramas (3,3 s). Se probó un paso lateral para flanquear en cuatro variantes: entre un 7 % antes y un 15 % después, sin mejora clara, así que **el movimiento de los enemigos no se tocó**; queda la prueba `_test_flanking` que lo documenta. Medidor nuevo `tools/bench_zone.tscn` (FPS, ms por fotograma y ms de simulación de enemigos dentro de la zona generada más grande, con el generador de antes, para 1 y para 4 jugadores; `ZoneLayout.force_players` solo para medir). En este PC con el renderizador y el perfil de celular, zona3: antes 78 fps (173 enemigos, 1,73 ms de enemigos), 1 jugador 100 fps (232 enemigos, 2,11 ms), 4 jugadores 70 fps (389 enemigos, 3,81 ms). **Con 4 jugadores baja un 10 % y la simulación de enemigos cuesta el doble; en un teléfono de verdad no está medido.** Cámara, minimapa y mapa grande se leen con la zona de 8720 × 4240 px (docs/capturas/estetica/275b_*.png).
 - 12-11-2026 · Partida de prueba con interfaz de celular antes de la 6.2.0 (`tools/play_mobile.tscn`): sin atascos en los mapas anchos, pero llegan 20-50 enemigos a la vez y el piloto muere mucho más que con el generador de antes; 28 fps con multitud. Ideas de móvil y portátil al banco.
+- 2026-11-12 · T276 · Versión 6.2.0 publicada (APK código 47, release v6.2.0, `latest.json` comprobado; Windows e instalador rehechos). Antes, con el visto bueno del usuario («bájala un poco y luego publícalo»): `ZoneLayout.PACK_EASE` 0,8 (manadas ×0,88 por celda respecto a antes de T274: 489 → 731 con 1 jugador, 926 con 4) y `WIDE_KEY_GAP` 650 px de las manadas a entradas y salidas. El piloto táctil pasó de 6/24/36 muertes por zona a 0/8/2 (una sola pasada, otras semillas y plantillas: indicio, no medida). `run_checks -Rapida` 10 de 10. Nadie lo ha jugado a mano. Cola nueva: fases 59-61 (T277-T293), fluidez con multitud, pelear en lo abierto y comodidad en la mano.
