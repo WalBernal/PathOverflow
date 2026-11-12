@@ -39,6 +39,16 @@ foreach ($c in $checks) {
 		Get-Content $log, "$log.err" -Encoding utf8 | Where-Object { $_ -match "FALL|ERROR|Error|error" } | Select-Object -First 30 | ForEach-Object { Write-Host "    $_" }
 	}
 }
+# El repetidor de las partidas por internet (T263), si hay Node en este equipo.
+if (Get-Command node -ErrorAction SilentlyContinue) {
+	& node (Join-Path $PSScriptRoot "repetidor\prueba.js") > (Join-Path $out "repetidor.txt") 2>&1
+	$ok = $LASTEXITCODE -eq 0
+	if (-not $ok) { $failed = $true }
+	Write-Host ("[{0}] repetidor" -f $(if ($ok) { "OK" } else { "FALLA" }))
+	if (-not $ok) { Get-Content (Join-Path $out "repetidor.txt") -Encoding utf8 | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" } }
+} else {
+	Write-Host "[SALTA] repetidor (no hay Node)"
+}
 # Dos juegos de verdad en este equipo (T258b): un anfitrión y un invitado peleando la misma oleada.
 & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "prueba_dos_juegos.ps1") -Segundos 34 > (Join-Path $out "dos_juegos.txt") 2>&1
 $ok = $LASTEXITCODE -eq 0

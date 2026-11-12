@@ -48,6 +48,8 @@ const MESSAGES := {
 	"llena": "Esa partida ya está llena.",
 	"ocupada": "Ya hay una partida abierta con ese código.",
 	"relay": "Se perdió la conexión con el repetidor.",
+	"cuenta": "Para jugar por internet hay que entrar con tu cuenta. Entra (o vuelve a entrar) y prueba otra vez.",
+	"repetida": "Esa cuenta ya está en la partida desde otro dispositivo.",
 	"relay_connect": "No se pudo llegar al repetidor. ¿Hay internet?",
 }
 
@@ -172,15 +174,68 @@ func host() -> String:
 
 ## El repetidor por el que va esta sesión (null: conexión directa en la red local).
 var _relay: RelayPeer
+## El código de la partida por internet en la que estoy ("" si no es por internet).
+var room_code := ""
+
+
+# --- Calidad de la conexión (T263) ---
+
+const PING_EVERY := 2.0
+## Hasta cuántos milisegundos de ida y vuelta se juega bien, y hasta cuántos regular.
+const PING_GOOD := 130
+const PING_FAIR := 280
+## Mi ida y vuelta hasta el anfitrión, suavizada, en ms (0 si soy el anfitrión o no hay sesión).
+var my_ping := 0
+var _ping_time := 0.0
+
+
+## 0 = bien, 1 = regular, 2 = mal.
+static func quality(ms: int) -> int:
+	return 0 if ms <= PING_GOOD else (1 if ms <= PING_FAIR else 2)
+
+
+static func quality_color(ms: int) -> Color:
+	return [Color("6fd36b"), Color("e0c040"), Color("e0503a")][quality(ms)]
+
+
+## «85 ms» / «310 ms · va mal».
+static func quality_text(ms: int) -> String:
+	return "%d ms%s" % [ms, ["", " · regular", " · va mal"][quality(ms)]]
+
+
+## Los ms de ida y vuelta del jugador `id` hasta el anfitrión (0 el anfitrión).
+func ping_of(id: int) -> int:
+	return int((roster.get(id, {}) as Dictionary).get("ping", 0))
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _ping(stamp: int) -> void:
+	if state == State.HOSTING:
+		_pong.rpc_id(_api.get_remote_sender_id(), stamp)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _pong(stamp: int) -> void:
+	var ms := clampi(Time.get_ticks_msec() - stamp, 0, 9999)
+	var before := my_ping
+	my_ping = ms if my_ping == 0 else roundi(lerpf(float(my_ping), float(ms), 0.4))
+	# Se lo cuento a los demás solo cuando cambia de verdad (de tramo, o más de 40 ms).
+	if quality(before) != quality(my_ping) or absi(my_ping - _ping_told) > 40 or _ping_told == 0:
+		_ping_told = my_ping
+		set_me(me)
+
+
+var _ping_told := 0
 
 
 ## Abre una partida en la sala `code` del repetidor `url`. "" si se pudo empezar; el
 ## resultado definitivo llega por `joined` (dentro) o por `ended("relay…")`.
-func host_relay(url: String, code: String) -> String:
+func host_relay(url: String, code: String, token := "") -> String:
 	leave()
 	var peer := RelayPeer.new()
-	if peer.open(url, code, true, version) != OK:
+	if peer.open(url, code, true, version, token) != OK:
 		return MESSAGES["relay_connect"]
+	room_code = code
 	peer.refused.connect(func(reason: String) -> void: _relay_failed(reason))
 	_relay = peer
 	_api.multiplayer_peer = peer
@@ -197,12 +252,13 @@ func host_relay(url: String, code: String) -> String:
 
 
 ## Se une a la sala `code` del repetidor `url`. El resultado llega por `joined` o `failed`.
-func join_relay(url: String, code: String) -> void:
+func join_relay(url: String, code: String, token := "") -> void:
 	leave()
 	var peer := RelayPeer.new()
-	if peer.open(url, code, false, version) != OK:
+	if peer.open(url, code, false, version, token) != OK:
 		_fail("relay_connect")
 		return
+	room_code = code
 	peer.refused.connect(func(reason: String) -> void: _relay_failed(reason))
 	_relay = peer
 	_api.multiplayer_peer = peer
@@ -254,6 +310,8 @@ func _hello(info: Dictionary) -> void:
 
 ## Mi ficha cambió (otro personaje, subí de nivel, cambié de zona): se actualiza para todos.
 func set_me(info: Dictionary) -> void:
+	info = info.duplicate()
+	info["ping"] = _ping_told   # (mi calidad de conexión no la sabe quien me describe)
 	var clean := _clean(info)
 	if clean == _clean(me):
 		return
@@ -319,6 +377,7 @@ static func _clean(info: Variant) -> Dictionary:
 		"class_id": _text(d.get("class_id", ""), 40),
 		"level": clampi(_number(d.get("level", 1)), 1, 100),
 		"zone": _text(d.get("zone", ""), 40),
+		"ping": clampi(_number(d.get("ping", 0)), 0, 9999),   # ida y vuelta hasta el anfitrión, en ms (T263)
 	}
 
 
@@ -415,6 +474,9 @@ func _close() -> void:
 		_api.multiplayer_peer = OfflineMultiplayerPeer.new()
 	state = State.OFF
 	_relay = null
+	room_code = ""
+	my_ping = 0
+	_ping_told = 0
 	session_seed = 0
 	roster = {}
 	_known = []
@@ -507,6 +569,11 @@ static func parse_beacon(text: String, address: String) -> Dictionary:
 func _process(delta: float) -> void:
 	if _relay != null and state == State.HOSTING and _relay.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
 		_relay_failed("relay")   # se cayó el repetidor (o no se llegó a él)
+	if state == State.JOINED:
+		_ping_time += delta
+		if _ping_time >= PING_EVERY:
+			_ping_time = 0.0
+			_ping.rpc_id(1, Time.get_ticks_msec())
 	if state == State.JOINING:
 		_join_time += delta
 		if _join_time >= JOIN_TIMEOUT:

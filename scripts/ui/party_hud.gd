@@ -81,7 +81,7 @@ func refresh() -> void:
 	if session != null and session.presence != null:
 		for id in session.presence.peers:
 			seen_zones.append("%d@%s%s" % [id, session.presence.peers[id]["zone"], "+" if not (session.presence.peers[id]["look_appearance"] as Dictionary).is_empty() else ""])
-	var signature := str(list) + "|" + here + "|" + str(seen_zones)
+	var signature := str(list) + "|" + here + "|" + str(seen_zones) + "|" + str((session.my_ping if session != null else 0) / 20)
 	if signature == _signature:
 		return
 	_signature = signature
@@ -137,6 +137,10 @@ func _row(p: Dictionary, here: String) -> PanelContainer:
 	row.add_child(col)
 	col.add_child(UiStyle.label(String(p["name"]), 15, UiStyle.TEXT))
 	col.add_child(UiStyle.label(detail_line(p, here, zones, String(seen.get("zone", p.get("zone", "")))), 12, UiStyle.MUTED))
+	# La calidad de su conexión (T263); la del anfitrión, vista por un invitado, es la mía con él.
+	var ms := session.my_ping if bool(p.get("host", false)) else int(p.get("ping", 0))
+	if ms > 0:
+		col.add_child(UiStyle.label("● " + NetSession.quality_text(ms), 11, NetSession.quality_color(ms)))
 	var bars := VitalBars.new()
 	bars.id = int(p["id"])
 	bars.source = vitals

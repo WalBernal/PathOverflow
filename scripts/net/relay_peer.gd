@@ -25,6 +25,9 @@ var _channel := 0
 var _refuse_new := false
 var _waited := 0.0
 var _last_poll := 0
+## La sesión de la cuenta con la que me presento al repetidor (no se guarda en ningún sitio).
+var _token := ""
+var _greeted := false
 ## Para medir: bytes enviados y recibidos por aquí.
 var bytes_out := 0
 var bytes_in := 0
@@ -32,8 +35,10 @@ var bytes_in := 0
 
 ## Abre (anfitrión) o busca (invitado) la sala `code` en el repetidor `url`
 ## (ws://… o wss://…). Devuelve un Error.
-func open(url: String, code: String, hosting: bool, version: String) -> Error:
+func open(url: String, code: String, hosting: bool, version: String, token := "") -> Error:
 	_hosting = hosting
+	_token = token
+	_greeted = false
 	_id = 0
 	_incoming.clear()
 	_waited = 0.0
@@ -66,6 +71,10 @@ func _poll() -> void:
 			return
 	if state != WebSocketPeer.STATE_OPEN:
 		return
+	if not _greeted:
+		_greeted = true
+		_ws.send_text(JSON.stringify({"token": _token}))   # lo primero: quién soy
+		_token = ""
 	while _ws.get_available_packet_count() > 0:
 		var packet := _ws.get_packet()
 		if _ws.was_string_packet():

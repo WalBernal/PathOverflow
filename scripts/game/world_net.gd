@@ -294,6 +294,7 @@ func _physics_process(_delta: float) -> void:
 			p.face(at["facing"])
 	_process_down(_delta)
 	_share_lobby(_delta)
+	_watch_quality(_delta)
 	# (Invitado) Solté una habilidad canalizada.
 	if world.remote_guest and _holding and world.skills._channel.is_empty():
 		_holding = false
@@ -337,6 +338,26 @@ func _arena_over(reason: String) -> void:
 		world.player.refill()
 		world.ui.hide_death()
 	world.ui.hud.flash(reason, Color("e0a060"))
+
+
+# --- Calidad de la conexión (T263) ---
+
+## Tras tantos segundos seguidos yendo mal, se avisa; y no se repite antes de un minuto.
+const BAD_AFTER := 6.0
+const BAD_AGAIN := 60.0
+var _bad_for := 0.0
+var _bad_quiet := 0.0
+
+
+func _watch_quality(delta: float) -> void:
+	_bad_quiet = maxf(0.0, _bad_quiet - delta)
+	if session.state != NetSession.State.JOINED or NetSession.quality(session.my_ping) < 2:
+		_bad_for = 0.0
+		return
+	_bad_for += delta
+	if _bad_for >= BAD_AFTER and _bad_quiet <= 0.0:
+		_bad_quiet = BAD_AGAIN
+		world.ui.hud.flash("La conexión va mal (%d ms): verás a los enemigos a saltos y tus golpes tardarán en notarse." % session.my_ping, Color("e0503a"))
 
 
 # --- La sala de espera y el informe (T260) ---

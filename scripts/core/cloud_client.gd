@@ -161,6 +161,16 @@ func recover(mail: String) -> Dictionary:
 	return _strip(await _send(HTTPClient.METHOD_POST, "/auth/v1/recover", {"email": mail.strip_edges()}, false))
 
 
+## Un token de sesión vigente para presentarse ante otro servicio (el repetidor de las
+## partidas por internet, T263). "" si no hay sesión. Si le queda poco, se renueva antes.
+func fresh_token() -> String:
+	if not signed_in():
+		return ""
+	if int(_session.get("expires_at", 0)) - int(clock.call()) < 120:
+		await refresh()
+	return String(_session.get("access_token", ""))
+
+
 ## Renueva la sesión con el refresh token. Si el servicio la rechaza, se cierra.
 func refresh() -> Dictionary:
 	if not signed_in():

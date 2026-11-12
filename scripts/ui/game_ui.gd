@@ -1273,6 +1273,7 @@ func open_party() -> void:
 	var panel := PartyPanel.new(GameData.net(), GameData.net_identity, class_cards())
 	panel.my_appearance = func() -> Dictionary: return GameData.current_character.appearance if GameData.current_character else {}
 	panel.inspect_requested.connect(inspect_peer)
+	panel.cloud = GameData.cloud()   # para jugar por internet hace falta la cuenta (T263)
 	panel.refresh()   # (ya con «Ver equipo» en cada compañero)
 	_root.add_child(panel)
 

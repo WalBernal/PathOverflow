@@ -280,6 +280,8 @@ func open_party() -> void:
 	var panel := PartyPanel.new(GameData.net(), _party_identity, GameUI.class_cards())
 	panel.my_appearance = func() -> Dictionary:
 		return CharacterAppearance.sanitize(_saves[_selected].get("appearance", {})) if _selected != -1 else {}
+	panel.cloud = GameData.cloud()   # para jugar por internet hace falta la cuenta (T263)
+	panel.refresh()
 	add_child(panel)
 
 

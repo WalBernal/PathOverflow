@@ -500,6 +500,11 @@ func _run() -> void:
 	_check(host.players()[1]["name"] == "Invitado" and host.players()[1]["level"] == guest.me["level"], "el anfitrión ve el nombre y el nivel del invitado")
 	_check(guest.session_seed == host.session_seed and host.shared() and guest.shared(), "la semilla del anfitrión llega al invitado, y con dos el mundo es de todos (ni pausa ni tiempo frenado)")
 
+	# T263: el invitado mide su ida y vuelta hasta el anfitrión y todos la ven.
+	guest._ping_time = NetSession.PING_EVERY
+	ok = await _until(func() -> bool: return guest.my_ping > 0 and host.ping_of(guest.my_id()) > 0)
+	_check(ok and guest.my_ping < 500 and host.ping_of(1) == 0 and guest.ping_of(guest.my_id()) == host.ping_of(guest.my_id()),
+		"calidad de conexión: el invitado mide su ida y vuelta (%d ms) y el anfitrión la reparte" % guest.my_ping)
 	await _test_presence(host, guest)
 	await _test_party(host, guest)
 	await _test_emotes(host, guest)

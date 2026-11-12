@@ -149,6 +149,10 @@ func _run() -> void:
 		get_window().size = Vector2i(1600, 900)
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("codigo"):
+		await _capture_room_code()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("incidente"):
 		await _capture_coop_incident()
 		get_tree().quit()
@@ -3815,6 +3819,75 @@ func _capture_safe_area() -> void:
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 	world.queue_free()
+
+
+## Jugar por internet con código de sala (T263): «Jugar con alguien» con la cuenta abierta
+## (crear con código, unirse con el de un amigo), sin cuenta (lo explica), y ya dentro, el
+## código grande con «Copiar» y la calidad de conexión de cada uno. PC y celular al 140 %.
+func _capture_room_code() -> void:
+	var gd: Node = get_node("/root/GameData")
+	var scale_was: float = GameSettings.get_value("interface", "scale", 1.0)
+	GameSettings.set_value("interface", "scale", 1.4)
+	var server := FakeCloud.new()
+	var account := CloudClient.new(null, FakeCloud.URL, FakeCloud.KEY)
+	account.transport = server.handle
+	account.session_path = "user://captura_codigo.dat"
+	await account.sign_up("jugador@ejemplo.com", "clave-de-prueba")
+	var nobody := CloudClient.new(null, FakeCloud.URL, FakeCloud.KEY)
+	nobody.transport = server.handle
+	nobody.session_path = "user://captura_codigo_sin.dat"
+	var bad := 0
+	for device in [["pc", Vector2i(1600, 900), false], ["tactil", Vector2i(2400, 1080), true]]:
+		var tag: String = device[0]
+		Touch.force = device[2]
+		get_window().size = device[1]
+		var menu: Node = load("res://scenes/menu/main_menu.tscn").instantiate()
+		_swap(menu)
+		await _wait(1.0)
+		var session: NetSession = gd.net()
+		var view := get_viewport().get_visible_rect()
+		for who in [["cuenta", account], ["sin_cuenta", nobody]]:
+			var panel := PartyPanel.new(session, func() -> Dictionary: return {"name": "Maven", "class_id": "guerrero", "level": 18, "zone": "campamento"}, GameUI.class_cards())
+			panel.relay_url = "wss://repetidor.ejemplo"
+			panel.cloud = who[1]
+			panel.refresh()
+			menu.add_child(panel)
+			await _wait(0.6)
+			var ok: bool = view.grow(1.0).encloses(panel.panel_rect()) and (panel.online_problem() == "") == (who[0] == "cuenta") \
+				and (panel.find_children("*", "LineEdit", true, false).size() == 2) == (who[0] == "cuenta")
+			bad += 0 if ok else 1
+			print("código · %s · %s: %s" % [tag, who[0], "cabe; %s" % ("crear con código y unirse con el de un amigo" if who[0] == "cuenta" else "explica que hace falta la cuenta") if ok else "FALLA"])
+			_save("263_%s_%s" % [who[0], tag])
+			panel.close()
+			await _wait(0.3)
+		# Dentro de una partida por internet: el código y la calidad de cada uno.
+		session.me = {"name": "Maven", "class_id": "guerrero", "level": 18, "zone": "campamento"}
+		session.host()
+		session.room_code = "KERNEL-42"
+		session.roster[77] = NetSession._clean({"name": "Lain", "class_id": "hechicero", "level": 22, "zone": "campamento", "ping": 85})
+		session.roster[78] = NetSession._clean({"name": "Kernel Sanders", "class_id": "picaro", "level": 31, "zone": "campamento", "ping": 340})
+		var inside := PartyPanel.new(session, Callable(), GameUI.class_cards())
+		inside.cloud = account
+		inside.refresh()
+		menu.add_child(inside)
+		await _wait(0.6)
+		var texts: Array = inside.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+		var good: bool = view.grow(1.0).encloses(inside.panel_rect()) and texts.has("KERNEL-42") and texts.has("● 85 ms") and texts.has("● 340 ms · va mal")
+		bad += 0 if good else 1
+		print("código · %s · dentro: %s" % [tag, "cabe, con el código grande y la calidad de cada uno" if good else "FALLA"])
+		_save("263_dentro_" + tag)
+		inside.close()
+		session.leave()
+		menu.queue_free()
+		_current = null
+		await _wait(0.5)
+	for path in ["user://captura_codigo.dat", "user://captura_codigo_sin.dat"]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	print("código: %d con problemas" % bad)
+	GameSettings.set_value("interface", "scale", scale_was)
+	Touch.force = false
+	get_window().size = Vector2i(1600, 900)
 
 
 ## Incidente cooperativo (T260): la sala de espera con tres jugadores (uno sin decir «Listo»)

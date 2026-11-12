@@ -635,6 +635,24 @@ func _test_party_member() -> void:
 	_check(CoopLobby.status_text(lobby) == "1 de 2 listos" and CoopLobby.my_row(lobby)["name"] == "Maven" and CoopLobby.my_row({}).is_empty(), "sala de espera: cuántos listos y cuál es mi fila")
 	lobby["countdown"] = 2.2
 	_check(CoopLobby.status_text(lobby) == "Todos listos: 3…", "sala de espera: la cuenta atrás")
+	# T263: el código de sala y la calidad de la conexión.
+	var code_rng := RandomNumberGenerator.new()
+	code_rng.seed = 5
+	var codes := {}
+	for k in 200:
+		var made_code := RoomCode.generate(code_rng)
+		codes[made_code] = true
+		if not RoomCode.valid(made_code) or RoomCode.normalize(made_code) != made_code or made_code.length() > 10:
+			_check(false, "código de sala raro: %s" % made_code)
+	_check(codes.size() > 150, "los códigos de sala no se repiten a la primera (%d distintos de 200)" % codes.size())
+	_check(RoomCode.normalize(" kernel 42 ") == "KERNEL-42" and RoomCode.normalize("Kernel42") == "KERNEL-42" and RoomCode.normalize("kernel_42") == "KERNEL-42"
+		and RoomCode.normalize("KERNEL--42") == "KERNEL-42" and RoomCode.normalize("kérnel-42!") == "KRNEL-42", "el código se entiende como se dicte: con espacio, junto o en minúsculas")
+	_check(RoomCode.valid("KERNEL-42") and not RoomCode.valid("") and not RoomCode.valid("AB") and not RoomCode.valid("kernel-42") and not RoomCode.valid("A".repeat(30)), "qué códigos valen")
+	_check(RoomCode.http_url("wss://x.onrender.com") == "https://x.onrender.com" and RoomCode.http_url("ws://127.0.0.1:47240") == "http://127.0.0.1:47240", "la dirección web del repetidor")
+	_check(NetSession.quality(40) == 0 and NetSession.quality(NetSession.PING_GOOD + 1) == 1 and NetSession.quality(900) == 2
+		and NetSession.quality_text(85) == "85 ms" and NetSession.quality_text(400) == "400 ms · va mal", "calidad de conexión: bien, regular y mal")
+	_check(PartyPanel.ping_text({"ping": 85, "host": false}) == "● 85 ms" and PartyPanel.ping_text({"ping": 85, "host": true}) == "" and PartyPanel.ping_text({"ping": 0}) == ""
+		and PartyPanel.share_text("KERNEL-42").contains("KERNEL-42"), "la calidad de cada jugador y el texto para compartir el código")
 	# T259b: los números de daño de un compañero se apilan aparte de los míos.
 	var numbers: Array = []
 	DamageNumbers.merge(numbers, 7, Vector2.ZERO, 10.0, false, 1.0)
