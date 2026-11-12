@@ -1233,6 +1233,9 @@ func _add_party_hud() -> void:
 		zone_names[String(id)] = String(GameData.zones[id].get("name", id))
 	party_hud = PartyHud.new(session, class_cards(), zone_names)
 	party_hud.my_zone = func() -> String: return String(GameData.current_character.flags.get("zone", "")) if GameData.current_character else ""
+	party_hud.vitals = func(id: int) -> Dictionary:
+		var world_node := get_parent() as World
+		return world_node.net_link.vitals_of(id) if world_node != null and world_node.net_link != null else {}
 	_root.add_child(party_hud)
 	party_hud.set_anchors_preset(Control.PRESET_CENTER_LEFT)
 	party_hud.offset_left = 14.0
@@ -1517,9 +1520,10 @@ func toggle_passive_tree() -> void:
 	_pause_world(tree_screen.visible)
 
 
-func show_death() -> void:
+## `note`: una línea más bajo el volcado (en grupo: que un compañero puede reanimarte).
+func show_death(note := "") -> void:
 	var zone_title: String = minimap.zone.zone_name if minimap.zone != null else ""
-	_death_label.text = DeathDump.text(zone_title, _character.level if _character != null else 1, Touch.shown())
+	_death_label.text = DeathDump.text(zone_title, _character.level if _character != null else 1, Touch.shown()) + ("\n\n" + note if note != "" else "")
 	_death_panel.visible = true
 	dialogue_box.close()
 	# Centrar tras calcular su tamaño.

@@ -271,6 +271,32 @@ func _play_group(class_def: Dictionary) -> int:
 	_collect(label)
 	print("%-34s %3d derrotados; yo: nv %d → %d (+%d exp); %s; %d habilidades de compañeros, %d reanimados" % [
 		label, kills[0], level0, c.level, c.experience - xp0 if c.level == level0 else -1, " | ".join(lines), others_cast, revived])
+	# T259: la dificultad del grupo, y caer y que te levanten.
+	if not is_equal_approx(enemies.party_life_mult, PartyMember.life_mult(3)):
+		_failures.append("%s: con tres jugadores los enemigos deberían tener ×%.1f de vida (tienen ×%.1f)" % [label, PartyMember.life_mult(3), enemies.party_life_mult])
+	enemies.clear_all()
+	player.refill()
+	for other in puppets:
+		other.refill()
+	var faller := puppets[0]
+	var helper := puppets[1]
+	faller.invulnerable = false
+	for k in 200:
+		if not faller.is_alive():
+			break
+		faller.take_damage(1.0e9)
+		await get_tree().process_frame   # (la evasión o la invulnerabilidad breve pueden librarle de alguno)
+	var fallen_member: PartyMember = world.call("member_of", faller)
+	helper.global_position = faller.global_position + Vector2(PartyMember.REVIVE_RANGE * 3.0, 0)
+	player.global_position = faller.global_position + Vector2(-PartyMember.REVIVE_RANGE * 3.0, 0)
+	await _frames(int(FPS * 1.0))
+	if faller.is_alive() or not fallen_member.down or fallen_member.revive > 0.0:
+		_failures.append("%s: un compañero caído sin nadie cerca debería seguir caído y sin reanimarse" % label)
+	helper.global_position = faller.global_position + Vector2(PartyMember.REVIVE_RANGE * 0.5, 0)
+	await _frames(int(FPS * (PartyMember.REVIVE_TIME + 0.6)))
+	if not faller.is_alive() or fallen_member.down or absf(faller.life / faller.max_life() - PartyMember.REVIVE_LIFE) > 0.25:
+		_failures.append("%s: tres segundos junto al caído deberían levantarlo con parte de la vida (vivo: %s, vida %.0f %%)" % [label, faller.is_alive(), faller.life / faller.max_life() * 100.0])
+	_collect(label + " · reanimar")
 	# Se van: vuelve a ser cosa de uno.
 	for other in puppets:
 		world.call("remove_puppet", other)

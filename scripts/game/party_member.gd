@@ -26,6 +26,10 @@ var generator: ItemGenerator
 var kills := 0
 var deaths := 0
 var experience := 0
+## Caído («core dump», T259): cuánto lleva en el suelo y cuánto lleva un compañero a su lado.
+var down := false
+var down_time := 0.0
+var revive := 0.0
 ## Su botín pendiente de entregar (jugadores que no son el local):
 ## [{kind: "item"|"tokens"|"patch", pos, item?, amount?, id?}].
 var drops: Array = []
@@ -38,6 +42,59 @@ static func shared_experience(amount: int, level: int, zone_level: int) -> int:
 	if gap <= 0:
 		return amount
 	return maxi(1, int(round(amount * maxf(XP_FLOOR, 1.0 - XP_CUT_PER_LEVEL * gap))))
+
+
+# --- Caer y reanimar, y la dificultad con más jugadores (T259, lo decidido en T247) ---
+
+## Un compañero vivo tiene que quedarse este tiempo a esta distancia para reanimar.
+const REVIVE_TIME := 3.0
+const REVIVE_RANGE := 90.0
+## Con cuánta vida vuelve.
+const REVIVE_LIFE := 0.4
+## Si nadie lo reanima en este tiempo, al campamento.
+const DOWN_LIMIT := 30.0
+## Por cada jugador además del primero: vida de los enemigos y cuántos normales salen.
+const LIFE_PER_PLAYER := 0.7
+const COUNT_PER_PLAYER := 0.25
+
+
+static func life_mult(players: int) -> float:
+	return 1.0 + LIFE_PER_PLAYER * maxi(0, players - 1)
+
+
+## Cuántos enemigos normales salen donde con un jugador saldrían `count`.
+static func scaled_count(count: int, players: int) -> int:
+	return roundi(count * (1.0 + COUNT_PER_PLAYER * maxi(0, players - 1)))
+
+
+## «2 jugadores: +70 % de vida enemiga y +25 % de enemigos». "" con uno.
+static func difficulty_text(players: int) -> String:
+	if players <= 1:
+		return ""
+	return "%d jugadores: +%d %% de vida enemiga y +%d %% de enemigos" % [players, roundi(LIFE_PER_PLAYER * (players - 1) * 100.0), roundi(COUNT_PER_PLAYER * (players - 1) * 100.0)]
+
+
+## Un paso del reloj de un jugador caído. `helped`: hay un compañero vivo a su lado.
+## Devuelve "revive" (toca levantarlo), "give_up" (se acabó su tiempo) o "".
+func tick_down(delta: float, helped: bool) -> String:
+	down = true
+	down_time += delta
+	revive = clampf(revive + (delta if helped else -2.0 * delta), 0.0, REVIVE_TIME)
+	if revive >= REVIVE_TIME:
+		return "revive"
+	return "give_up" if down_time >= DOWN_LIMIT else ""
+
+
+## Dónde poner la flecha de un compañero que está fuera de `view` (en el borde, hacia él).
+static func edge_point(view: Rect2, pos: Vector2, margin := 34.0) -> Vector2:
+	var inner := view.grow(-margin)
+	return Vector2(clampf(pos.x, inner.position.x, inner.end.x), clampf(pos.y, inner.position.y, inner.end.y))
+
+
+func stand_up() -> void:
+	down = false
+	down_time = 0.0
+	revive = 0.0
 
 
 ## ¿Le toca la baja hecha en `pos`? Vivo y cerca, o es quien la hizo.

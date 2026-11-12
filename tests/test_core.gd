@@ -575,8 +575,41 @@ func _test_party_member() -> void:
 		and PartyMember.shared_experience(100, 10, 10 + PartyMember.XP_GAP) == 100, "experiencia en grupo: entera si vas al nivel de la zona (o por encima)")
 	_check(PartyMember.shared_experience(100, 10, 10 + PartyMember.XP_GAP + 2) == 70 and PartyMember.shared_experience(100, 1, 60) == 10
 		and PartyMember.shared_experience(3, 1, 60) == 1, "muy por debajo de la zona se recorta, con un mínimo")
+	# T259: la dificultad con más jugadores y el reloj de un caído.
+	_check(is_equal_approx(PartyMember.life_mult(1), 1.0) and is_equal_approx(PartyMember.life_mult(2), 1.7) and is_equal_approx(PartyMember.life_mult(4), 3.1),
+		"por cada jugador de más, +70 % de vida enemiga")
+	_check(PartyMember.scaled_count(8, 1) == 8 and PartyMember.scaled_count(8, 2) == 10 and PartyMember.scaled_count(60, 4) == 105, "y +25 % de enemigos")
+	_check(PartyMember.difficulty_text(1) == "" and PartyMember.difficulty_text(2) == "2 jugadores: +70 % de vida enemiga y +25 % de enemigos"
+		and PartyMember.difficulty_text(3).contains("+140 %") and PartyMember.difficulty_text(3).contains("+50 %"), "la dificultad del grupo se dice a las claras")
+	var fallen := PartyMember.new()
+	var verdict := ""
+	for k in 29:
+		verdict = fallen.tick_down(0.1, true)
+	_check(verdict == "" and fallen.down and fallen.revive > 2.8, "con un compañero al lado, la reanimación avanza")
+	_check(fallen.tick_down(0.5, false) == "" and fallen.revive < 2.0, "si se aparta, se pierde deprisa")
+	for k in 40:
+		verdict = fallen.tick_down(0.1, true)
+		if verdict != "":
+			break
+	_check(verdict == "revive", "tres segundos seguidos a su lado: en pie")
+	fallen.stand_up()
+	_check(not fallen.down and is_zero_approx(fallen.revive) and is_zero_approx(fallen.down_time), "al levantarse, el reloj vuelve a cero")
+	for k in 320:
+		verdict = fallen.tick_down(0.1, false)
+		if verdict != "":
+			break
+	_check(verdict == "give_up" and fallen.down_time >= PartyMember.DOWN_LIMIT, "treinta segundos sin que nadie llegue: al campamento")
+	_check(PartyMember.edge_point(Rect2(0, 0, 1000, 600), Vector2(5000, 300)) == Vector2(966, 300) and PartyMember.edge_point(Rect2(0, 0, 1000, 600), Vector2(-50, -900)) == Vector2(34, 34),
+		"la flecha de un compañero fuera de pantalla va al borde, hacia él")
 	var em := EnemyManager.new()
 	root.add_child(em)
+	var solo_life := 0.0
+	var bug_type := em.type_index_of("bug")
+	solo_life = em.max_lives[em.index_of(em.spawn(Vector2(90000, 0), Rarity.Enemy.NORMAL, bug_type))]
+	em.party_life_mult = PartyMember.life_mult(2)
+	_check(is_equal_approx(em.max_lives[em.index_of(em.spawn(Vector2(90100, 0), Rarity.Enemy.NORMAL, bug_type))], solo_life * 1.7), "los enemigos que nacen con dos jugadores tienen un 70 % más de vida")
+	em.party_life_mult = 1.0
+	em.clear_all()
 	var made: Array[Player] = []
 	for k in 2:
 		var p: Player = load("res://scenes/game/player.tscn").instantiate()

@@ -294,6 +294,10 @@ func killer_of(i: int) -> Player:
 	return player
 
 
+## Vida de más de los enemigos que nazcan, por jugar en grupo (T259: PartyMember.life_mult).
+var party_life_mult := 1.0
+
+
 ## Cuántos enemigos persiguen a cada jugador ahora: {jugador: cuántos}.
 func targets_count() -> Dictionary:
 	var out := {}
@@ -559,7 +563,7 @@ func spawn(pos: Vector2, rarity: Rarity.Enemy, type_index := -1, custom_name := 
 	var t: Dictionary = enemy_types()[type_index] if not enemy_types().is_empty() else {}
 	var info: Dictionary = Rarity.ENEMY_INFO[rarity]
 	var level_mult := 1.0 + 0.15 * (area_level - 1)
-	var life: float = BASE_LIFE * info.life_mult * level_mult * t.get("life_mult", 1.0) * life_mult
+	var life: float = BASE_LIFE * info.life_mult * level_mult * t.get("life_mult", 1.0) * life_mult * party_life_mult
 	ids.append(_next_id)
 	_next_id += 1
 	positions.append(pos)

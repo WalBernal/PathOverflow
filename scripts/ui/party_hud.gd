@@ -16,6 +16,43 @@ var classes: Dictionary = {}
 var zones: Dictionary = {}
 ## La zona en la que estoy yo: func() -> String.
 var my_zone := Callable()
+## Cómo está un compañero que pelea conmigo (T259): func(id) -> {life, mana, revive, alive}
+## (fracciones de 0 a 1), o {} si no está en mi combate.
+var vitals := Callable()
+
+
+## La vida y el maná de un compañero bajo su nombre; «core dump» y su reanimación si cae.
+class VitalBars extends Control:
+	var id := 0
+	var source := Callable()
+	const SIZE := Vector2(96, 11)
+
+	func _init() -> void:
+		custom_minimum_size = SIZE
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func now() -> Dictionary:
+		return source.call(id) if source.is_valid() else {}
+
+	func _process(_delta: float) -> void:
+		var v := now()
+		custom_minimum_size.y = SIZE.y if not v.is_empty() else 0.0
+		visible = not v.is_empty()
+		if visible:
+			queue_redraw()
+
+	func _draw() -> void:
+		var v := now()
+		if v.is_empty():
+			return
+		var life := Rect2(0, 0, SIZE.x, 6)
+		draw_rect(life, Color(0, 0, 0, 0.7))
+		if bool(v["alive"]):
+			draw_rect(Rect2(life.position, Vector2(SIZE.x * clampf(float(v["life"]), 0.0, 1.0), 6)), Color("6fd36b") if float(v["life"]) > 0.35 else Color("e0503a"))
+			draw_rect(Rect2(0, 8, SIZE.x, 3), Color(0, 0, 0, 0.7))
+			draw_rect(Rect2(0, 8, SIZE.x * clampf(float(v["mana"]), 0.0, 1.0), 3), Color("3aa0e0"))
+		else:
+			draw_rect(Rect2(life.position, Vector2(SIZE.x * clampf(float(v["revive"]), 0.0, 1.0), 6)), Color("e0c040"))
 var _signature := ""
 
 
@@ -100,6 +137,10 @@ func _row(p: Dictionary, here: String) -> PanelContainer:
 	row.add_child(col)
 	col.add_child(UiStyle.label(String(p["name"]), 15, UiStyle.TEXT))
 	col.add_child(UiStyle.label(detail_line(p, here, zones, String(seen.get("zone", p.get("zone", "")))), 12, UiStyle.MUTED))
+	var bars := VitalBars.new()
+	bars.id = int(p["id"])
+	bars.source = vitals
+	col.add_child(bars)
 	return card
 
 

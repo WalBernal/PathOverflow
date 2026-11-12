@@ -16,7 +16,8 @@ extends Node
 
 ## El anfitrión abrió (o cerró: "") el combate de la zona `key`.
 signal combat_changed(key: String)
-## Llegó la vida de los jugadores: {id de sesión: {life, max_life, alive}}.
+## Llegó la vida de los jugadores: {id de sesión: {life, max_life, alive, mana (0..1),
+## revive (0..1: cuánto falta para que lo reanimen)}}.
 signal players_updated
 ## (Anfitrión) Un invitado entró en mi combate con este personaje / se fue.
 signal attendee_joined(id: int, character: Dictionary)
@@ -321,6 +322,8 @@ static func encode_snapshot(em: EnemyManager, seq: int, players: Array, memo: Va
 		buf.put_float(float(p.get("life", 0.0)))
 		buf.put_float(float(p.get("max_life", 1.0)))
 		buf.put_u8(1 if bool(p.get("alive", true)) else 0)
+		buf.put_u8(clampi(roundi(float(p.get("mana", 1.0)) * 255.0), 0, 255))
+		buf.put_u8(clampi(roundi(float(p.get("revive", 0.0)) * 255.0), 0, 255))
 	var shots := mini(em.projectiles.size(), MAX_PROJECTILES)
 	buf.put_u16(shots)
 	for k in shots:
@@ -497,14 +500,16 @@ func apply_snapshot(em: EnemyManager, bytes: PackedByteArray) -> bool:
 		return false
 	var states := {}
 	for k in buf.get_u8():
-		if buf.get_available_bytes() < 13:
+		if buf.get_available_bytes() < 15:
 			return false
 		var pid := buf.get_32()
 		var life := buf.get_float()
 		var max_life := buf.get_float()
 		var alive := buf.get_u8() == 1
+		var mana := buf.get_u8() / 255.0
+		var revive := buf.get_u8() / 255.0
 		if is_finite(life) and is_finite(max_life) and max_life > 0.0:
-			states[pid] = {"life": clampf(life, 0.0, max_life), "max_life": max_life, "alive": alive}
+			states[pid] = {"life": clampf(life, 0.0, max_life), "max_life": max_life, "alive": alive, "mana": mana, "revive": revive}
 	if buf.get_available_bytes() < 2:
 		return false
 	var shots := buf.get_u16()

@@ -96,8 +96,10 @@ func add_puppet(p_character: CharacterData, at: Vector2) -> Player:
 	members.append(member)
 	other.died.connect(_on_other_died.bind(member))
 	_ensure_markers()
+	_apply_party_difficulty()
 	other.tree_exiting.connect(func() -> void:
 		members.erase(member)
+		_apply_party_difficulty.call_deferred()
 		players.erase(other)
 		enemies.remove_player(other)
 		_controllers.erase(other)
@@ -581,6 +583,7 @@ func _process(delta: float) -> void:
 	_immune_warning = maxf(0.0, _immune_warning - delta)
 	_measure_fps(delta)
 	_update_streak()
+	_update_downed(delta)
 	_since_save += delta
 	if (_dirty and _since_save >= AUTOSAVE_DELAY) or _since_save >= AUTOSAVE_INTERVAL:
 		save_now()
@@ -1443,7 +1446,7 @@ func _spawn_endless_wave(wave: int) -> void:
 	enemies.area_level = int(_waves["base_level"]) + int(plan["level_bonus"])
 	var types: Array = zone.def.get("enemies", {}).get("types", [])
 	var center := player.global_position
-	var count := int(plan["count"])
+	var count := PartyMember.scaled_count(int(plan["count"]), members.size())   # T259: más enemigos en grupo (los élites, los mismos)
 	for k in count:
 		var rarity := Rarity.Enemy.NORMAL
 		if k < int(plan["elites"]):
@@ -1516,16 +1519,103 @@ func _discover_waypoint() -> void:
 		_mark_dirty()
 
 
+## En grupo, lo que se le dice a quien cae.
+const DOWN_NOTE := "core dump · un compañero puede reanimarte quedándose 3 s a tu lado (tienes 30 s).\nO vuelve ya al campamento."
+
+
+## ¿Queda algún compañero en pie (aparte de mí)?
+func others_standing() -> bool:
+	if remote_guest:
+		for id in GameData.net().combat.player_states:
+			if id != GameData.net().my_id() and bool(GameData.net().combat.player_states[id]["alive"]):
+				return true
+		return false
+	for m in members:
+		if not m.local and is_instance_valid(m.player) and m.player.is_alive():
+			return true
+	return false
+
+
+## Pone la dificultad del grupo (T259): más vida a los enemigos que nazcan desde ahora.
+func _apply_party_difficulty() -> void:
+	if not is_inside_tree():
+		return
+	var n := members.size()
+	var mult := PartyMember.life_mult(n)
+	if is_equal_approx(mult, enemies.party_life_mult):
+		return
+	enemies.party_life_mult = mult
+	if ui != null and ui.hud != null:
+		ui.hud.flash(PartyMember.difficulty_text(n) if n > 1 else "Vuelves a estar solo: los enemigos, como siempre.", Color("ff9a4a"))
+
+
+## Los caídos (T259, manda quien simula): un compañero vivo a su lado los reanima; a los
+## 30 s, o si cae todo el grupo, se acabó.
+var _wiped := false
+
+
+func _update_downed(delta: float) -> void:
+	if members.size() <= 1 or remote_guest:
+		return
+	var standing := 0
+	for m in members:
+		if is_instance_valid(m.player) and m.player.is_alive():
+			standing += 1
+	for m in members:
+		if not is_instance_valid(m.player):
+			continue
+		if m.player.is_alive():
+			if m.down:
+				m.stand_up()
+			continue
+		var helped := false
+		for o in members:
+			if o != m and is_instance_valid(o.player) and o.player.is_alive() and o.player.global_position.distance_to(m.player.global_position) <= PartyMember.REVIVE_RANGE:
+				helped = true
+		match m.tick_down(delta, helped):
+			"revive":
+				revive_member(m)
+			"give_up":
+				if m.local:
+					respawn()
+	if standing > 0:
+		_wiped = false
+	elif not _wiped:
+		_wiped = true
+		ui.log_event("Ha caído todo el grupo.", Color("e0503a"))
+		if not _waves.is_empty():
+			_end_waves("Cayó todo el grupo en el banco de oleadas.")
+
+
+## Un compañero levanta a un caído: vuelve con parte de la vida y un momento de respiro.
+func revive_member(m: PartyMember) -> void:
+	m.stand_up()
+	m.player.life = m.player.max_life() * PartyMember.REVIVE_LIFE
+	m.player._iframes = 1.5
+	revived.emit(m)
+	Sfx.play("heal", -6.0)
+	if m.local:
+		ui.hide_death()
+		ui.hud.flash("Reinicio en caliente: un compañero te ha levantado.", Color("6fd36b"))
+	else:
+		ui.log_event("%s vuelve a estar en pie." % m.character.character_name, Color("6fd36b"))
+
+
+## Un compañero levantó a `member` (T259).
+signal revived(member: PartyMember)
+
+
 func _on_player_died() -> void:
 	skills.clear_auras()
-	if not _waves.is_empty():
+	var in_group := members.size() > 1 or remote_guest
+	if not _waves.is_empty() and not (in_group and others_standing()):
 		_end_waves("Caíste en el banco de oleadas.")
 	character.flags["stat_deaths"] = int(character.flags.get("stat_deaths", 0)) + 1
 	_player_line("death")
 	ZoneReport.note_death(_visit, enemies.last_hitter)   # para «la muerte más tonta» del informe (T214)
 	if zone and Nemesis.record(character, enemies.last_hitter, zone.id, String(GameData.act_of_zone(zone.id).get("id", "")), Time.get_ticks_msec()):
 		ui.hud.flash("%s te recordará. Y tú a él: ahora es tu némesis." % Nemesis.current(character).get("name", "Ese élite"), Color("e0503a"))
-	ui.show_death()
+	ui.show_death(DOWN_NOTE if in_group and others_standing() else "")
 	_mark_dirty()
 
 

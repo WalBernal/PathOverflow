@@ -64,6 +64,7 @@ func on_zone_changed() -> void:
 	if world.remote_guest:
 		# Entro como invitado: mi gestor pasa a ser el espejo y le doy mi personaje al anfitrión.
 		combat.attend(world.enemies, world.character.to_dict())
+		world._ensure_markers()   # las barras de vida de los demás (T259)
 		return
 	if combat.mirror != null:
 		_declined = combat.open_key   # salí yo (portal, caída): no me vuelve a meter solo
@@ -91,12 +92,32 @@ func _on_roster_changed() -> void:
 # --- Anfitrión ---
 
 func _player_states() -> Array:
-	var out: Array = [{"id": 1, "life": world.player.life, "max_life": world.player.max_life(), "alive": world.player.is_alive()}]
+	var out: Array = [_state_of(1, world.player)]
 	for id in puppets:
-		var p: Player = puppets[id]
-		if is_instance_valid(p):
-			out.append({"id": id, "life": p.life, "max_life": p.max_life(), "alive": p.is_alive()})
+		if is_instance_valid(puppets[id]):
+			out.append(_state_of(id, puppets[id]))
 	return out
+
+
+func _state_of(id: int, p: Player) -> Dictionary:
+	var m := world.member_of(p)
+	return {"id": id, "life": p.life, "max_life": p.max_life(), "alive": p.is_alive(),
+		"mana": p.mana / maxf(1.0, p.unreserved_mana_max()), "revive": m.revive / PartyMember.REVIVE_TIME if m != null else 0.0}
+
+
+## Cómo está el jugador `id` de la sesión, para su retrato y su barra (T259):
+## {life, mana, revive (0..1), alive}. {} si no está peleando conmigo.
+func vitals_of(id: int) -> Dictionary:
+	if world.remote_guest:
+		var s: Dictionary = combat.player_states.get(id, {})
+		if s.is_empty():
+			return {}
+		return {"life": float(s["life"]) / float(s["max_life"]), "mana": float(s.get("mana", 1.0)), "revive": float(s.get("revive", 0.0)), "alive": bool(s["alive"])}
+	var p: Player = puppets.get(id)
+	if p == null or not is_instance_valid(p):
+		return {}
+	var m := world.member_of(p)
+	return {"life": p.life / p.max_life(), "mana": 1.0, "revive": m.revive / PartyMember.REVIVE_TIME if m != null else 0.0, "alive": p.is_alive()}
 
 
 func _on_attendee_joined(id: int, data: Dictionary) -> void:
@@ -175,6 +196,7 @@ func _physics_process(_delta: float) -> void:
 		if not at.is_empty():
 			p.global_position = at["pos"]
 			p.face(at["facing"])
+	_process_down(_delta)
 	# (Invitado) Solté una habilidad canalizada.
 	if world.remote_guest and _holding and world.skills._channel.is_empty():
 		_holding = false
@@ -216,7 +238,7 @@ func _maybe_follow() -> void:
 		return
 	var host_name := String(session.roster.get(1, {}).get("name", "El anfitrión"))
 	if world.enter_remote_arena(combat.open_info):
-		world.ui.hud.flash("%s abrió el banco de oleadas: entras con el grupo." % host_name, Color("ff9a4a"))
+		world.ui.hud.flash("%s abrió el banco de oleadas: entras con el grupo.\n%s" % [host_name, PartyMember.difficulty_text(session.player_count())], Color("ff9a4a"))
 	else:
 		_declined = combat.open_key
 		world.ui.hud.flash("%s abrió un banco de oleadas en una zona que todavía no tienes." % host_name, Color("e0a060"))
@@ -256,9 +278,31 @@ func _on_players_updated() -> void:
 			if life < p.life - 0.5:
 				p.hit_taken.emit()
 			p.life = maxf(1.0, life)
+		elif _down_for > 0.5:
+			# Un compañero me levantó en el anfitrión (T259).
+			p.life = maxf(1.0, life)
+			_down_for = 0.0
+			stats["revived"] = int(stats.get("revived", 0)) + 1
+			world.ui.hide_death()
+			world.ui.hud.flash("Reinicio en caliente: un compañero te ha levantado.", Color("6fd36b"))
 	elif p.is_alive():
 		p.life = 0.0
+		_down_for = 0.0
+		stats["downs"] = int(stats.get("downs", 0)) + 1
 		p.died.emit()
+
+
+## (Invitado) Cuánto llevo caído: a los 30 s sin que nadie me levante, a mi campamento.
+var _down_for := 0.0
+
+
+func _process_down(delta: float) -> void:
+	if not world.remote_guest or world.player.is_alive():
+		return
+	_down_for += delta
+	if _down_for >= PartyMember.DOWN_LIMIT:
+		_down_for = 0.0
+		world.respawn()
 
 
 func _on_reward_received(experience: int, drops: Array) -> void:
@@ -285,6 +329,9 @@ var _bot_time := 0.0
 var _bot_step := 0.0
 var _bot_opened := false
 var _bot_shot := ""
+var _bot_downed := false
+var _bot_shot_at := 0.0
+var _bot_rescue := Vector2.INF
 var _bot_report := {"kills": 0, "mirror_max": 0, "min_life": 1.0, "in_arena": false, "wave": 0}
 
 
@@ -294,6 +341,8 @@ func _enter_tree() -> void:
 			_bot_seconds = maxf(5.0, arg.trim_prefix("prueba_red=").to_float())
 		elif arg.begins_with("captura="):
 			_bot_shot = arg.trim_prefix("captura=").validate_filename()
+		elif arg.begins_with("captura_t="):
+			_bot_shot_at = arg.trim_prefix("captura_t=").to_float()
 		elif arg.begins_with("mala_red="):
 			var parts := arg.trim_prefix("mala_red=").split(",")
 			GameData.net().combat.debug_delay = parts[0].to_float() / 1000.0
@@ -331,9 +380,27 @@ func _process(delta: float) -> void:
 			world.open_waves()
 		for id in puppets:   # que el invitado aguante toda la prueba
 			var other: Player = puppets[id]
-			if is_instance_valid(other) and other.life < other.max_life() * 0.3:
+			if not is_instance_valid(other):
+				continue
+			if other.is_alive() and other.life < other.max_life() * 0.3:
 				other.life = other.max_life() * 0.6
-		_bot_report["wave"] = int(world.get("_waves").get("wave", 0))
+			# A media prueba el invitado cae a propósito y el anfitrión va a levantarlo (T259).
+			if not _bot_downed and world.zone.id == Ladder.ZONE_ID and _bot_time > _bot_seconds * 0.45:
+				other.invulnerable = false
+				other.take_damage(1.0e9)
+				if not other.is_alive():
+					_bot_downed = true
+					world.revived.connect(func(_m: PartyMember) -> void: _bot_report["revived"] = int(_bot_report.get("revived", 0)) + 1)
+			if not other.is_alive():
+				_bot_rescue = other.global_position
+		_bot_report["wave"] = maxi(int(_bot_report["wave"]), int(world.get("_waves").get("wave", 0)))
+		_bot_report["players"] = maxi(int(_bot_report.get("players", 0)), session.player_count())
+		_bot_report["puppets"] = maxi(int(_bot_report.get("puppets", 0)), puppets.size())
+		if _bot_rescue != Vector2.INF:
+			if p.global_position.distance_to(_bot_rescue) > PartyMember.REVIVE_RANGE * 0.5:
+				p.move_to(_bot_rescue)
+			_bot_rescue = Vector2.INF
+			_bot_step = 0.25   # mientras reanima no pelea
 	else:
 		_bot_report["in_arena"] = _bot_report["in_arena"] or world.remote_guest
 		if world.remote_guest:
@@ -349,7 +416,7 @@ func _process(delta: float) -> void:
 				p.move_to(world.zone.free_spot_near(at + (p.global_position - at).normalized() * 200.0))
 			else:
 				world.skills.try_use(0)
-	if _bot_shot != "" and _bot_time >= _bot_seconds - 2.5:
+	if _bot_shot != "" and _bot_time >= (_bot_shot_at if _bot_shot_at > 0.0 else _bot_seconds - 2.5):
 		# Una captura de esta ventana en plena pelea (`captura=nombre`).
 		var dir := "user://capturas"
 		DirAccess.make_dir_recursive_absolute(dir)
@@ -359,15 +426,12 @@ func _process(delta: float) -> void:
 		_bot_seconds = 0.0
 		var out := stats.duplicate()
 		out.merge(_bot_report)
-		out["players"] = session.player_count()
+		out["players"] = maxi(int(out.get("players", 0)), session.player_count())
 		out["level"] = world.character.level
 		out["exp"] = world.character.experience
 		if session.is_host():
-			out["puppets"] = puppets.size()
-			out["puppet_kills"] = 0
-			for m in world.members:
-				if not m.local:
-					out["puppet_kills"] += m.kills
+			out["puppets"] = maxi(int(out.get("puppets", 0)), puppets.size())
+			out["puppet_kills"] = int(stats["rewards_sent"])   # (cada baja cerca del invitado es un premio enviado)
 			out["kbps"] = snappedf(combat.bytes_per_second() / 1024.0, 0.1)
 			out["attendees"] = combat.attendees.size()
 		else:
