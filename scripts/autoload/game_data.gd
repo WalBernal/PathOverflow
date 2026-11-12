@@ -169,6 +169,10 @@ func net() -> NetSession:
 		_net = NetSession.new()
 		_net.name = "NetSession"
 		_net.process_mode = Node.PROCESS_MODE_ALWAYS
+		# T272: para volver a entrar por internet tras un corte hace falta presentarse otra vez.
+		_net.token_provider = func() -> String:
+			var c := cloud()
+			return await c.fresh_token() if c != null else ""
 		add_child(_net)
 	return _net
 

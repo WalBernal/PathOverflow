@@ -121,6 +121,13 @@ func refresh() -> void:
 	match session.state:
 		NetSession.State.HOSTING, NetSession.State.JOINED:
 			_build_group()
+		NetSession.State.RECONNECTING:
+			# T272: se cortó la conexión y el juego está intentando volver solo.
+			subtitle = "Reconectando…"
+			_box.add_child(_note(NetSession.reconnect_text(session.reconnect_left, session.host_gone, session.last_host_name()) + "\nSi no vuelve en un minuto, la partida se da por terminada. Lo ganado está guardado."))
+			_box.add_child(_big("Dejar de intentarlo", func() -> void:
+				session.leave()
+				refresh(), false))
 		NetSession.State.JOINING:
 			subtitle = "Conectando…"
 			_box.add_child(_note("Conectando con la partida…"))

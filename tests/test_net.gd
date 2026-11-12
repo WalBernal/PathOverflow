@@ -817,6 +817,104 @@ func _test_trade(host: NetSession, guest: NetSession) -> void:
 	await process_frame
 
 
+## Una sesión en el puerto de las pruebas de reconexión.
+func _session_at(player_name: String, at_port: int) -> NetSession:
+	var s := _session(player_name)
+	s.port = at_port
+	return s
+
+
+## Reconectar (T272): un invitado al que se le corta la conexión vuelve solo a la misma
+## partida; si quien se cae es el anfitrión, el invitado más antiguo puede relevarlo y los
+## demás entran con él; y si nadie vuelve, la sesión termina como antes.
+func _test_reconnect() -> void:
+	_check(NetSession.reconnect_text(41.2, false, "Ana").contains("42") and NetSession.reconnect_text(10.0, true, "Ana").contains("Ana")
+		and NetSession.takeover_text("Ana").contains("Ana") and NetSession.restored_text(true, "Ana") != NetSession.restored_text(false, "Ana"), "reconectar: los textos dicen cuánto queda y quién")
+	var at := TEST_PORT + 4
+	var host := _session_at("Ana", at)
+	_check(host.host() == "", "reconectar: partida abierta")
+	var g1 := _session_at("Beto", at)
+	var g2 := _session_at("Caro", at)
+	g1.join("127.0.0.1", at)
+	await _until(func() -> bool: return g1.state == NetSession.State.JOINED)
+	g2.join("127.0.0.1", at)
+	var ok := await _until(func() -> bool: return g2.state == NetSession.State.JOINED and host.player_count() == 3 and g1.player_count() == 3)
+	_check(ok, "reconectar: tres en la partida")
+	var log := {"lost": 0, "restored": [], "ended": "", "g2_lost": 0, "g2_restored": [], "g2_ended": ""}
+	g1.link_lost.connect(func() -> void: log["lost"] += 1)
+	g1.link_restored.connect(func(same: bool) -> void: log["restored"].append(same))
+	g1.ended.connect(func(reason: String) -> void: log["ended"] = reason)
+	g2.link_lost.connect(func() -> void: log["g2_lost"] += 1)
+	g2.link_restored.connect(func(same: bool) -> void: log["g2_restored"].append(same))
+	g2.ended.connect(func(reason: String) -> void: log["g2_ended"] = reason)
+	var seed := host.session_seed
+	var old_id := g1.my_id()
+
+	# Se le corta a un invitado: no se da por perdida, y vuelve solo a la misma partida.
+	g1.debug_drop()
+	_check(g1.reconnecting() and not g1.active() and g1.player_count() == 0 and log["lost"] == 1 and g1.reconnect_left > 50.0 and log["ended"] == "",
+		"corte: la sesión pasa a reintentar, sin darse por terminada")
+	ok = await _until(func() -> bool: return host.player_count() == 2)
+	_check(ok, "corte: el anfitrión deja de contar a quien se cayó")
+	ok = await _until(func() -> bool: return g1.state == NetSession.State.JOINED and host.player_count() == 3, 6.0)
+	_check(ok and log["restored"] == [true] and g1.session_seed == seed and g1.my_id() != old_id and g1.player_count() == 3 and not g1.reconnecting(),
+		"corte: vuelve solo, a la misma partida (misma semilla), en pocos segundos")
+	_check(host.players().filter(func(p: Dictionary) -> bool: return p["name"] == "Beto").size() == 1, "corte: está una vez en la lista, no dos")
+
+	# El anfitrión da por perdido a un invitado callado; si solo era un corte, vuelve a entrar.
+	old_id = g1.my_id()
+	host._guest_silence[old_id] = NetSession.GUEST_TIMEOUT + 1.0
+	ok = await _until(func() -> bool: return log["lost"] == 2)
+	_check(ok, "invitado callado: el anfitrión lo quita y él se entera")
+	ok = await _until(func() -> bool: return g1.state == NetSession.State.JOINED and host.player_count() == 3 and g1.my_id() != old_id, 6.0)
+	_check(ok and log["restored"] == [true, true], "invitado callado: si sigue ahí, vuelve a entrar")
+	# El invitado deja de oír al anfitrión (la wifi se fue sin avisar): también reintenta.
+	g2._silence = NetSession.LINK_TIMEOUT + 1.0
+	ok = await _until(func() -> bool: return log["g2_lost"] == 1)
+	ok = await _until(func() -> bool: return g2.state == NetSession.State.JOINED and host.player_count() == 3, 6.0) and ok
+	_check(ok and log["g2_restored"] == [true], "anfitrión callado: el invitado corta y vuelve a llamar")
+
+	# Se cae el anfitrión (sin despedirse): los invitados reintentan y el más antiguo puede relevarlo.
+	var heir: NetSession = g1 if g1.my_id() < g2.my_id() else g2
+	var other: NetSession = g2 if heir == g1 else g1
+	var heir_key := "restored" if heir == g1 else "g2_restored"
+	var other_key := "g2_restored" if heir == g1 else "restored"
+	host._drop_peer_only()
+	host.state = NetSession.State.OFF
+	host._stop_beacon()
+	ok = await _until(func() -> bool: return heir.reconnecting() and other.reconnecting())
+	_check(ok and heir.successor() == heir.last_id and other.successor() == heir.last_id and other.successor_name() == String(heir.me["name"]) and heir.last_host_name() == "Ana",
+		"anfitrión caído: todos saben quién es el relevo")
+	_check(not heir.can_take_over() and not other.can_take_over(), "anfitrión caído: el relevo no se ofrece al instante (puede ser solo un corte)")
+	heir.offer_after = 0.0
+	other.offer_after = 0.0
+	_check(heir.can_take_over() and not other.can_take_over(), "anfitrión caído: pasado un rato se le ofrece al relevo, y solo a él")
+	_check(await heir.take_over() == "" and heir.is_host() and heir.session_seed != seed and heir.player_count() == 1, "relevo: reabre la partida como anfitrión")
+	ok = await _until(func() -> bool: return other.state == NetSession.State.JOINED and heir.player_count() == 2, 8.0)
+	_check(ok and log[other_key][-1] == false and other.session_seed == heir.session_seed and other.roster[1]["name"] == heir.me["name"],
+		"relevo: el otro, que seguía llamando, entra en la partida reabierta y sabe que es otra")
+	_check((log[heir_key] as Array).size() == (2 if heir == g1 else 1), "relevo: quien releva no «vuelve» a ninguna parte")
+
+	# El anfitrión que cierra a propósito se despide: nadie se queda intentando volver.
+	heir.leave()
+	ok = await _until(func() -> bool: return (log["g2_ended"] if other == g2 else log["ended"]) == "host_left")
+	_check(ok and not other.reconnecting() and not other.active(), "cierre a propósito: termina al momento, sin reintentos")
+
+	# Y si nadie vuelve en el minuto, se da por terminada.
+	_check(heir.host() == "", "reconectar: otra partida")
+	other.join("127.0.0.1", at)
+	await _until(func() -> bool: return other.state == NetSession.State.JOINED)
+	heir._drop_peer_only()
+	heir.state = NetSession.State.OFF
+	heir._stop_beacon()
+	await _until(func() -> bool: return other.reconnecting())
+	other.reconnect_left = 0.3
+	ok = await _until(func() -> bool: return not other.reconnecting())
+	_check(ok and not other.active() and (log["g2_ended"] if other == g2 else log["ended"]) == "host_left" and other.player_count() == 0, "sin vuelta en el minuto: la sesión termina con su aviso")
+	for s: NetSession in [host, g1, g2]:
+		s.leave()
+
+
 func _run() -> void:
 	# Textos y anuncios (sin red).
 	_check(NetSession.failure_text("version", "5.1.0", "5.2.0").contains("v5.1") and NetSession.failure_text("version", "5.1.0", "5.2.0").contains("v5.2"),
@@ -933,6 +1031,7 @@ func _run() -> void:
 	# Se puede volver a abrir después de cerrar.
 	_check(host.host() == "" and host.player_count() == 1, "cerrar y volver a abrir la partida")
 	host.leave()
+	await _test_reconnect()
 	for child in root.get_children():
 		if child is NetSession:
 			child.queue_free()

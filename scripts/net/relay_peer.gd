@@ -13,6 +13,9 @@ extends MultiplayerPeerExtension
 signal refused(reason: String)
 
 const CONNECT_TIMEOUT := 12.0
+const ALIVE_EVERY := 3.0
+
+var _alive := 0.0
 
 var _ws := WebSocketPeer.new()
 var _id := 0
@@ -75,6 +78,13 @@ func _poll() -> void:
 		_greeted = true
 		_ws.send_text(JSON.stringify({"token": _token}))   # lo primero: quién soy
 		_token = ""
+	# T272: una señal de vida cada pocos segundos, para que el repetidor sepa distinguir a
+	# quien sigue ahí (aunque esté solo y callado) de una conexión que se quedó colgada.
+	if _status == MultiplayerPeer.CONNECTION_CONNECTED:
+		_alive += delta
+		if _alive >= ALIVE_EVERY:
+			_alive = 0.0
+			_ws.send_text('{"t":"vivo"}')
 	while _ws.get_available_packet_count() > 0:
 		var packet := _ws.get_packet()
 		if _ws.was_string_packet():

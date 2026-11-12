@@ -25,7 +25,7 @@ signal ended(reason: String)
 ## Cambió la lista de partidas encontradas en la red local.
 signal games_changed
 
-enum State { OFF, HOSTING, JOINING, JOINED }
+enum State { OFF, HOSTING, JOINING, JOINED, RECONNECTING }
 
 const PORT := 47230
 const BEACON_PORT := 47231
@@ -94,7 +94,7 @@ func _enter_tree() -> void:
 	_api.peer_connected.connect(_on_peer_connected)
 	_api.peer_disconnected.connect(_on_peer_disconnected)
 	_api.connected_to_server.connect(_on_connected)
-	_api.connection_failed.connect(func() -> void: _fail("connect"))
+	_api.connection_failed.connect(func() -> void: _fail("connect"))   # (reintentando, _fail solo apunta el intento fallido)
 	_api.server_disconnected.connect(_on_server_gone)
 	if presence == null:
 		# Dónde está y cómo se ve cada jugador (T250). Con nombre fijo: su ruta tiene que
@@ -114,6 +114,12 @@ func _enter_tree() -> void:
 
 func _exit_tree() -> void:
 	leave()
+	for i in 12:   # (al cerrar el juego: que la despedida salga antes de irse)
+		if _linger == null:
+			break
+		_linger.poll()
+		OS.delay_msec(10)
+	_end_linger()
 	stop_scan()
 	get_tree().set_multiplayer(null, get_path())
 
@@ -158,6 +164,7 @@ func players() -> Array:
 ## Abre una partida. "" si fue bien; si no, el texto del problema.
 func host() -> String:
 	leave()
+	_end_linger()   # (el puerto tiene que estar libre ya)
 	var peer := WebSocketMultiplayerPeer.new()
 	if peer.create_server(port) != OK:
 		return MESSAGES["port"]
@@ -216,12 +223,14 @@ func ping_of(id: int) -> int:
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func _ping(stamp: int) -> void:
 	if state == State.HOSTING:
+		_guest_silence[_api.get_remote_sender_id()] = 0.0   # sigue ahí (T272)
 		_pong.rpc_id(_api.get_remote_sender_id(), stamp)
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _pong(stamp: int) -> void:
 	var ms := clampi(Time.get_ticks_msec() - stamp, 0, 9999)
+	_silence = 0.0
 	var before := my_ping
 	my_ping = ms if my_ping == 0 else roundi(lerpf(float(my_ping), float(ms), 0.4))
 	# Se lo cuento a los demás solo cuando cambia de verdad (de tramo, o más de 40 ms).
@@ -264,6 +273,7 @@ func join_relay(url: String, code: String, token := "") -> void:
 		_fail("relay_connect")
 		return
 	room_code = code
+	_link = {"kind": "relay", "url": url, "code": code}
 	peer.refused.connect(func(reason: String) -> void: _relay_failed(reason))
 	_relay = peer
 	_api.multiplayer_peer = peer
@@ -404,6 +414,7 @@ func join(address: String, at_port := 0) -> void:
 	if peer.create_client("ws://%s:%d" % [address, at_port if at_port > 0 else port]) != OK:
 		_fail("connect")
 		return
+	_link = {"kind": "lan", "address": address, "port": at_port if at_port > 0 else port}
 	_api.multiplayer_peer = peer
 	state = State.JOINING
 	_join_time = 0.0
@@ -417,7 +428,12 @@ func _on_connected() -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _roster(all: Dictionary, p_seed: int) -> void:
+	if state == State.JOINED and not all.has(my_id()):
+		_begin_reconnect()   # el anfitrión me dio por perdido (T272): vuelvo a entrar
+		return
 	session_seed = p_seed
+	_silence = 0.0
+	_own_id = _api.get_unique_id()   # (cuando la conexión se corta ya no se puede preguntar)
 	var before := roster.keys()
 	roster = {}
 	for id in all:
@@ -426,6 +442,15 @@ func _roster(all: Dictionary, p_seed: int) -> void:
 	if state == State.JOINING:
 		state = State.JOINED
 		joined.emit()
+	elif state == State.RECONNECTING:
+		# De vuelta (T272): la misma partida si su semilla es la de antes; si no, otro la reabrió.
+		state = State.JOINED
+		_trying = false
+		reconnect_left = 0.0
+		if _scan_mine:
+			_scan_mine = false
+			stop_scan()
+		link_restored.emit(session_seed == last_seed)
 	roster_changed.emit()
 
 
@@ -437,13 +462,16 @@ func _rejected(reason: String, detail: String) -> void:
 func _on_server_gone() -> void:
 	if state == State.JOINING:
 		_fail("connect")
+	elif state == State.RECONNECTING:
+		_attempt_failed("")
 	elif state == State.JOINED:
-		_close()
-		roster_changed.emit()   # (la lista queda vacía: quien la enseña o depende de ella se entera, T260)
-		ended.emit("host_left")
+		_begin_reconnect()   # T272: antes de darla por perdida, un minuto de reintentos
 
 
 func _fail(reason: String, detail := "") -> void:
+	if state == State.RECONNECTING:
+		_attempt_failed(reason)   # un intento de volver que no salió: se sigue probando
+		return
 	var was := state
 	_close()
 	if was == State.OFF:
@@ -465,10 +493,41 @@ static func failure_text(reason: String, detail: String, my_version: String) -> 
 
 ## Sale de la sesión (el anfitrión la cierra para todos).
 func leave() -> void:
+	_link = {}
 	if state == State.OFF:
 		return
+	if state == State.HOSTING and roster.size() > 1:
+		# T272: cierro yo, a propósito: que nadie se quede un minuto intentando volver.
+		# La conexión se cierra un momento después, para que la despedida llegue a salir.
+		_bye.rpc()
+		_end_linger()
+		_linger = _api.multiplayer_peer
+		_linger_left = 0.4
+		_linger.poll()
+		_api.multiplayer_peer = OfflineMultiplayerPeer.new()
 	_close()
 	roster_changed.emit()
+
+
+var _linger: MultiplayerPeer
+var _linger_left := 0.0
+
+
+func _end_linger() -> void:
+	if _linger != null:
+		_linger.poll()
+		_linger.close()
+		_linger = null
+
+
+## El anfitrión cierra la partida a propósito (no es una caída: no hay a dónde volver).
+@rpc("authority", "call_remote", "reliable")
+func _bye() -> void:
+	if state == State.JOINED:
+		_link = {}
+		_close()
+		roster_changed.emit()
+		ended.emit("host_left")
 
 
 func _close() -> void:
@@ -478,6 +537,13 @@ func _close() -> void:
 	if _api != null:
 		_api.multiplayer_peer = OfflineMultiplayerPeer.new()
 	state = State.OFF
+	_trying = false
+	reconnect_left = 0.0
+	host_gone = false
+	_guest_silence = {}
+	if _scan_mine:
+		_scan_mine = false
+		stop_scan()
 	_relay = null
 	room_code = ""
 	my_ping = 0
@@ -574,11 +640,30 @@ static func parse_beacon(text: String, address: String) -> Dictionary:
 func _process(delta: float) -> void:
 	if _relay != null and state == State.HOSTING and _relay.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
 		_relay_failed("relay")   # se cayó el repetidor (o no se llegó a él)
+	if _linger != null:
+		_linger.poll()
+		_linger_left -= delta
+		if _linger_left <= 0.0:
+			_end_linger()
 	if state == State.JOINED:
 		_ping_time += delta
 		if _ping_time >= PING_EVERY:
 			_ping_time = 0.0
 			_ping.rpc_id(1, Time.get_ticks_msec())
+		# T272: si el anfitrión no contesta (la wifi se fue sin avisar), a reconectar. Un
+		# fotograma largo (cargar una zona) no cuenta como silencio.
+		_silence += minf(delta, 0.25)
+		if _silence > LINK_TIMEOUT:
+			_begin_reconnect()
+	elif state == State.HOSTING:
+		for id in roster.keys():
+			if int(id) == 1:
+				continue
+			_guest_silence[id] = float(_guest_silence.get(id, 0.0)) + minf(delta, 0.25)
+			if float(_guest_silence[id]) > GUEST_TIMEOUT:
+				_drop_silent(int(id))
+	elif state == State.RECONNECTING:
+		_reconnect_tick(delta)
 	if state == State.JOINING:
 		_join_time += delta
 		if _join_time >= JOIN_TIMEOUT:
@@ -607,3 +692,222 @@ func _process(delta: float) -> void:
 				touched = true
 		if touched:
 			games_changed.emit()
+
+# --- Reconectar (T272) ---
+# Invitado: si se corta la conexión (o el anfitrión deja de contestar), la sesión no se da
+# por perdida: pasa a RECONNECTING y vuelve a llamar a la misma partida cada pocos segundos
+# durante un minuto. Mientras, `active()` es falso y la lista de jugadores está vacía, pero
+# quien quiera puede esperar (`reconnecting()`): el mundo se queda donde estaba. Al volver,
+# `link_restored(true)` si es la misma partida (misma semilla) o `false` si la reabrió otro.
+# Si no vuelve en el minuto, `ended("host_left")`, como antes.
+#
+# Relevo: si quien se cayó es el anfitrión, uno de los invitados que quedan (`successor`, el mismo para todos)
+# puede reabrir la partida (`take_over`): por internet con el mismo código, así que los
+# demás, que siguen llamando, entran con él; en la red local, los demás lo encuentran por
+# su anuncio.
+
+## Se cortó la conexión y estoy intentando volver.
+signal link_lost
+## Volví a entrar. `same`: es la misma partida (el mismo anfitrión, que seguía ahí).
+signal link_restored(same: bool)
+
+const RECONNECT_TIME := 60.0
+const RETRY_EVERY := 3.0
+## (Invitado) Segundos sin respuesta del anfitrión para dar la conexión por cortada.
+const LINK_TIMEOUT := 10.0
+## (Anfitrión) Segundos sin señales de un invitado para quitarlo de la partida.
+const GUEST_TIMEOUT := 15.0
+const ATTEMPT_TIMEOUT := 12.0
+
+## La sesión de mi cuenta para presentarme otra vez al repetidor: func() -> String (puede esperar).
+var token_provider := Callable()
+## Lo que queda para dejar de intentarlo (0 si no estoy reconectando).
+var reconnect_left := 0.0
+## El repetidor dice que la sala ya no existe: el anfitrión se fue de verdad.
+var host_gone := false
+## Cuánto esperar antes de ofrecer el relevo si no se sabe si el anfitrión se fue.
+var offer_after := 15.0
+## Cómo era la partida justo antes del corte.
+var last_roster: Dictionary = {}
+var last_seed := 0
+var last_id := 0
+
+var _link: Dictionary = {}   # {kind: "lan", address, port} o {kind: "relay", url, code}
+var _trying := false
+var _try_time := 0.0
+var _retry_in := 0.0
+var _silence := 0.0
+var _guest_silence: Dictionary = {}
+var _scan_mine := false
+var _own_id := 0
+
+
+func reconnecting() -> bool:
+	return state == State.RECONNECTING
+
+
+## Segundos que llevo intentando volver.
+func reconnect_elapsed() -> float:
+	return RECONNECT_TIME - reconnect_left if state == State.RECONNECTING else 0.0
+
+
+## (Pruebas) Corta mi conexión como si se hubiera caído la red.
+func debug_drop() -> void:
+	if state == State.JOINED:
+		_begin_reconnect()
+
+
+func _drop_peer_only() -> void:
+	if _api != null and _api.multiplayer_peer != null and not (_api.multiplayer_peer is OfflineMultiplayerPeer):
+		_api.multiplayer_peer.close()
+	if _api != null:
+		_api.multiplayer_peer = OfflineMultiplayerPeer.new()
+	_relay = null
+
+
+func _begin_reconnect() -> void:
+	if state != State.JOINED:
+		return
+	if _link.is_empty():
+		_close()
+		roster_changed.emit()
+		ended.emit("host_left")
+		return
+	last_roster = roster.duplicate(true)
+	last_seed = session_seed
+	last_id = _own_id
+	_drop_peer_only()
+	state = State.RECONNECTING
+	roster = {}
+	_known = []
+	_names = {}
+	my_ping = 0
+	_ping_told = 0
+	_silence = 0.0
+	reconnect_left = RECONNECT_TIME
+	_retry_in = 0.6
+	_trying = false
+	host_gone = false
+	roster_changed.emit()
+	link_lost.emit()
+
+
+func _reconnect_tick(delta: float) -> void:
+	reconnect_left -= delta
+	if reconnect_left <= 0.0:
+		_close()
+		_link = {}
+		roster_changed.emit()
+		ended.emit("host_left")
+		return
+	if _trying:
+		_try_time += delta
+		if _try_time > ATTEMPT_TIMEOUT:
+			_attempt_failed("timeout")
+	else:
+		_retry_in -= delta
+		if _retry_in <= 0.0:
+			_attempt()
+
+
+func _attempt_failed(reason: String) -> void:
+	if reason == "sala":
+		host_gone = true   # la sala ya no existe: no es mi red, es que el anfitrión se fue
+	_drop_peer_only()
+	_trying = false
+	_retry_in = RETRY_EVERY
+
+
+func _attempt() -> void:
+	_trying = true
+	_try_time = 0.0
+	if String(_link.get("kind", "")) == "relay":
+		var token := ""
+		if token_provider.is_valid():
+			token = String(await token_provider.call())
+		if state != State.RECONNECTING or not _trying:
+			return
+		var peer := RelayPeer.new()
+		if peer.open(String(_link["url"]), String(_link["code"]), false, version, token) != OK:
+			_attempt_failed("relay_connect")
+			return
+		room_code = String(_link["code"])
+		peer.refused.connect(func(reason: String) -> void: _relay_failed(reason))
+		_relay = peer
+		_api.multiplayer_peer = peer
+		return
+	# Red local: si quien releva al anfitrión ya ha abierto partida, a la suya.
+	if _scanner == null:
+		_scan_mine = scan()
+	var heir := successor_name()
+	for key in games:
+		var g: Dictionary = games[key]
+		if heir != "" and String(g["name"]) == heir and String(g["version"]) == version:
+			_link["address"] = String(g["address"])
+			_link["port"] = int(g["port"])
+	var direct := WebSocketMultiplayerPeer.new()
+	if direct.create_client("ws://%s:%d" % [String(_link["address"]), int(_link["port"])]) != OK:
+		_attempt_failed("connect")
+		return
+	_api.multiplayer_peer = direct
+
+
+## (Anfitrión) Un invitado lleva demasiado sin dar señales: fuera de la lista. Si solo era
+## un corte, volverá a entrar por su cuenta.
+func _drop_silent(id: int) -> void:
+	_guest_silence.erase(id)
+	if not roster.has(id):
+		return
+	roster.erase(id)
+	var ws := _api.multiplayer_peer as WebSocketMultiplayerPeer
+	if ws != null and id in _api.get_peers():
+		ws.disconnect_peer(id)
+	_send_roster()
+
+
+## Quién releva al anfitrión que se cayó: de los que quedaban, el de id más bajo (el mismo para todos; 0 si nadie).
+func successor() -> int:
+	var ids: Array = last_roster.keys().filter(func(id: Variant) -> bool: return int(id) != 1)
+	ids.sort()
+	return int(ids[0]) if not ids.is_empty() else 0
+
+
+func successor_name() -> String:
+	return String((last_roster.get(successor(), {}) as Dictionary).get("name", ""))
+
+
+func last_host_name() -> String:
+	return String((last_roster.get(1, {}) as Dictionary).get("name", "El anfitrión"))
+
+
+## ¿Me toca a mí ofrecerme como anfitrión? (Estoy reconectando, soy el relevo y o bien se
+## sabe que el anfitrión se fue o ya ha pasado un rato sin poder volver.)
+func can_take_over() -> bool:
+	return state == State.RECONNECTING and last_id != 0 and successor() == last_id and (host_gone or reconnect_elapsed() >= offer_after)
+
+
+## Reabro la partida como anfitrión. "" si se pudo empezar; si no, el problema.
+func take_over() -> String:
+	if state != State.RECONNECTING:
+		return "No hay partida que relevar."
+	var link := _link.duplicate()
+	if String(link.get("kind", "")) == "relay":
+		var token := ""
+		if token_provider.is_valid():
+			token = String(await token_provider.call())
+		return host_relay(String(link["url"]), String(link["code"]), token)
+	return host()
+
+## «Conexión perdida. Reconectando… 42 s», o que se espera a ver quién sigue como anfitrión.
+static func reconnect_text(left: float, gone: bool, host_name: String) -> String:
+	if gone:
+		return "%s cerró la partida o se cayó. Esperando a quien siga como anfitrión… %d s" % [host_name, ceili(left)]
+	return "Conexión perdida. Reconectando… %d s" % ceili(left)
+
+
+static func takeover_text(host_name: String) -> String:
+	return "Se perdió a %s. ¿Sigues tú como anfitrión? El grupo se reúne en tu campamento." % host_name
+
+
+static func restored_text(same: bool, host_name: String) -> String:
+	return ("De vuelta en la partida de %s." if same else "%s sigue ahora como anfitrión: estás en su partida.") % host_name

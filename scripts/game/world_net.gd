@@ -56,6 +56,8 @@ func _ready() -> void:
 	add_child(prompt)
 	world.team_report.connect(func(lines: Array) -> void: combat.send_report(lines))
 	session.roster_changed.connect(_on_roster_changed)
+	session.link_lost.connect(_on_link_lost)
+	session.link_restored.connect(_on_link_restored)
 	world.reward_granted.connect(_on_reward_granted)
 	world.skills.skill_used.connect(_on_my_skill_used)
 	world.player.flask_used.connect(_on_my_flask_used)
@@ -74,7 +76,7 @@ func _unlink() -> void:
 			[combat.zone_state_received, _on_zone_state], [combat.event_use_requested, _on_event_use],
 			[combat.boss_event_received, _on_boss_event], [combat.story_received, _on_story], [combat.scene_started, _on_scene_started], [combat.scene_ended, _on_scene_ended],
 			[combat.scene_votes_changed, _on_scene_votes], [combat.scene_watch_changed, _on_scene_watch], [combat.scene_vote_received, _on_scene_vote],
-			[session.roster_changed, _on_roster_changed]]:
+			[session.roster_changed, _on_roster_changed], [session.link_lost, _on_link_lost], [session.link_restored, _on_link_restored]]:
 		if (sig[0] as Signal).is_connected(sig[1]):
 			(sig[0] as Signal).disconnect(sig[1])
 
@@ -105,6 +107,7 @@ func on_zone_changed() -> void:
 	if world.remote_guest:
 		# Entro como invitado: mi gestor pasa a ser el espejo y le doy mi personaje al anfitrión.
 		combat.attend(world.enemies, world.character.to_dict())
+		_attended_key = combat.open_key   # (T272: a qué combate vuelvo si se corta la conexión)
 		world._ensure_markers()   # las barras de vida de los demás (T259)
 		world.zone.events.use_requested.connect(_on_use_requested)
 		_watching = false
@@ -142,6 +145,9 @@ func on_zone_changed() -> void:
 
 func _on_roster_changed() -> void:
 	_warn_levels()
+	if session.reconnecting():
+		_drop_puppets()   # T272: sin conexión no hay copias de nadie; yo me quedo donde estoy
+		return
 	if not session.active():
 		_drop_puppets()
 		if world.remote_guest and world.zone != null and world.zone.id == Ladder.ZONE_ID:
@@ -350,6 +356,7 @@ func _physics_process(_delta: float) -> void:
 			p.global_position = at["pos"]
 			p.face(at["facing"])
 	_process_down(_delta)
+	_reconnect_tick(_delta)
 	_share_lobby(_delta)
 	_share_zone(_delta)
 	_share_story(_delta)
@@ -384,6 +391,17 @@ func _on_reward_granted(member: PartyMember, experience: int, drops: Array) -> v
 
 func _on_combat_changed(key: String) -> void:
 	var host_name := String(session.roster.get(1, {}).get("name", "El anfitrión"))
+	if _resume_key != "":
+		# T272: acabo de volver tras un corte. Si el anfitrión sigue en el combate en el que
+		# estaba, me reengancho sin moverme; si no, lo de siempre.
+		var mine := _resume_key
+		_resume_key = ""
+		_resume_wait = -1.0
+		if key == mine and world.remote_guest:
+			combat.attend(world.enemies, world.character.to_dict())
+			stats["resumed"] = int(stats.get("resumed", 0)) + 1
+			world.ui.hud.flash("De vuelta en la partida, donde estabas.", Color("6fd36b"), 3.0)
+			return
 	if key == "":
 		_declined = ""
 		prompt.cancel()
@@ -407,6 +425,84 @@ func _on_combat_changed(key: String) -> void:
 		_ask_follow(host_name)
 	else:
 		_maybe_follow()
+
+
+# --- Reconectar y relevar al anfitrión (T272) ---
+
+## (Invitado) El combate al que asisto, y al que quiero volver si se corta la conexión.
+var _attended_key := ""
+var _resume_key := ""
+var _resume_wait := -1.0
+var _link_note := 0.0
+var _offered := false
+
+
+## Se cortó la conexión: me quedo donde estoy (mi zona, mi botín en el suelo) mientras la
+## sesión intenta volver.
+func _on_link_lost() -> void:
+	stats["link_lost"] = int(stats.get("link_lost", 0)) + 1
+	_offered = false
+	_resume_key = _attended_key if world.remote_guest else ""
+	_resume_wait = -1.0
+	_link_note = 0.0
+	prompt.cancel()
+	world.ui.log_event("Conexión perdida con la partida. Intentando volver… Lo ganado está guardado.", Color("e0a060"))
+	world.set("_dirty", true)   # que se guarde ya lo que llevo
+
+
+func _on_link_restored(same: bool) -> void:
+	stats["link_restored"] = int(stats.get("link_restored", 0)) + 1
+	if prompt.key == "takeover":
+		prompt.cancel()
+	var host_name := String(session.roster.get(1, {}).get("name", "El anfitrión"))
+	if not same:
+		stats["new_host"] = 1
+	if not world.remote_guest:
+		_resume_key = ""
+		world.ui.hud.flash(NetSession.restored_text(same, host_name), Color("6fd36b"), 3.0)
+		return
+	if not same:
+		_resume_key = ""
+		_go(world.remote_return(), "%s sigue ahora como anfitrión: os reunís en el campamento, con lo ganado." % host_name)
+		return
+	_resume_wait = 4.0   # el anfitrión me dice enseguida si sigue en esta zona
+
+
+func _reconnect_tick(delta: float) -> void:
+	if _resume_wait > 0.0:
+		_resume_wait -= delta
+		if _resume_wait <= 0.0 and _resume_key != "":
+			_resume_key = ""
+			if world.remote_guest:
+				_go(world.remote_return(), "El anfitrión ya no está en esta zona: vuelves a tu campamento.")
+	if not session.reconnecting():
+		return
+	_link_note -= delta
+	if _link_note <= 0.0:
+		_link_note = 1.0
+		world.ui.hud.flash(NetSession.reconnect_text(session.reconnect_left, session.host_gone, session.last_host_name()), Color("e0a060"), 1.3)
+	if not _offered and session.can_take_over():
+		_offered = true
+		stats["offered"] = 1
+		prompt.ask("takeover", NetSession.takeover_text(session.last_host_name()), _take_over, Callable(), "Seguir yo", "Esperar")
+
+
+## Sigo yo como anfitrión: a mi campamento con lo ganado, y reabro la partida para el grupo.
+func _take_over() -> void:
+	if not session.reconnecting():
+		return
+	_resume_key = ""
+	if world.remote_guest:
+		if not world.player.is_alive():
+			world.player.refill()
+			world.ui.hide_death()
+		world.travel_to(world.remote_return(), "waypoint")
+	var problem: String = await session.take_over()
+	if problem != "":
+		world.ui.hud.flash(problem, Color("e0503a"), 4.0)
+		return
+	stats["took_over"] = 1
+	world.ui.hud.flash("Ahora eres el anfitrión. El grupo se reúne contigo aquí: viaja por un waypoint y te seguirán.", Color("6fd36b"), 5.0)
 
 
 # --- Seguir al anfitrión por las zonas de la historia (T266) ---
@@ -1137,7 +1233,8 @@ func _bot_story_tick(town: String) -> void:
 		return
 	var p := world.player
 	var here := world.zone.id
-	if session.is_host():
+	var relieved := _bot_drop and int(stats.get("took_over", 0)) == 1   # (el invitado que relevó al anfitrión se queda en su campamento)
+	if session.is_host() and not relieved:
 		p.invulnerable = true
 		if not _bot_opened and (session.player_count() >= 2 or _bot_time > 10.0):
 			_bot_opened = true
@@ -1147,6 +1244,8 @@ func _bot_story_tick(town: String) -> void:
 		if _bot_opened and not zones.is_empty():
 			var f := _bot_time / _bot_seconds
 			var want: String = zones[0] if f < 0.5 else (zones[zones.size() - 1] if f < 0.8 else town)
+			if _bot_drop:
+				want = zones[0]
 			if here != want:
 				world.travel_to(want, "" if want != town else "waypoint")
 				return
@@ -1184,7 +1283,31 @@ func _bot_story_tick(town: String) -> void:
 		_bot_report["players"] = maxi(int(_bot_report.get("players", 0)), session.player_count())
 		_bot_report["puppets"] = maxi(int(_bot_report.get("puppets", 0)), puppets.size())
 		_bot_report["events"] = maxi(int(_bot_report.get("events", 0)), world.zone.events.events.size())
+		if _bot_drop:
+			# Cuántas veces ha entrado un invitado en mi zona (la segunda, al volver del corte).
+			if puppets.size() > int(_bot_report.get("puppets_now", 0)):
+				_bot_report["puppet_joins"] = int(_bot_report.get("puppet_joins", 0)) + 1
+			_bot_report["puppets_now"] = puppets.size()
 	else:
+		if _bot_drop:
+			_bot_report["host_now"] = session.is_host()
+			_bot_report["reconnecting_seen"] = 1 if session.reconnecting() else int(_bot_report.get("reconnecting_seen", 0))
+			if not _bot_dropped and world.remote_guest and combat.snaps_received > 20 and _bot_time > _bot_seconds * 0.3:
+				_bot_dropped = true
+				_bot_report["drop_zone"] = here
+				_bot_report["snaps_at_drop"] = combat.snaps_received
+				_bot_report["exp_at_drop"] = world.character.experience
+				_bot_report["level_at_drop"] = world.character.level
+				_bot_report["ground_at_drop"] = world.loot.drops.size()
+				session.debug_drop()
+				return
+			if _bot_dropped and int(stats.get("resumed", 0)) >= 1 and not _bot_report.has("zone_after"):
+				_bot_report["zone_after"] = here
+				_bot_report["remote_after"] = world.remote_guest
+				_bot_report["ground_after"] = world.loot.drops.size()
+				_bot_report["back_in"] = snappedf(_bot_time - _bot_seconds * 0.3, 0.1)
+			_bot_report["exp_end"] = world.character.experience
+			_bot_report["level_end"] = world.character.level
 		if prompt.showing():
 			prompt.accept()
 			return   # (acabo de cambiar de zona: lo demás, en el siguiente paso)
@@ -1223,11 +1346,14 @@ func _bot_story_tick(town: String) -> void:
 		out["end_zone"] = here
 		out["town"] = town
 		out["remote"] = world.remote_guest
-		if session.is_host():
+		var as_host := session.is_host() and not (_bot_drop and int(stats.get("took_over", 0)) == 1)
+		if as_host:
 			out["kbps"] = snappedf(combat.bytes_per_second() / 1024.0, 0.1)
 		else:
 			out["snaps"] = combat.snaps_received
-		print("PRUEBA_RED %s %s" % ["anfitrion" if session.is_host() else "invitado", JSON.stringify(out)])
+		print("PRUEBA_RED %s %s" % ["anfitrion" if as_host else "invitado", JSON.stringify(out)])
+		if _bot_drop and as_host:
+			OS.kill(OS.get_process_id())   # el anfitrión se cae de verdad: sin despedirse
 		get_tree().quit()
 
 
@@ -1235,6 +1361,11 @@ func _bot_story_tick(town: String) -> void:
 ## intercambio, el invitado dice que sí, cada uno ofrece un objeto y aceptan; después cada
 ## uno deja un objeto para el otro.
 var _bot_trade := false
+## `historia=reconectar` (T272): como `historia=1`, pero el anfitrión se queda en la primera
+## zona; al invitado se le corta la conexión a media pelea y tiene que volver solo a su
+## sitio; después el anfitrión se cae de verdad (sin despedirse) y el invitado lo releva.
+var _bot_drop := false
+var _bot_dropped := false
 var _bot_trade_item: Item
 var _bot_trade_wired := false
 
@@ -1302,6 +1433,11 @@ func _enter_tree() -> void:
 			_bot_seconds = maxf(5.0, arg.trim_prefix("prueba_red=").to_float())
 		elif arg == "historia=comercio":
 			_bot_trade = true
+		elif arg == "historia=reconectar":
+			_bot_story = true
+			_bot_drop = true
+			_bot_scene = "-"   # (sin escena: aquí se prueba el corte)
+			GameData.net().offer_after = 3.0
 		elif arg == "historia=1":
 			_bot_story = true
 		elif arg == "historia=jefe":

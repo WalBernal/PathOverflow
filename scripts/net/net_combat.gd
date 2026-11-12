@@ -110,6 +110,12 @@ func _on_roster_changed() -> void:
 			attendee_left.emit(id)
 	if session.is_host() and source != null:
 		_open.rpc(zone_key, zone_info)   # quien acaba de entrar se entera de que hay combate abierto
+	if session.reconnecting():
+		# T272: se cortó, pero estoy intentando volver: conservo el espejo (mi zona se queda
+		# como estaba) y olvido qué combate había, para que al volver el anfitrión me lo diga otra vez.
+		open_key = ""
+		player_states = {}
+		return
 	if not session.active():
 		host_end()
 		leave()

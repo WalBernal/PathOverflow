@@ -10,7 +10,7 @@
 #   -RepetidorUrl wss://…: lo mismo, pero por un repetidor que ya está en internet.
 #   -Historia (T266): en vez del banco de oleadas, el anfitrión recorre dos zonas de la historia y vuelve al
 #   campamento, y el invitado le sigue diciendo «Vamos» cada vez.
-param([int]$Segundos = 30, [string]$MalaRed = "", [switch]$Repetidor, [string]$RepetidorUrl = "", [switch]$Historia, [switch]$Jefe, [switch]$Comercio)
+param([int]$Segundos = 30, [string]$MalaRed = "", [switch]$Repetidor, [string]$RepetidorUrl = "", [switch]$Historia, [switch]$Jefe, [switch]$Comercio, [switch]$Reconectar)
 
 $godot = $env:GODOT
 if (-not $godot) {
@@ -29,6 +29,7 @@ if ($MalaRed -ne "") { $hostArgs += "mala_red=$MalaRed" }
 if ($Historia) { $hostArgs += "historia=1" }
 if ($Jefe) { $hostArgs += "historia=jefe" }
 if ($Comercio) { $hostArgs += "historia=comercio" }
+if ($Reconectar) { $hostArgs = $comun + @("red=anfitrion", "prueba_red=$($Segundos - 14)", "historia=reconectar") }   # se cae antes de que acabe el invitado
 $relay = $null
 $relayArgs = @()
 if ($Repetidor) {
@@ -48,6 +49,7 @@ $guestArgs = $comun + @("red=invitado", "prueba_red=$Segundos") + $relayArgs
 if ($Historia) { $guestArgs += "historia=1" }
 if ($Jefe) { $guestArgs += "historia=jefe" }
 if ($Comercio) { $guestArgs += "historia=comercio" }
+if ($Reconectar) { $guestArgs += "historia=reconectar" }
 #   # empieza 3 s después: ve irse al anfitrión
 $hostLog = Join-Path $out "dos_anfitrion.txt"
 $guestLog = Join-Path $out "dos_invitado.txt"
@@ -56,7 +58,7 @@ Start-Sleep -Seconds 3   # el anfitrión abre la partida antes de que el invitad
 $g = Start-Process $godot -ArgumentList $guestArgs -NoNewWindow -PassThru -RedirectStandardOutput $guestLog -RedirectStandardError "$guestLog.err"
 $limit = ($Segundos + 45) * 1000
 if (-not $h.WaitForExit($limit)) { $h.Kill() }
-if (-not $g.WaitForExit(15000)) { $g.Kill() }
+if (-not $g.WaitForExit($(if ($Reconectar) { 45000 } else { 15000 }))) { $g.Kill() }
 if ($relay -and -not $relay.HasExited) { $relay.Kill() }
 
 function Leer($log, $quien) {
@@ -69,7 +71,24 @@ $i = Leer $guestLog "invitado"
 $fallos = @()
 if (-not $a) { $fallos += "el anfitrión no terminó la prueba" }
 if (-not $i) { $fallos += "el invitado no terminó la prueba" }
-if ($a -and $i -and $Comercio) {
+if ($a -and $i -and $Reconectar) {
+	# T272: al invitado se le corta la conexión y vuelve solo a su sitio; luego el anfitrión se cae y el invitado lo releva.
+	Write-Host ("anfitrion: {0} jugadores, zona {1}, el invitado entro en su zona {2} vez/veces, {3} premios enviados" -f $a.players, (@($a.zones) -join "+"), $a.puppet_joins, $a.rewards_sent)
+	Write-Host ("invitado:  cortes {0}, vueltas {1}, reenganchado {2}; cayo en {3} y volvio en {4} (de invitado: {5}) a los {6} s; instantaneas {7} -> {8}; nivel {9} -> {10}, exp {11} -> {12}; objetos en el suelo {13} -> {14}" -f `
+		$i.link_lost, $i.link_restored, $i.resumed, $i.drop_zone, $i.zone_after, $i.remote_after, $i.back_in, $i.snaps_at_drop, $i.snaps, $i.level_at_drop, $i.level_end, $i.exp_at_drop, $i.exp_end, $i.ground_at_drop, $i.ground_after)
+	Write-Host ("relevo: se le ofrecio {0}, lo tomo {1}, es anfitrion {2}, acaba en {3} (su campamento: {4})" -f $i.offered, $i.took_over, $i.host_now, $i.end_zone, $i.town)
+	if ($a.players -ne 2 -or @($a.zones).Count -lt 1) { $fallos += "el anfitrion no tuvo al invitado en una zona de la historia" }
+	if ($i.link_lost -lt 2) { $fallos += "el invitado no noto los dos cortes (el suyo y la caida del anfitrion): $($i.link_lost)" }
+	if ($i.link_restored -ne 1 -or $i.resumed -ne 1) { $fallos += "el invitado no volvio a engancharse a la partida tras su corte (vueltas $($i.link_restored), reenganchado $($i.resumed))" }
+	if (-not $i.drop_zone -or $i.zone_after -ne $i.drop_zone -or -not $i.remote_after) { $fallos += "el invitado no volvio a su sitio (cayo en $($i.drop_zone), volvio en $($i.zone_after))" }
+	if ($i.back_in -gt 60) { $fallos += "el invitado tardo mas de un minuto en volver ($($i.back_in) s)" }
+	if ($a.puppet_joins -lt 2) { $fallos += "el anfitrion no vio volver al invitado a su zona ($($a.puppet_joins) entradas)" }
+	if ($i.snaps -le $i.snaps_at_drop + 10) { $fallos += "tras volver, al invitado no le siguio llegando el combate ($($i.snaps_at_drop) -> $($i.snaps) instantaneas)" }
+	if ($i.ground_after -lt $i.ground_at_drop) { $fallos += "el invitado perdio botin del suelo con el corte ($($i.ground_at_drop) -> $($i.ground_after))" }
+	if ($i.level_end -lt $i.level_at_drop -or ($i.level_end -eq $i.level_at_drop -and $i.exp_end -lt $i.exp_at_drop)) { $fallos += "el invitado perdio experiencia" }
+	if ($i.offered -ne 1 -or $i.took_over -ne 1 -or -not $i.host_now) { $fallos += "al caer el anfitrion, el invitado no lo relevo (ofrecido $($i.offered), tomado $($i.took_over), anfitrion $($i.host_now))" }
+	if ($i.end_zone -ne $i.town) { $fallos += "tras el relevo el invitado no esta en su campamento ($($i.end_zone))" }
+} elseif ($a -and $i -and $Comercio) {
 	# T270: un intercambio en el campamento y un objeto dejado para el otro.
 	Write-Host ("anfitrion: {0} jugadores, ventana vista: {1}, intercambios: {2}, dio '{3}' y recibio '{4}' (en su bolsa: {5}; lo dado ya no esta: {6}), regalo recibido: {7} ('{8}'), objetos en su suelo: {9}" -f `
 		$a.players, $a.panel_seen, $a.trade_done, $a.gave, $a.got, $a.got_in_bag, $a.gave_gone, $a.gift_got, $a.gift_name, $a.ground)
@@ -160,5 +179,5 @@ if ($fallos.Count -gt 0) {
 	$fallos | ForEach-Object { Write-Host "  $_" }
 	exit 1
 }
-Write-Host $(if ($Comercio) { "OK: dos juegos, un intercambio y dos regalos." } elseif ($Jefe) { "OK: dos juegos, un jefe." } elseif ($Historia) { "OK: dos juegos, de zona en zona." } else { "OK: dos juegos, un combate." })
+Write-Host $(if ($Reconectar) { "OK: dos juegos, un corte con vuelta y un relevo de anfitrion." } elseif ($Comercio) { "OK: dos juegos, un intercambio y dos regalos." } elseif ($Jefe) { "OK: dos juegos, un jefe." } elseif ($Historia) { "OK: dos juegos, de zona en zona." } else { "OK: dos juegos, un combate." })
 exit 0

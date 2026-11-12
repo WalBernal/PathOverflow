@@ -226,6 +226,33 @@ chequeo «dos_comercio»): un intercambio hecho una vez en cada juego y un regal
 
 Lo que **no** hace: no se intercambian tokens ni materiales de crafteo, solo objetos de la bolsa; no hay historial.
 
+## Reconectar y relevar al anfitrión (T272, `NetSession`)
+
+**Detectar el corte.** El invitado: su conexión se cierra, o lleva `LINK_TIMEOUT` (10 s) sin respuesta a sus pings (cada
+2 s), o el anfitrión le manda una lista de jugadores en la que ya no está. El anfitrión: un invitado lleva
+`GUEST_TIMEOUT` (15 s) sin mandar pings y lo quita. Un fotograma largo (cargar una zona) no cuenta como silencio.
+
+**Volver.** `State.RECONNECTING` durante `RECONNECT_TIME` (60 s): un intento cada 3 s a la misma dirección (wifi) o a la
+misma sala del repetidor (pidiendo otra vez la sesión de la cuenta con `token_provider`). `active()` es falso y la lista
+de jugadores está vacía, pero `NetCombat` conserva el espejo y `WorldNet` no saca al invitado de su zona. Al entrar,
+`link_restored(same)`: `same` si la semilla de la partida es la de antes. El anfitrión vuelve a anunciar su combate
+(`_open`); si es el mismo en el que estaba (`_attended_key`), `combat.attend` otra vez y sigue en su sitio (para el
+anfitrión es un invitado nuevo, con otro id y otro títere). Si en 4 s no lo anuncia, a su campamento.
+
+**Relevo.** `successor()`: de la lista de justo antes del corte, el invitado de id más bajo (los ids los reparte la
+conexión, así que no es «el más antiguo», pero es el mismo para todos). `can_take_over()` cuando el repetidor contesta
+«sala» (ya no existe: `host_gone`) o pasan `offer_after` (15 s). `take_over()`: `host_relay` con el mismo código, o
+`host()` en la wifi (los demás buscan en los anuncios una partida con el nombre del relevo). Semilla nueva: para los
+demás es `link_restored(false)` y vuelven a su campamento.
+
+**Cerrar a propósito.** `leave()` del anfitrión manda `_bye` y cierra la conexión 0,4 s después, para que salga.
+
+**Repetidor.** Señal de vida `{"t":"vivo"}` cada 3 s (`RelayPeer`); `staleMs` (8 s) de silencio para que una cuenta que
+vuelve sustituya a su conexión anterior o para que otro reabra la sala de un anfitrión colgado que mandaba señales.
+
+Lo que **no** hace: lo repartido durante el corte no se recupera; no se retoma la zona tras un relevo; un solo candidato
+a relevo; el anfitrión no «reconecta» (si se le cae la red, para los demás se cayó).
+
 ## Lo que todavía no viaja
 
 - Las invocaciones se simulan en cada juego por separado: las de verdad pelean en el anfitrión y las copias de los

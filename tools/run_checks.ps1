@@ -73,5 +73,11 @@ $ok = $LASTEXITCODE -eq 0
 if (-not $ok) { $failed = $true }
 Write-Host ("[{0}] dos_comercio" -f $(if ($ok) { "OK" } else { "FALLA" }))
 if (-not $ok) { Get-Content (Join-Path $out "dos_comercio.txt") -Encoding utf8 | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" } }
+# Y reconectar (T272): al invitado se le corta la conexión y vuelve a su sitio; luego el anfitrión se cae y el invitado lo releva.
+& powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "prueba_dos_juegos.ps1") -Segundos 44 -Reconectar > (Join-Path $out "dos_reconectar.txt") 2>&1
+$ok = $LASTEXITCODE -eq 0
+if (-not $ok) { $failed = $true }
+Write-Host ("[{0}] dos_reconectar" -f $(if ($ok) { "OK" } else { "FALLA" }))
+if (-not $ok) { Get-Content (Join-Path $out "dos_reconectar.txt") -Encoding utf8 | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" } }
 if ($failed) { exit 1 }
 exit 0
