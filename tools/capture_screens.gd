@@ -3834,7 +3834,8 @@ func _capture_friends() -> void:
 	GameSettings.set_value("interface", "scale", 1.4)
 	var server := FakeCloud.new()
 	var people := {}
-	for who in [["Maven", "Campamento", ""], ["Lain", "Incidente, oleada 12", "KERNEL-42"], ["Kernel Sanders", "Sótano de Legacy", ""], ["Null Pointer", "", ""]]:
+	for who in [["Maven", "Campamento", ""], ["Lain", "Incidente, oleada 12", "KERNEL-42"], ["Kernel Sanders", "Sótano de Legacy", ""], ["Null Pointer", "", ""],
+			["Segfault", "Campamento", ""], ["Becario", "", ""]]:
 		var cc := CloudClient.new(null, FakeCloud.URL, FakeCloud.KEY)
 		cc.transport = server.handle
 		cc.session_path = "user://captura_amigos_%d.dat" % people.size()
@@ -3847,7 +3848,15 @@ func _capture_friends() -> void:
 	var my_code: String = (await me.my_code())["code"]
 	for other in ["Lain", "Kernel Sanders", "Null Pointer"]:
 		await (people[other] as Friends).add(my_code)
+	await me.beat()
+	for req in me.requests.duplicate():
+		await me.answer(String(req["id"]), true)
 	await (people["Null Pointer"] as Friends).beat(false)   # desconectado
+	# Una solicitud por contestar y otra enviada.
+	await (people["Segfault"] as Friends).beat()
+	await (people["Segfault"] as Friends).add("Maven")
+	await (people["Becario"] as Friends).beat()
+	await me.add("Becario")
 	await me.beat()
 	var bad := 0
 	for device in [["pc", Vector2i(1600, 900), false], ["tactil", Vector2i(2400, 1080), true]]:
@@ -3866,7 +3875,7 @@ func _capture_friends() -> void:
 		menu.add_child(party)
 		await _wait(0.6)
 		var texts: Array = party.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
-		var ok: bool = view.grow(1.0).encloses(party.panel_rect()) and texts.has("AMIGOS · 2 conectados")
+		var ok: bool = view.grow(1.0).encloses(party.panel_rect()) and texts.has("AMIGOS · 1 solicitud")
 		bad += 0 if ok else 1
 		print("amigos · %s · jugar con alguien: %s" % [tag, "cabe, con el botón de amigos" if ok else "FALLA"])
 		_save("264_jugar_" + tag)
@@ -3875,9 +3884,10 @@ func _capture_friends() -> void:
 		texts = panel.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
 		var labels: Array = panel.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
 		ok = view.grow(1.0).encloses(panel.panel_rect()) and texts.has("Unirse") and texts.count("Invitar") == 2 and labels.has("Incidente, oleada 12") \
-			and labels.has("desconectado") and labels.has(Friends.format_code(my_code)) and panel.subtitle == "3 amigos · 2 conectados"
+			and labels.has("desconectado") and labels.has(Friends.format_code(my_code)) and panel.subtitle == "3 amigos · 2 conectados · 1 solicitud" \
+			and texts.has("Aceptar") and texts.has("Rechazar") and texts.has("Retirar") and labels.has("Segfault")
 		bad += 0 if ok else 1
-		print("amigos · %s · ventana: %s" % [tag, "cabe; mi código, quién juega y en qué, unirse e invitar" if ok else "FALLA"])
+		print("amigos · %s · ventana: %s" % [tag, "cabe; mi código, quién me lo pide, quién juega y en qué, unirse e invitar" if ok else "FALLA"])
 		_save("264_amigos_" + tag)
 		panel.close()
 		party.close()
@@ -3891,6 +3901,13 @@ func _capture_friends() -> void:
 		bad += 0 if ok else 1
 		print("amigos · %s · invitación: %s" % [tag, "cabe arriba, con Unirse y Ahora no" if ok else "FALLA"])
 		_save("264_invitacion_" + tag)
+		card.dismiss()
+		card.show_request({"id": "x", "name": "Segfault"})
+		await _wait(0.4)
+		ok = card.showing() and view.grow(1.0).encloses(card._card.get_global_rect())
+		bad += 0 if ok else 1
+		print("amigos · %s · solicitud: %s" % [tag, "cabe arriba, con Aceptar y Ahora no" if ok else "FALLA"])
+		_save("264_solicitud_" + tag)
 		menu.queue_free()
 		_current = null
 		await _wait(0.5)

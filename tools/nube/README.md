@@ -13,9 +13,10 @@ La decisión y sus porqués están en `docs/cuentas_propuesta.md`; lo que se gua
    - la función `borrar_mi_cuenta()`, que usa el botón «Borrar mi cuenta…» del juego.
 3. **SQL Editor**: ejecutar `clasificacion.sql` (después de `esquema.sql`). Crea `perfiles` (el nombre público de cada cuenta),
    `marcas` (la mejor de cada cuenta por tabla y clase, con lo imposible rechazado), la vista `clasificacion` y la función `puesto()`.
-   **SQL Editor**: ejecutar `amigos.sql` (después de los dos anteriores). Crea `codigos_amigo`, `amistades`, `presencia` e
-   `invitaciones`, cerradas a todo acceso directo, y las funciones `amigo_codigo`, `amigo_agregar`, `amigo_quitar`,
-   `amigo_bloquear`, `amigo_invitar` y `amigos_latido`, que son lo único que usa el juego. Sin él, la ventana «Amigos»
+   **SQL Editor**: ejecutar `amigos.sql` (después de los dos anteriores). Crea `codigos_amigo`, `amistades`, `solicitudes`,
+   `presencia` e `invitaciones`, cerradas a todo acceso directo, y las funciones `amigo_codigo`, `amigo_agregar` (pedir
+   amistad con el código), `amigo_agregar_nombre` (con el nombre del personaje), `amigo_responder` (aceptar o rechazar),
+   `amigo_quitar`, `amigo_bloquear`, `amigo_invitar` y `amigos_latido`, que son lo único que usa el juego. Sin él, la ventana «Amigos»
    dice que aún no están activados y todo lo demás funciona igual. Ejecutado en el proyecto el 11-11-2026. Comprobarlo:
    `godot --headless --path . -s tools/prueba_amigos.gd` (no crea cuentas; usa la sesión guardada del juego si la hay).
 4. **Authentication → Sign In / Providers → Email**: «Confirm email» desactivado mientras no haya un servicio de

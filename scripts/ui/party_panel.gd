@@ -352,7 +352,7 @@ func _send_invite() -> void:
 
 
 func _friends_button() -> Button:
-	return _big(Friends.button_text(friends.online_count()), open_friends, false)
+	return _big(Friends.button_text(friends.online_count(), friends.requests.size()), open_friends, false)
 
 
 func _game_row(g: Dictionary) -> PanelContainer:

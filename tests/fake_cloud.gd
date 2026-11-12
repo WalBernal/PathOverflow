@@ -144,7 +144,7 @@ func handle(method: int, url: String, headers: PackedStringArray, body: String) 
 					ahead += 1
 			return _reply(200, ahead + 1)
 		"/rest/v1/rpc/amigo_codigo", "/rest/v1/rpc/amigo_agregar", "/rest/v1/rpc/amigo_quitar", "/rest/v1/rpc/amigo_bloquear", \
-		"/rest/v1/rpc/amigo_invitar", "/rest/v1/rpc/amigos_latido":
+		"/rest/v1/rpc/amigo_invitar", "/rest/v1/rpc/amigos_latido", "/rest/v1/rpc/amigo_agregar_nombre", "/rest/v1/rpc/amigo_responder":
 			if who == "":
 				return _reply(401, {"code": "PGRST301", "message": "JWT expired"})
 			if not friends_installed:
@@ -231,24 +231,40 @@ func _friends(function: String, me: String, data: Dictionary) -> Variant:
 			for uid in friend_codes:
 				if friend_codes[uid] == wanted:
 					other = String(uid)
-			if other == "" or links.get(other + "|" + me, false) == true:
+			if other == "":
 				return "no_existe"
-			if other == me:
-				return "tu"
-			if links.get(me + "|" + other, true) == false and links.get(other + "|" + me, true) == false:
-				return "ya"
-			links[me + "|" + other] = false
-			links[other + "|" + me] = false
-			return "ok"
+			return _friend_request(me, other)
+		"amigo_agregar_nombre":
+			var wanted_name := String(data.get("p_nombre", "")).strip_edges().to_lower()
+			var found := {}
+			for uid in presence:
+				if String(presence[uid]["nombre"]).to_lower() == wanted_name and uid != me:
+					found[uid] = true
+			for uid in profiles:
+				if String(profiles[uid]).to_lower() == wanted_name and uid != me:
+					found[uid] = true
+			if wanted_name.length() < 2 or found.is_empty():
+				return "no_existe"
+			if found.size() > 1:
+				return "varios"
+			return _friend_request(me, String(found.keys()[0]))
+		"amigo_responder":
+			if not asks.has(other + "|" + me):
+				return "no_existe"
+			asks.erase(other + "|" + me)
+			if not bool(data.get("p_aceptar", false)):
+				return "rechazada"
+			return _make_friends(me, other)
 		"amigo_quitar":
 			for key in [me + "|" + other, other + "|" + me]:
 				if links.get(key, true) == false:
 					links.erase(key)
 			invites.erase(me + "|" + other)
 			invites.erase(other + "|" + me)
+			asks.erase(me + "|" + other)
 			return null
 		"amigo_bloquear":
-			if not links.has(me + "|" + other) and not links.has(other + "|" + me):
+			if not links.has(me + "|" + other) and not links.has(other + "|" + me) and not asks.has(me + "|" + other) and not asks.has(other + "|" + me):
 				return null
 			if bool(data.get("p_bloquear", true)):
 				if links.get(other + "|" + me, true) == false:
@@ -256,6 +272,8 @@ func _friends(function: String, me: String, data: Dictionary) -> Variant:
 				links[me + "|" + other] = true
 				invites.erase(me + "|" + other)
 				invites.erase(other + "|" + me)
+				asks.erase(me + "|" + other)
+				asks.erase(other + "|" + me)
 			elif links.get(me + "|" + other, false) == true:
 				links.erase(me + "|" + other)
 			return null
@@ -267,7 +285,13 @@ func _friends(function: String, me: String, data: Dictionary) -> Variant:
 		"amigos_latido":
 			presence[me] = {"nombre": String(data.get("p_nombre", "")), "estado": String(data.get("p_estado", "")), "sala": String(data.get("p_sala", "")),
 				"version": String(data.get("p_version", "")), "t": now if bool(data.get("p_conectado", true)) else now - 3600.0}
-			var out := {"amigos": [], "bloqueados": [], "invitaciones": []}
+			var out := {"amigos": [], "bloqueados": [], "invitaciones": [], "solicitudes": [], "enviadas": []}
+			for key in asks:
+				var ask: PackedStringArray = String(key).split("|")
+				if ask[1] == me:
+					out["solicitudes"].append({"id": ask[0], "nombre": _friend_name(ask[0])})
+				elif ask[0] == me:
+					out["enviadas"].append({"id": ask[1], "nombre": _friend_name(ask[1])})
 			for key in links:
 				var pair: PackedStringArray = String(key).split("|")
 				if pair[0] != me:
@@ -285,6 +309,34 @@ func _friends(function: String, me: String, data: Dictionary) -> Variant:
 					out["invitaciones"].append({"id": pair[0], "nombre": _friend_name(pair[0]), "sala": invites[key]["sala"]})
 			return out
 	return null
+
+
+var asks := {}             # "de|para" → true: solicitudes de amistad sin contestar
+
+
+func _friend_request(me: String, other: String) -> String:
+	if other == me:
+		return "tu"
+	if _are_friends(me, other):
+		return "ya"
+	if links.get(other + "|" + me, false) == true:
+		return "enviada"   # me tiene bloqueado: no se manda nada y no se nota
+	if asks.has(other + "|" + me):
+		return _make_friends(me, other)
+	if asks.has(me + "|" + other):
+		return "pendiente"
+	if links.get(me + "|" + other, false) == true:
+		links.erase(me + "|" + other)
+	asks[me + "|" + other] = true
+	return "enviada"
+
+
+func _make_friends(a: String, b: String) -> String:
+	asks.erase(a + "|" + b)
+	asks.erase(b + "|" + a)
+	links[a + "|" + b] = false
+	links[b + "|" + a] = false
+	return "ok"
 
 
 func _are_friends(a: String, b: String) -> bool:

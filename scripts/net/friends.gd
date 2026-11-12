@@ -17,19 +17,28 @@ extends RefCounted
 signal changed
 ## Un amigo me invita a su partida: {id, name, room}. Una vez por invitación.
 signal invited(invitation: Dictionary)
+## Alguien quiere ser mi amigo: {id, name}. Una vez por solicitud.
+signal requested(request: Dictionary)
 
 const CODE_LENGTH := 8
 const CODE_LETTERS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 ## Segundos entre latidos.
 const BEAT := 30.0
 const RESULTS := {
-	"ok": "Añadido. Ya os veis en la lista.",
+	"enviada": "Solicitud enviada. Seréis amigos cuando la acepte.",
+	"ok": "Ya sois amigos: os veis en la lista.",
 	"ya": "Ya erais amigos. La base de datos lo confirma.",
-	"tu": "Ese es tu propio código. Hacerse amigo de uno mismo está bien, pero no cuenta.",
+	"tu": "Ese eres tú. Hacerse amigo de uno mismo está bien, pero no cuenta.",
+	"pendiente": "Ya le mandaste una solicitud. Falta que la acepte.",
+	"muchas": "Tienes demasiadas solicitudes sin contestar (30). Retira alguna antes de mandar más.",
 	"lleno": "No caben más amigos (100). Alguno de los dos tendrá que hacer limpieza.",
-	"no_existe": "No hay nadie con ese código. Revísalo: son 8 letras y números, como K7QM-2XRT.",
+	"no_existe": "No encuentro a nadie con ese código ni con ese nombre de personaje. Revísalo: el código son 8 letras y números, como K7QM-2XRT.",
+	"varios": "Hay más de una cuenta con ese nombre de personaje. Pídele su código de amigo.",
+	"rechazada": "Solicitud rechazada. No se le avisa.",
 	"sin_activar": "Los amigos todavía no están activados en la nube de esta versión.",
 }
+## Lo que cuenta como que la petición salió bien.
+const SENT := ["enviada", "ok"]
 
 var cloud: CloudClient
 ## Qué estoy haciendo: func() -> {name, text, room}. `room` es el código de mi partida por
@@ -39,6 +48,8 @@ var version := ""
 var friends: Array = []       # [{id, name, online, text, room, version}]
 var blocked: Array = []       # [{id, name}]
 var invitations: Array = []   # [{id, name, room}]
+var requests: Array = []      # solicitudes de amistad que me han mandado: [{id, name}]
+var sent: Array = []          # las que he mandado yo y siguen sin contestar: [{id, name}]
 var code := ""
 ## "" o por qué no se pudo traer la lista (para enseñarlo).
 var problem := ""
@@ -47,6 +58,7 @@ var loaded := false
 static var suspended := false
 
 var _seen := {}       # "id|sala" de las invitaciones ya avisadas
+var _seen_requests := {}   # id de las solicitudes de amistad ya avisadas
 var _busy := false
 var _was_signed := false
 
@@ -71,10 +83,13 @@ func _on_session_changed() -> void:
 	friends = []
 	blocked = []
 	invitations = []
+	requests = []
+	sent = []
 	code = ""
 	problem = ""
 	loaded = false
 	_seen.clear()
+	_seen_requests.clear()
 	changed.emit()
 
 
@@ -115,6 +130,15 @@ func beat(online := true) -> Dictionary:
 		if not _seen.has(key):
 			invited.emit(inv)
 	_seen = current
+	var person := func(d: Dictionary) -> Dictionary: return {"id": String(d.get("id", "")), "name": String(d.get("nombre", "?"))}
+	requests = _rows(json.get("solicitudes"), person)
+	sent = _rows(json.get("enviadas"), person)
+	var asking := {}
+	for req in requests:
+		asking[req["id"]] = true
+		if not _seen_requests.has(req["id"]):
+			requested.emit(req)
+	_seen_requests = asking
 	changed.emit()
 	return {"ok": true}
 
@@ -130,21 +154,41 @@ func my_code(renew := false) -> Dictionary:
 	return {"ok": true, "code": code}
 
 
-## Añade a quien tiene ese código. {ok, message} (el mensaje se enseña tal cual).
-func add(friend_code: String) -> Dictionary:
-	var clean := normalize_code(friend_code)
-	if not valid_code(clean):
-		return {"ok": false, "error": "no_existe", "message": RESULTS["no_existe"]}
-	var r: Dictionary = await _call("amigo_agregar", {"p_codigo": clean})
+## Manda una solicitud de amistad a quien tiene ese código de amigo o, si no es un
+## código, a quien juega con ese nombre de personaje. {ok, result, message} (el mensaje
+## se enseña tal cual). Seréis amigos cuando la acepte.
+func add(text: String) -> Dictionary:
+	var clean := normalize_code(text)
+	var result := "no_existe"
+	if looks_like_code(text):
+		var r: Dictionary = await _call("amigo_agregar", {"p_codigo": clean})
+		if not r["ok"]:
+			return r
+		result = String(r["json"]) if r["json"] != null else ""
+	if result == "no_existe" and valid_name(text):
+		var r: Dictionary = await _call("amigo_agregar_nombre", {"p_nombre": text.strip_edges()})
+		if not r["ok"]:
+			return r
+		result = String(r["json"]) if r["json"] != null else ""
+	if not result in SENT:
+		return {"ok": false, "error": result, "message": String(RESULTS.get(result, CloudClient.ERRORS["servidor"]))}
+	await beat()
+	return {"ok": true, "result": result, "message": RESULTS[result]}
+
+
+## Acepta o rechaza la solicitud de amistad de esa cuenta. {ok, message}.
+func answer(id: String, accept: bool) -> Dictionary:
+	var r: Dictionary = await _call("amigo_responder", {"p_id": id, "p_aceptar": accept})
 	if not r["ok"]:
 		return r
 	var result := String(r["json"]) if r["json"] != null else ""
-	if result != "ok":
-		return {"ok": false, "error": result, "message": String(RESULTS.get(result, CloudClient.ERRORS["servidor"]))}
 	await beat()
-	return {"ok": true, "message": RESULTS["ok"]}
+	if not result in ["ok", "rechazada"]:
+		return {"ok": false, "error": result, "message": String(RESULTS.get(result, CloudClient.ERRORS["servidor"]))}
+	return {"ok": true, "result": result, "message": RESULTS[result]}
 
 
+## Quita a un amigo (o retira la solicitud que le mandé).
 func remove(id: String) -> Dictionary:
 	return await _change("amigo_quitar", {"p_id": id})
 
@@ -219,6 +263,19 @@ static func valid_code(clean: String) -> bool:
 	return clean.length() == CODE_LENGTH and normalize_code(clean) == clean
 
 
+## ¿Lo escrito puede ser un código de amigo? (8 letras y cifras de las que valen, con o
+## sin guion o espacios en medio, y nada más.)
+static func looks_like_code(text: String) -> bool:
+	var bare := text.strip_edges().to_upper().replace("-", "").replace(" ", "")
+	return valid_code(bare)
+
+
+## ¿Lo escrito puede ser un nombre de personaje? (De 2 a 24 caracteres.)
+static func valid_name(text: String) -> bool:
+	var clean := text.strip_edges()
+	return clean.length() >= 2 and clean.length() <= 24
+
+
 ## Como se enseña y se dicta: «K7QM-2XRT».
 static func format_code(clean: String) -> String:
 	return clean if clean.length() != CODE_LENGTH else clean.left(4) + "-" + clean.substr(4)
@@ -247,8 +304,10 @@ static func can_join(f: Dictionary, my_version: String) -> bool:
 	return bool(f.get("online", false)) and String(f.get("room", "")) != "" and String(f.get("version", "")) == my_version
 
 
-## «2 amigos conectados», «1 amigo conectado», «Amigos».
-static func button_text(online: int) -> String:
+## «AMIGOS», «AMIGOS · 2 conectados», «AMIGOS · 1 solicitud» (las solicitudes mandan).
+static func button_text(online: int, asking := 0) -> String:
+	if asking > 0:
+		return "AMIGOS · %d solicitud%s" % [asking, "" if asking == 1 else "es"]
 	if online <= 0:
 		return "AMIGOS"
 	return "AMIGOS · %d conectado%s" % [online, "" if online == 1 else "s"]

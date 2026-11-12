@@ -82,21 +82,21 @@ func refresh() -> void:
 		subtitle = ""
 		_box.add_child(_note("Para tener amigos entra con tu cuenta (Cuenta, en la lista de personajes)."))
 		return
-	subtitle = summary(friends.friends)
+	subtitle = summary(friends.friends, friends.requests.size())
 	_box.add_child(_code_card())
 	# Añadir con el código de otro.
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	_code = LineEdit.new()
-	_code.placeholder_text = "Código de tu amigo (p. ej. K7QM-2XRT)"
+	_code.placeholder_text = "Código o nombre de personaje"
 	_code.text = keep
-	_code.max_length = 16
+	_code.max_length = 24
 	_code.custom_minimum_size.y = 52
 	_code.add_theme_font_size_override("font_size", 20)
 	_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_code.text_submitted.connect(func(_t: String) -> void: add_friend())
 	row.add_child(_code)
-	var go := UiStyle.button("Añadir", add_friend, 130)
+	var go := UiStyle.button("Pedir amistad", add_friend, 170)
 	go.custom_minimum_size.y = 52
 	row.add_child(go)
 	_box.add_child(row)
@@ -105,6 +105,11 @@ func refresh() -> void:
 	_status.custom_minimum_size.x = WIDTH
 	_status.visible = _message != ""
 	_box.add_child(_status)
+	# Quién quiere ser mi amigo: aceptar o rechazar.
+	if not friends.requests.is_empty():
+		_box.add_child(UiStyle.section_header("Quieren ser tus amigos"))
+		for req in friends.requests:
+			_box.add_child(_request_row(req))
 	# La lista.
 	_box.add_child(UiStyle.section_header("Tus amigos"))
 	if friends.problem != "":
@@ -112,11 +117,16 @@ func refresh() -> void:
 	elif not friends.loaded:
 		_box.add_child(_note("Preguntando a la nube quién anda por ahí…"))
 	elif friends.friends.is_empty():
-		_box.add_child(_note("Todavía nadie. Dale tu código a alguien, o escribe el suyo arriba: con que lo haga uno de los dos, ya os veis."))
+		_box.add_child(_note("Todavía nadie. Escribe arriba el código de alguien o el nombre de su personaje: le llega una solicitud y, si la acepta, ya os veis."))
 	for f in friends.friends:
 		_box.add_child(_friend_row(f))
 	if friends.loaded and not friends.friends.is_empty():
 		_box.add_child(_note("Solo tus amigos ven si estás conectado y en qué andas."))
+	# Las solicitudes que mandé y siguen sin contestar.
+	if not friends.sent.is_empty():
+		_box.add_child(UiStyle.section_header("Solicitudes enviadas"))
+		for s in friends.sent:
+			_box.add_child(_sent_row(s))
 	if not friends.blocked.is_empty():
 		var toggle := UiStyle.button(("Ocultar bloqueados" if _show_blocked else "Bloqueados (%d)" % friends.blocked.size()), func() -> void:
 			_show_blocked = not _show_blocked
@@ -128,12 +138,13 @@ func refresh() -> void:
 				_box.add_child(_blocked_row(b))
 
 
-## «3 amigos · 1 conectado».
-static func summary(list: Array) -> String:
+## «3 amigos · 1 conectado», y si hay solicitudes sin contestar, «· 2 solicitudes».
+static func summary(list: Array, asking := 0) -> String:
+	var tail := "" if asking <= 0 else " · %d solicitud%s" % [asking, "" if asking == 1 else "es"]
 	if list.is_empty():
-		return "Sin amigos todavía"
+		return "Sin amigos todavía" + tail
 	var online := list.filter(func(f: Dictionary) -> bool: return bool(f.get("online", false))).size()
-	return "%d amigo%s · %d conectado%s" % [list.size(), "" if list.size() == 1 else "s", online, "" if online == 1 else "s"]
+	return "%d amigo%s · %d conectado%s%s" % [list.size(), "" if list.size() == 1 else "s", online, "" if online == 1 else "s", tail]
 
 
 ## Mi código, grande, con «Copiar» y «Cambiar».
@@ -208,6 +219,56 @@ func _friend_row(f: Dictionary) -> PanelContainer:
 	return card
 
 
+## Una solicitud recibida: quién, «Aceptar», «Rechazar» y, en «⋯», bloquear.
+func _request_row(req: Dictionary) -> PanelContainer:
+	var id := String(req["id"])
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UiStyle.inset_style(UiStyle.WARN))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	card.add_child(row)
+	var name_label := UiStyle.label(String(req["name"]), 18, UiStyle.TEXT)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(name_label)
+	var yes := UiStyle.button("Aceptar", func() -> void: answer(id, true), 116)
+	TouchPointer.gold(yes)
+	_row_button(row, yes)
+	_row_button(row, UiStyle.button("Rechazar", func() -> void: answer(id, false), 116))
+	var block := UiStyle.button("Bloquear", func() -> void: _do(friends.block.bind(id, true), "%s bloqueado: no puede volver a pedírtelo." % String(req["name"])), 116)
+	_row_button(row, block)
+	return card
+
+
+## Una solicitud enviada, con «Retirar».
+func _sent_row(s: Dictionary) -> PanelContainer:
+	var id := String(s["id"])
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UiStyle.inset_style(UiStyle.BORDER))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	card.add_child(row)
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 1)
+	row.add_child(col)
+	col.add_child(UiStyle.label(String(s["name"]), 16, UiStyle.TEXT))
+	col.add_child(UiStyle.label("esperando a que acepte", 13, UiStyle.MUTED))
+	_row_button(row, UiStyle.button("Retirar", func() -> void: _do(friends.remove.bind(id), "Solicitud retirada."), 116))
+	return card
+
+
+## Acepta o rechaza una solicitud de amistad.
+func answer(id: String, accept: bool) -> void:
+	if _busy:
+		return
+	_busy = true
+	var r: Dictionary = await friends.answer(id, accept)
+	_busy = false
+	_say(String(r.get("message", "")), not r["ok"])
+	refresh()
+
+
 func _blocked_row(b: Dictionary) -> PanelContainer:
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", UiStyle.inset_style(UiStyle.BORDER))
@@ -218,7 +279,7 @@ func _blocked_row(b: Dictionary) -> PanelContainer:
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_label)
 	var id := String(b["id"])
-	_row_button(row, UiStyle.button("Desbloquear", func() -> void: _do(friends.block.bind(id, false), "Desbloqueado. Para volver a ser amigos, uno de los dos tiene que añadir al otro."), 0))
+	_row_button(row, UiStyle.button("Desbloquear", func() -> void: _do(friends.block.bind(id, false), "Desbloqueado. Para volver a ser amigos, uno tiene que pedírselo al otro."), 0))
 	return card
 
 
@@ -234,7 +295,7 @@ func add_friend() -> void:
 	if _busy or not is_instance_valid(_code):
 		return
 	var text := _code.text
-	if not Friends.valid_code(Friends.normalize_code(text)):
+	if not Friends.looks_like_code(text) and not Friends.valid_name(text):
 		_say(Friends.RESULTS["no_existe"], true)
 		return
 	_busy = true

@@ -44,10 +44,14 @@ alguien en otra casa.
 ## 4. Amigos: añadirse
 - [ ] «Jugar con alguien» → **«AMIGOS»**. Arriba, tu código de amigo (8 letras y números, «K7QM-2XRT»).
 - [ ] «Copiar» copia un mensaje con tu código.
-- [ ] En el celular, escribe el código del PC en «Código de tu amigo» → «Añadir»: sale «Añadido. Ya os veis en la lista.»
-- [ ] En el PC, **sin hacer nada**, el del celular aparece en la lista (en medio minuto como mucho, o al volver a abrir la ventana).
-- [ ] Tu propio código: «Ese es tu propio código…». Uno inventado: «No hay nadie con ese código…».
-- [ ] El botón de «Jugar con alguien» pasa a decir «AMIGOS · 1 conectado».
+- [ ] (Desde la 5.4.1.) En el celular, escribe el código del PC → «Pedir amistad»: sale «Solicitud enviada. Seréis amigos cuando la acepte.»
+      y abajo queda en «Solicitudes enviadas» con «Retirar».
+- [ ] En el PC, en medio minuto como mucho, sale arriba «… quiere ser tu amigo» con «Aceptar» y «Ahora no», y el botón
+      de «Jugar con alguien» dice «AMIGOS · 1 solicitud». En la ventana: «Quieren ser tus amigos» con «Aceptar», «Rechazar» y «Bloquear».
+- [ ] «Aceptar»: aparecéis cada uno en la lista del otro. «Rechazar»: desaparece y al otro no se le avisa.
+- [ ] Prueba también a pedirla con el **nombre del personaje** del otro (tiene que haber jugado con él en la 5.4 con la cuenta abierta).
+- [ ] Tu propio código o nombre: «Ese eres tú…». Uno inventado: «No encuentro a nadie…».
+- [ ] Si los dos os la pedís a la vez, quedáis amigos sin aceptar nada.
 
 ## 5. Amigos: ver, unirse e invitar
 - [ ] Cada amigo sale con un punto verde y **qué está haciendo**: la zona, «Incidente, oleada 12», «En la lista de personajes».
@@ -62,10 +66,9 @@ alguien en otra casa.
 ## 6. Amigos: quitar y bloquear
 - [ ] «⋯» junto a un amigo → «Quitar de amigos»: desaparece de las dos listas.
 - [ ] Vuelve a añadirlo. «⋯» → «Bloquear»: desaparece; abajo sale «Bloqueados (1)».
-- [ ] Desde el bloqueado, intentar añadir otra vez tu código: le dice «No hay nadie con ese código» (no se entera del bloqueo).
-- [ ] «Bloqueados (1)» → «Desbloquear»: se quita de la lista, pero no vuelve a ser amigo hasta que uno añada al otro.
-- [ ] «Cambiar» (junto a tu código): te da otro; el viejo ya no sirve para añadirte, y tus amigos siguen ahí.
-- **Ojo, decisión a revisar:** quien tiene tu código se hace tu amigo sin que aceptes nada. Dime si prefieres solicitudes con «Aceptar».
+- [ ] Desde el bloqueado, pedirte amistad otra vez: le dice «Solicitud enviada» como a cualquiera, pero a ti no te llega nada.
+- [ ] «Bloqueados (1)» → «Desbloquear»: se quita de la lista, pero no vuelve a ser amigo hasta que uno se lo pida al otro.
+- [ ] «Cambiar» (junto a tu código): te da otro; el viejo ya no sirve para pedirte amistad, y tus amigos siguen ahí.
 
 ## 7. Privacidad
 - [ ] Lista de personajes → «Cuenta» → «Qué se guarda»: aparece el apartado **«Amigos»** y se entiende.
@@ -74,7 +77,7 @@ alguien en otra casa.
 ## Lo que esta versión todavía no hace
 - No hay botón de compartir del sistema: se copia el texto y se pega a mano.
 - Las invitaciones y la lista de amigos se refrescan cada medio minuto, no al instante.
-- No hay solicitudes de amistad ni chat.
+- No hay chat.
 - El repetidor es uno, gratis, en Ohio: si se cae o se queda sin horas a fin de mes, por internet no se puede jugar (la wifi sigue).
   Cada vez que se actualiza el repetidor, corta las partidas en curso.
 - Sigue siendo solo el **banco de oleadas**: la historia en grupo llega en la 6.0.

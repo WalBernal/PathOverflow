@@ -8,9 +8,10 @@
 --
 -- Ninguna tabla se puede leer ni escribir directamente: todo pasa por las funciones de
 -- abajo, que solo enseñan a cada cuenta lo de sus amigos. Dos cuentas son amigas cuando
--- cada una tiene su fila hacia la otra y ninguna está bloqueada. Quien conoce tu código
--- puede hacerse amigo tuyo: por eso se puede cambiar por otro (amigo_codigo(true)) y se
--- puede quitar o bloquear a cualquiera.
+-- cada una tiene su fila hacia la otra y ninguna está bloqueada. Para serlo, una manda
+-- una solicitud (con el código de amigo de la otra, o con el nombre de su personaje) y la
+-- otra la acepta: nadie se hace amigo tuyo sin que digas que sí.
+--   solicitudes    las solicitudes de amistad sin contestar
 
 create table if not exists public.codigos_amigo (
 	user_id uuid primary key references auth.users (id) on delete cascade,
@@ -49,12 +50,25 @@ create table if not exists public.invitaciones (
 
 create index if not exists invitaciones_para on public.invitaciones (para);
 
+-- Solicitudes de amistad sin contestar: `de` quiere ser amigo de `para`.
+create table if not exists public.solicitudes (
+	de uuid not null references auth.users (id) on delete cascade,
+	para uuid not null references auth.users (id) on delete cascade,
+	created_at timestamptz not null default now(),
+	primary key (de, para),
+	constraint solicitudes_no_yo check (de <> para)
+);
+
+create index if not exists solicitudes_para on public.solicitudes (para);
+create index if not exists presencia_nombre on public.presencia (lower(nombre));
+
 -- Sin reglas de acceso y sin permisos: nadie las toca si no es por las funciones.
 alter table public.codigos_amigo enable row level security;
 alter table public.amistades enable row level security;
 alter table public.presencia enable row level security;
 alter table public.invitaciones enable row level security;
-revoke all on public.codigos_amigo, public.amistades, public.presencia, public.invitaciones from anon, authenticated;
+alter table public.solicitudes enable row level security;
+revoke all on public.codigos_amigo, public.amistades, public.presencia, public.invitaciones, public.solicitudes from anon, authenticated;
 
 -- Mi código de amigo (se crea la primera vez). Con p_nuevo, lo cambia por otro: el
 -- anterior deja de valer (quien ya era amigo lo sigue siendo).
@@ -90,9 +104,59 @@ begin
 end;
 $$;
 
--- Añade como amigo a quien tiene ese código. Devuelve 'ok', 'ya' (ya lo erais), 'tu'
--- (es tu propio código), 'lleno' (alguno de los dos tiene 100 amigos) o 'no_existe'
--- (también si esa cuenta te tiene bloqueado: no se nota la diferencia).
+-- (Interna.) Hace amigas a dos cuentas y borra las solicitudes entre ellas. 'ok' o
+-- 'lleno' (alguna de las dos tiene 100 amigos).
+create or replace function public.amigo_unir_interno(yo uuid, otro uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+begin
+	if (select count(*) from public.amistades where user_id = yo and not bloqueado) >= 100
+			or (select count(*) from public.amistades where user_id = otro and not bloqueado) >= 100 then
+		return 'lleno';
+	end if;
+	delete from public.solicitudes where (de = yo and para = otro) or (de = otro and para = yo);
+	insert into public.amistades (user_id, otro_id, bloqueado) values (yo, otro, false)
+		on conflict (user_id, otro_id) do update set bloqueado = false;
+	insert into public.amistades (user_id, otro_id, bloqueado) values (otro, yo, false)
+		on conflict (user_id, otro_id) do update set bloqueado = false;
+	return 'ok';
+end;
+$$;
+
+-- (Interna.) Manda una solicitud de amistad de `yo` a `otro`. Devuelve 'enviada', 'ok'
+-- (él ya me lo había pedido: quedáis amigos), 'ya' (ya lo erais), 'tu', 'pendiente' (ya
+-- se la mandé), 'muchas' (tengo 30 sin contestar) o 'lleno'. Si esa cuenta me tiene
+-- bloqueado dice 'enviada' y no manda nada: no se nota la diferencia.
+create or replace function public.amigo_pedir_interno(yo uuid, otro uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+begin
+	if otro = yo then
+		return 'tu';
+	end if;
+	if exists (select 1 from public.amistades where user_id = yo and otro_id = otro and not bloqueado)
+			and exists (select 1 from public.amistades where user_id = otro and otro_id = yo and not bloqueado) then
+		return 'ya';
+	end if;
+	if exists (select 1 from public.amistades where user_id = otro and otro_id = yo and bloqueado) then
+		return 'enviada';
+	end if;
+	if exists (select 1 from public.solicitudes where de = otro and para = yo) then
+		return public.amigo_unir_interno(yo, otro);
+	end if;
+	if exists (select 1 from public.solicitudes where de = yo and para = otro) then
+		return 'pendiente';
+	end if;
+	if (select count(*) from public.solicitudes where de = yo) >= 30 then
+		return 'muchas';
+	end if;
+	-- (Si le tenía bloqueado, pedirle amistad le desbloquea.)
+	delete from public.amistades where user_id = yo and otro_id = otro and bloqueado;
+	insert into public.solicitudes (de, para) values (yo, otro);
+	return 'enviada';
+end;
+$$;
+
+-- Pide amistad a quien tiene ese código de amigo. Lo que devuelve amigo_pedir_interno,
+-- o 'no_existe'.
 create or replace function public.amigo_agregar(p_codigo text) returns text
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -107,25 +171,60 @@ begin
 	if otro is null then
 		return 'no_existe';
 	end if;
-	if otro = yo then
-		return 'tu';
+	return public.amigo_pedir_interno(yo, otro);
+end;
+$$;
+
+-- Pide amistad por nombre: el del personaje con el que esa cuenta jugó por última vez
+-- o su nombre público de la clasificación (sin distinguir mayúsculas). Lo que devuelve
+-- amigo_pedir_interno, 'no_existe' o 'varios' (hay más de una cuenta con ese nombre:
+-- hace falta el código).
+create or replace function public.amigo_agregar_nombre(p_nombre text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+	yo uuid := auth.uid();
+	buscado text := lower(btrim(left(coalesce(p_nombre, ''), 24)));
+	otros uuid[];
+begin
+	if yo is null then
+		raise exception 'sin sesion' using errcode = '28000';
 	end if;
-	if exists (select 1 from public.amistades where user_id = otro and otro_id = yo and bloqueado) then
+	if char_length(buscado) < 2 then
 		return 'no_existe';
 	end if;
-	if exists (select 1 from public.amistades where user_id = yo and otro_id = otro and not bloqueado)
-			and exists (select 1 from public.amistades where user_id = otro and otro_id = yo and not bloqueado) then
-		return 'ya';
+	select array_agg(distinct u.user_id) into otros from (
+		select user_id from public.presencia where lower(nombre) = buscado
+		union
+		select user_id from public.perfiles where lower(nombre) = buscado
+	) u where u.user_id <> yo;
+	if otros is null then
+		return 'no_existe';
 	end if;
-	if (select count(*) from public.amistades where user_id = yo and not bloqueado) >= 100
-			or (select count(*) from public.amistades where user_id = otro and not bloqueado) >= 100 then
-		return 'lleno';
+	if array_length(otros, 1) > 1 then
+		return 'varios';
 	end if;
-	insert into public.amistades (user_id, otro_id, bloqueado) values (yo, otro, false)
-		on conflict (user_id, otro_id) do update set bloqueado = false;
-	insert into public.amistades (user_id, otro_id, bloqueado) values (otro, yo, false)
-		on conflict (user_id, otro_id) do nothing;
-	return 'ok';
+	return public.amigo_pedir_interno(yo, otros[1]);
+end;
+$$;
+
+-- Contesta la solicitud de amistad de esa cuenta: 'ok' (aceptada), 'rechazada', 'lleno'
+-- o 'no_existe' (no había ninguna). Quien la mandó no recibe aviso del rechazo.
+create or replace function public.amigo_responder(p_id uuid, p_aceptar boolean) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+	yo uuid := auth.uid();
+begin
+	if yo is null then
+		raise exception 'sin sesion' using errcode = '28000';
+	end if;
+	if not exists (select 1 from public.solicitudes where de = p_id and para = yo) then
+		return 'no_existe';
+	end if;
+	if not p_aceptar then
+		delete from public.solicitudes where de = p_id and para = yo;
+		return 'rechazada';
+	end if;
+	return public.amigo_unir_interno(yo, p_id);
 end;
 $$;
 
@@ -141,6 +240,8 @@ begin
 	delete from public.amistades where not bloqueado
 		and ((user_id = yo and otro_id = p_id) or (user_id = p_id and otro_id = yo));
 	delete from public.invitaciones where (de = yo and para = p_id) or (de = p_id and para = yo);
+	-- (También retira la solicitud que le hubiera mandado.)
+	delete from public.solicitudes where de = yo and para = p_id;
 end;
 $$;
 
@@ -154,15 +255,18 @@ begin
 	if yo is null then
 		raise exception 'sin sesion' using errcode = '28000';
 	end if;
-	if p_id = yo or not exists (select 1 from public.amistades
-			where (user_id = yo and otro_id = p_id) or (user_id = p_id and otro_id = yo)) then
-		return;   -- solo se bloquea a quien es o fue amigo (o me tiene bloqueado)
+	if p_id = yo or (not exists (select 1 from public.amistades
+			where (user_id = yo and otro_id = p_id) or (user_id = p_id and otro_id = yo))
+			and not exists (select 1 from public.solicitudes
+			where (de = yo and para = p_id) or (de = p_id and para = yo))) then
+		return;   -- solo se bloquea a quien es amigo, me lo ha pedido o me tiene bloqueado
 	end if;
 	if p_bloquear then
 		delete from public.amistades where user_id = p_id and otro_id = yo and not bloqueado;
 		insert into public.amistades (user_id, otro_id, bloqueado) values (yo, p_id, true)
 			on conflict (user_id, otro_id) do update set bloqueado = true;
 		delete from public.invitaciones where (de = yo and para = p_id) or (de = p_id and para = yo);
+		delete from public.solicitudes where (de = yo and para = p_id) or (de = p_id and para = yo);
 	else
 		delete from public.amistades where user_id = yo and otro_id = p_id and bloqueado;
 	end if;
@@ -241,10 +345,31 @@ begin
 			join public.amistades b on b.user_id = i.de and b.otro_id = yo and not b.bloqueado
 			left join public.perfiles pf on pf.user_id = i.de
 			left join public.presencia pr on pr.user_id = i.de
-			where i.para = yo and i.created_at > now() - interval '3 minutes'), '[]'::jsonb));
+			where i.para = yo and i.created_at > now() - interval '3 minutes'), '[]'::jsonb),
+		'solicitudes', coalesce((
+			select jsonb_agg(jsonb_build_object('id', s.de, 'nombre', coalesce(pf.nombre, nullif(pr.nombre, ''), 'Sin nombre'))
+				order by s.created_at)
+			from public.solicitudes s
+			left join public.perfiles pf on pf.user_id = s.de
+			left join public.presencia pr on pr.user_id = s.de
+			where s.para = yo), '[]'::jsonb),
+		'enviadas', coalesce((
+			select jsonb_agg(jsonb_build_object('id', s.para, 'nombre', coalesce(pf.nombre, nullif(pr.nombre, ''), 'Sin nombre'))
+				order by s.created_at)
+			from public.solicitudes s
+			left join public.perfiles pf on pf.user_id = s.para
+			left join public.presencia pr on pr.user_id = s.para
+			where s.de = yo), '[]'::jsonb));
 end;
 $$;
 
+-- Las internas no las llama nadie desde fuera: solo las funciones de arriba.
+revoke all on function public.amigo_unir_interno(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.amigo_pedir_interno(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.amigo_agregar_nombre(text) from public, anon;
+revoke all on function public.amigo_responder(uuid, boolean) from public, anon;
+grant execute on function public.amigo_agregar_nombre(text) to authenticated;
+grant execute on function public.amigo_responder(uuid, boolean) to authenticated;
 revoke all on function public.amigo_codigo(boolean) from public, anon;
 revoke all on function public.amigo_agregar(text) from public, anon;
 revoke all on function public.amigo_quitar(uuid) from public, anon;

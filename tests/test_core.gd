@@ -1791,16 +1791,35 @@ func _test_friends(server: FakeCloud, make: Callable) -> void:
 	beto.call("beat")
 	_check(ana.loaded and ana.friends.is_empty() and beto.friends.is_empty(), "amigos: quien no es tu amigo no te ve conectado")
 
-	# Añadir: con que lo haga uno, se ven los dos.
+	# Pedir amistad con el código: no sois amigos hasta que el otro acepta.
+	_check(Friends.looks_like_code("k7qm-2xrt") and Friends.looks_like_code(" K7QM 2XRT ") and not Friends.looks_like_code("Kernel Sanders") and not Friends.looks_like_code("K7QM2XR")
+		and Friends.valid_name("Lain") and not Friends.valid_name("x") and not Friends.valid_name("a".repeat(25)), "amigos: qué puede ser un código y qué un nombre de personaje")
 	before = server.requests.size()
-	_check(ana.call("add", "nada")["error"] == "no_existe" and server.requests.size() == before, "amigos: un código mal escrito ni se envía")
+	_check(ana.call("add", "x")["error"] == "no_existe" and server.requests.size() == before, "amigos: algo que no es ni código ni nombre ni se envía")
 	_check(ana.call("add", "ZZZZ2222")["error"] == "no_existe" and ana.call("add", code_a)["error"] == "tu", "amigos: un código que no es de nadie, o el mío, se dice")
+	var asked_beto: Array = []
+	beto.requested.connect(func(req: Dictionary) -> void: asked_beto.append(req))
 	var r: Dictionary = ana.call("add", Friends.format_code(code_b).to_lower())
-	_check(r["ok"] and ana.friends.size() == 1 and ana.friends[0]["name"] == "Beto" and ana.friends[0]["online"] and ana.friends[0]["text"] == "Campamento",
-		"amigos: añadir con el código (como se dicte) y verle conectado y en qué anda")
+	_check(r["ok"] and r["result"] == "enviada" and r["message"] == Friends.RESULTS["enviada"] and ana.friends.is_empty() and ana.sent.size() == 1 and ana.sent[0]["name"] == "Beto",
+		"amigos: pedir amistad con el código (como se dicte) manda una solicitud; todavía no sois amigos")
+	_check(ana.call("add", code_b)["error"] == "pendiente", "amigos: pedirlo dos veces no manda dos")
 	beto.call("beat")
-	_check(beto.friends.size() == 1 and beto.friends[0]["name"] == "Ana" and beto.online_count() == 1, "amigos: el otro también me ve, sin hacer nada")
-	_check(ana.call("add", code_b)["error"] == "ya", "amigos: añadir dos veces no hace nada")
+	beto.call("beat")
+	_check(beto.friends.is_empty() and beto.requests.size() == 1 and beto.requests[0]["name"] == "Ana" and asked_beto.size() == 1,
+		"amigos: al otro le llega la solicitud, una sola vez, y aún no me ve conectado")
+	_check(Friends.button_text(2, 1) == "AMIGOS · 1 solicitud" and Friends.button_text(0, 3) == "AMIGOS · 3 solicitudes" and FriendsPanel.summary([], 1) == "Sin amigos todavía · 1 solicitud"
+		and FriendInvite.request_text({"name": "Ana"}) == "Ana quiere ser tu amigo", "amigos: las solicitudes se anuncian en el botón, en la ventana y en el aviso")
+	# El aviso de la solicitud: «Aceptar» la acepta.
+	var ask_card := FriendInvite.new(beto)
+	ask_card.show_request(asked_beto[0])
+	_check(ask_card.showing() and ask_card._text.text == "Ana quiere ser tu amigo" and ask_card._yes.text == "Aceptar", "amigos: el aviso de una solicitud de amistad")
+	ask_card.call("accept")
+	ask_card.free()
+	_check(beto.friends.size() == 1 and beto.friends[0]["name"] == "Ana" and beto.requests.is_empty() and beto.online_count() == 1, "amigos: al aceptar, la veo en mi lista")
+	ana.call("beat")
+	_check(ana.friends.size() == 1 and ana.friends[0]["name"] == "Beto" and ana.friends[0]["online"] and ana.friends[0]["text"] == "Campamento" and ana.sent.is_empty(),
+		"amigos: y quien lo pidió me ve conectado y en qué ando")
+	_check(ana.call("add", code_b)["error"] == "ya", "amigos: pedírselo a quien ya es amigo no hace nada")
 	caro.call("beat")
 	_check(caro.friends.is_empty(), "amigos: un tercero sigue sin ver a ninguno")
 
@@ -1846,8 +1865,8 @@ func _test_friends(server: FakeCloud, make: Callable) -> void:
 	ana.call("beat")
 	var panel := FriendsPanel.new(ana)
 	var texts: Array = panel.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
-	_check(panel.subtitle == "1 amigo · 1 conectado" and texts.has("Copiar") and texts.has("Añadir") and texts.has("Invitar") and not texts.has("Unirse"),
-		"amigos: la ventana enseña mi código, añadir y, por cada amigo conectado, invitar")
+	_check(panel.subtitle == "1 amigo · 1 conectado" and texts.has("Copiar") and texts.has("Pedir amistad") and texts.has("Invitar") and not texts.has("Unirse") and not texts.has("Aceptar"),
+		"amigos: la ventana enseña mi código, pedir amistad y, por cada amigo conectado, invitar")
 	var asked: Array = []
 	panel.invite_requested.connect(func(id: String) -> void: asked.append(id))
 	panel.invite(beto_id)
@@ -1861,19 +1880,45 @@ func _test_friends(server: FakeCloud, make: Callable) -> void:
 	ana.call("beat")
 	texts = panel.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
 	_check(texts.has("Unirse"), "amigos: si mi amigo tiene partida por internet, sale «Unirse»")
-	panel._code.text = "nada"
+	panel._code.text = "Nadie Así"
 	panel.call("add_friend")
-	_check(panel.status_text() == Friends.RESULTS["no_existe"], "amigos: la ventana dice si el código no vale")
+	_check(panel.status_text() == Friends.RESULTS["no_existe"], "amigos: la ventana dice si no hay nadie con ese código ni ese nombre")
+	# Una tercera me lo pide por el nombre de mi personaje: en la ventana, aceptar o rechazar.
+	_check(caro.call("add", "  ana ")["result"] == "enviada" and caro.sent.size() == 1 and caro.friends.is_empty(), "amigos: pedir amistad por el nombre del personaje (sin distinguir mayúsculas)")
+	ana.call("beat")
+	texts = panel.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+	_check(panel.subtitle == "1 amigo · 1 conectado · 1 solicitud" and texts.has("Aceptar") and texts.has("Rechazar") and ana.requests[0]["name"] == "Caro",
+		"amigos: la ventana enseña quién quiere ser mi amigo, con aceptar y rechazar")
+	var caro_asks := String(ana.requests[0]["id"])
+	panel.call("answer", caro_asks, false)
+	caro.call("beat")
+	_check(panel.status_text() == Friends.RESULTS["rechazada"] and ana.requests.is_empty() and ana.friends.size() == 1 and caro.sent.is_empty() and caro.friends.is_empty(),
+		"amigos: rechazar la borra y no os hace amigos")
+	# Las enviadas se pueden retirar.
+	caro.call("add", "Ana")
+	var caro_panel := FriendsPanel.new(caro)
+	texts = caro_panel.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+	_check(texts.has("Retirar") and caro.sent.size() == 1, "amigos: la ventana enseña las solicitudes que mandé, con «Retirar»")
+	caro_panel.free()
+	_check(caro.call("remove", String(caro.sent[0]["id"]))["ok"] and caro.sent.is_empty(), "amigos: retirar una solicitud enviada")
+	ana.call("beat")
+	_check(ana.requests.is_empty(), "amigos: y al otro deja de salirle")
+	# Dos personajes con el mismo nombre: hace falta el código.
+	state["Ana"]["name"] = "Beto"
+	ana.call("beat")
+	_check(caro.call("add", "beto")["error"] == "varios", "amigos: si hay dos cuentas con ese nombre de personaje, pide el código")
+	state["Ana"]["name"] = "Ana"
+	ana.call("beat")
+	# Si los dos se lo piden, quedan amigos sin más.
+	_check(caro.call("add", "Ana")["result"] == "enviada" and ana.call("add", "Caro")["result"] == "ok" and ana.friends.size() == 2, "amigos: si los dos se lo piden, ya son amigos")
 	panel.free()
 	var empty_panel := FriendsPanel.new(nobody)
-	_check(empty_panel.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Añadir").is_empty(), "amigos: sin cuenta, la ventana solo explica cómo entrar")
+	_check(empty_panel.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Pedir amistad").is_empty(), "amigos: sin cuenta, la ventana solo explica cómo entrar")
 	empty_panel.free()
 
 	# Quitar: en los dos sentidos.
-	caro.call("add", code_a)
-	_check(caro.friends.size() == 1 and caro.friends[0]["name"] == "Ana", "amigos: una tercera me añade con mi código")
-	ana.call("beat")
-	_check(ana.friends.size() == 2, "amigos: y la veo en mi lista")
+	caro.call("beat")
+	_check(caro.friends.size() == 1 and caro.friends[0]["name"] == "Ana", "amigos: la tercera me ve en su lista")
 	var caro_id := ""
 	for f in ana.friends:
 		if f["name"] == "Caro":
@@ -1882,12 +1927,15 @@ func _test_friends(server: FakeCloud, make: Callable) -> void:
 	caro.call("beat")
 	_check(caro.friends.is_empty(), "amigos: quien ha sido quitado deja de verme")
 
-	# Bloquear: deja de verme, no puede volver a añadirme ni se entera; desbloquear no lo trae de vuelta.
+	# Bloquear (también a quien solo me lo ha pedido): no me ve, sus solicitudes no me llegan y no se entera.
 	caro.call("add", code_a)
 	ana.call("beat")
-	_check(ana.call("block", caro_id)["ok"] and ana.friends.size() == 1 and ana.blocked.size() == 1 and ana.blocked[0]["name"] == "Caro", "amigos: bloquear a alguien")
+	_check(ana.requests.size() == 1 and ana.call("block", caro_id)["ok"] and ana.friends.size() == 1 and ana.requests.is_empty() and ana.blocked.size() == 1 and ana.blocked[0]["name"] == "Caro",
+		"amigos: bloquear a quien me lo pide borra su solicitud")
 	caro.call("beat")
-	_check(caro.friends.is_empty() and caro.call("add", code_a)["error"] == "no_existe", "amigos: el bloqueado no me ve ni puede volver a añadirme (y no sabe por qué)")
+	_check(caro.friends.is_empty() and caro.sent.is_empty() and caro.call("add", code_a)["result"] == "enviada", "amigos: al bloqueado le dice «enviada» como a cualquiera")
+	ana.call("beat")
+	_check(ana.requests.is_empty() and caro.sent.is_empty(), "amigos: pero su solicitud no existe: a mí no me llega nada")
 	_check(not caro.call("invite", ana_id, "PATCH-07")["ok"], "amigos: ni invitarme")
 	_check(ana.call("block", caro_id, false)["ok"] and ana.blocked.is_empty() and ana.friends.size() == 1, "amigos: desbloquear no lo vuelve a hacer amigo")
 

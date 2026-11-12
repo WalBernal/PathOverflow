@@ -19,12 +19,13 @@ si hay una versión nueva (se apaga en Opciones → «Buscar actualizaciones»).
 - No se recogen contactos, ubicación, publicidad ni un historial de lo que haces.
 
 **Amigos**
-- Tu **código de amigo**, quién es tu amigo y a quién has bloqueado.
+- Tu **código de amigo**, quién es tu amigo, a quién has bloqueado y las solicitudes de amistad sin contestar.
 - Mientras juegas con la cuenta abierta, **qué estás haciendo ahora**: el nombre de tu personaje, dónde andas
   («Incidente, oleada 12»), el código de tu partida por internet si tienes una, y la versión del juego. Se pisa cada
   medio minuto: no queda historial. **Solo lo ven tus amigos**; nadie más sabe si estás conectado.
-- Quien conoce tu código de amigo puede añadirte: si se lo diste a quien no debías, cámbialo (Amigos → «Cambiar») y
-  quita o bloquea a quien sobre.
+- **Nadie se hace amigo tuyo sin que aceptes.** Quien conoce tu código de amigo, o el nombre del personaje con el que
+  jugaste por última vez, puede mandarte una solicitud: tú la aceptas, la rechazas (no se le avisa) o le bloqueas.
+  Pedir amistad por nombre deja saber si existe una cuenta con ese nombre de personaje, nada más.
 - Las invitaciones a una partida caducan solas a los 3 minutos.
 - Las tablas no se pueden leer directamente: todo pasa por funciones que solo enseñan lo de tus amigos
   (`tools/nube/amigos.sql`).
