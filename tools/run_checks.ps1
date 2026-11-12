@@ -67,5 +67,11 @@ $ok = $LASTEXITCODE -eq 0
 if (-not $ok) { $failed = $true }
 Write-Host ("[{0}] dos_jefe" -f $(if ($ok) { "OK" } else { "FALLA" }))
 if (-not $ok) { Get-Content (Join-Path $out "dos_jefe.txt") -Encoding utf8 | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" } }
+# Y el comercio (T270): un intercambio en el campamento y un objeto dejado para el otro.
+& powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "prueba_dos_juegos.ps1") -Segundos 20 -Comercio > (Join-Path $out "dos_comercio.txt") 2>&1
+$ok = $LASTEXITCODE -eq 0
+if (-not $ok) { $failed = $true }
+Write-Host ("[{0}] dos_comercio" -f $(if ($ok) { "OK" } else { "FALLA" }))
+if (-not $ok) { Get-Content (Join-Path $out "dos_comercio.txt") -Encoding utf8 | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" } }
 if ($failed) { exit 1 }
 exit 0

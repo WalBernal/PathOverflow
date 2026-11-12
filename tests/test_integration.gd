@@ -209,6 +209,8 @@ func _play_group(class_def: Dictionary) -> int:
 	var frames := int(_seconds * FPS)
 	for f in frames:
 		await get_tree().process_frame
+		if not is_instance_valid(zone):
+			break   # (el jugador salió por una salida: la zona de esta prueba ya no existe)
 		world.set("_since_save", -9999.0)
 		if ui.cutscene.visible:
 			ui.cutscene.call("_finish")

@@ -153,6 +153,10 @@ func _run() -> void:
 		await _capture_friends()
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("comercio"):
+		await _capture_trade()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("codigo"):
 		await _capture_room_code()
 		get_tree().quit()
@@ -3823,6 +3827,65 @@ func _capture_safe_area() -> void:
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 	world.queue_free()
+
+
+## Comercio (T270): la ventana de intercambio a medias (yo ofrezco dos objetos, Lain uno y
+## ya aceptó) y con la cuenta atrás de un cambio a última hora. PC y celular al 140 %.
+func _capture_trade() -> void:
+	var gd: Node = get_node("/root/GameData")
+	var scale_was: float = GameSettings.get_value("interface", "scale", 1.0)
+	GameSettings.set_value("interface", "scale", 1.4)
+	var character := CharacterData.new(gd.classes[0], gd.passive_tree)
+	var gen := ItemGenerator.new(gd.items, 41)
+	for k in 14:
+		character.inventory.add_item(gen.generate(12 + k, [Rarity.Item.NORMAL, Rarity.Item.MAGIC, Rarity.Item.RARE][k % 3]))
+	character.inventory.add_item(gen.generate_flask(10))
+	var theirs := [Item.serialize(ItemGenerator.new(gd.items, 8).generate(24, Rarity.Item.RARE))]
+	var bad := 0
+	for device in [["pc", Vector2i(1600, 900), false], ["tactil", Vector2i(2400, 1080), true]]:
+		var tag: String = device[0]
+		Touch.force = device[2]
+		get_window().size = device[1]
+		var menu: Node = load("res://scenes/menu/main_menu.tscn").instantiate()
+		_swap(menu)
+		await _wait(1.0)
+		var view := get_viewport().get_visible_rect()
+		# Un trato de mentira (sin sesión mi id es 0): yo ofrezco dos, Lain una y ya aceptó.
+		var net := NetTrade.new()
+		net.session = gd.net()
+		net.db = gd.items
+		net.my_offer = [character.inventory.bag[2], character.inventory.bag[5]]
+		net.deal = {"id": 1, "a": 0, "b": 5, "offers": {0: [], 5: theirs}, "accepted": {0: false, 5: true}, "lock": 0.0, "late": false, "rev": 3}
+		var panel := TradePanel.new(net, character, "Lain")
+		menu.add_child(panel)
+		panel._on_updated(net.deal)
+		panel._show(panel._their_items[0])
+		await _wait(0.6)
+		var texts: Array = panel.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+		var ok: bool = view.grow(1.0).encloses(panel.panel_rect()) and texts.has("Aceptar") and texts.has("Cancelar") \
+			and panel._their_title.text.contains("aceptado") and panel._status.text.contains("Lain ha aceptado") and panel._mine[1].item != null and panel._theirs[0].item != null
+		bad += 0 if ok else 1
+		print("comercio · %s · ventana: %s" % [tag, "cabe; lo que doy, lo que da, su «aceptado» y mi bolsa" if ok else "FALLA"])
+		_save("270_intercambio_" + tag)
+		# Un cambio a última hora: cuenta atrás y «Aceptar» apagado.
+		net.deal["accepted"][5] = false
+		net.deal["lock"] = 2.6
+		net.deal["late"] = true
+		panel._on_updated(net.deal)
+		await _wait(0.2)
+		ok = panel._accept.disabled and panel._accept.text.begins_with("Aceptar · ") and panel._status.text.contains("ha cambiado")
+		bad += 0 if ok else 1
+		print("comercio · %s · cuenta atrás: %s" % [tag, "«Aceptar» apagado y los segundos a la vista" if ok else "FALLA"])
+		_save("270_cuenta_atras_" + tag)
+		panel.queue_free()
+		net.free()
+		menu.queue_free()
+		_current = null
+		await _wait(0.5)
+	print("comercio: %d con problemas" % bad)
+	GameSettings.set_value("interface", "scale", scale_was)
+	Touch.force = false
+	get_window().size = Vector2i(1600, 900)
 
 
 ## Amigos (T264): «Jugar con alguien» con el botón de amigos, la ventana de amigos (mi

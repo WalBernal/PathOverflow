@@ -159,6 +159,7 @@ func setup(player: Player, enemies: EnemyManager, character: CharacterData, loot
 	skills_panel.close_requested.connect(func() -> void: _on_menu_requested("skills"))
 	skills_panel.drop_to_ground.connect(_on_drop_to_ground)
 	inventory_panel.drop_to_ground.connect(_on_drop_to_ground)
+	_add_trade()
 
 	character_sheet = CharacterSheet.new()
 	character_sheet.visible = false
@@ -1274,6 +1275,10 @@ func open_party() -> PartyPanel:
 	var panel := PartyPanel.new(GameData.net(), GameData.net_identity, class_cards())
 	panel.my_appearance = func() -> Dictionary: return GameData.current_character.appearance if GameData.current_character else {}
 	panel.inspect_requested.connect(inspect_peer)
+	panel.can_trade = GameData.net().trade.can_trade_with
+	panel.trade_requested.connect(func(id: int) -> void:
+		panel.close()
+		ask_trade(id))
 	panel.cloud = GameData.cloud()   # para jugar por internet hace falta la cuenta (T263)
 	panel.friends = GameData.friends()   # T264
 	panel.refresh()   # (ya con «Ver equipo» en cada compañero)
@@ -1285,6 +1290,95 @@ func open_party() -> PartyPanel:
 ## alguien» y entra en su sala.
 func _add_friend_invite() -> void:
 	_root.add_child(FriendInvite.new(GameData.friends(), func(room: String) -> void: open_party().join_code(room)))
+
+
+# --- Intercambios y regalos entre jugadores (T270) ---
+
+var trade_panel: TradePanel
+var _trade_name := ""
+
+
+func _peer_name(id: int) -> String:
+	return String((GameData.net().roster.get(id, {}) as Dictionary).get("name", "tu compañero"))
+
+
+func _group_prompt() -> GroupPrompt:
+	var w := get_parent() as World
+	return w.net_link.prompt if w != null and w.net_link != null else null
+
+
+## Pide intercambiar con el compañero `id` (desde «Jugar con alguien»).
+func ask_trade(id: int) -> void:
+	var trade := GameData.net().trade
+	if not trade.can_trade_with(id):
+		hud.flash(NetTrade.MESSAGES["far"], UiStyle.WARN, 3.0)
+		return
+	_trade_name = _peer_name(id)
+	trade.request(id)
+	hud.flash("Esperando a que %s acepte el intercambio…" % _trade_name, UiStyle.MUTED, 3.0)
+
+
+## Engancha los intercambios y los regalos de la sesión a este personaje y a esta pantalla.
+func _add_trade() -> void:
+	var session := GameData.net()
+	var trade := session.trade
+	trade.db = GameData.items
+	trade.inventory = func() -> Inventory: return _character.inventory if _character != null else null
+	trade.camp_check = func(zone: String) -> bool: return bool((GameData.zones.get(zone, {}) as Dictionary).get("safe", false))
+	inventory_panel.drop_targets = func() -> Array:
+		return session.players().filter(func(p: Dictionary) -> bool: return trade.here(int(p["id"]))) if session.active() else []
+	var requested := func(from: int) -> void:
+		var prompt := _group_prompt()
+		if prompt == null or is_instance_valid(trade_panel):
+			trade.answer(from, false)
+			return
+		_trade_name = _peer_name(from)
+		prompt.ask("trade:%d" % from, "%s quiere intercambiar objetos contigo." % _trade_name,
+			func() -> void: trade.answer(from, true), func() -> void: trade.answer(from, false), "Intercambiar", "Ahora no")
+	var updated := func(_view: Dictionary) -> void:
+		if is_instance_valid(trade_panel) or not is_instance_valid(_root):
+			return
+		_trade_name = _peer_name(trade.partner())
+		trade_panel = TradePanel.new(trade, _character, _trade_name)
+		_root.add_child(trade_panel)
+		item_tooltip.hide()
+	var closed := func(reason: String, detail: String) -> void:
+		var prompt := _group_prompt()
+		if prompt != null and prompt.key.begins_with("trade:"):
+			prompt.cancel()
+		if is_instance_valid(hud):
+			hud.flash(NetTrade.closed_text(reason, detail, _trade_name if _trade_name != "" else "Tu compañero"), UiStyle.WARN, 3.0)
+	var completed := func(gave: Array, got: Array) -> void:
+		Sfx.play("pickup", -4.0, 1.1)
+		hud.flash("Intercambio hecho con %s: das %d y recibes %d." % [_trade_name, gave.size(), got.size()], UiStyle.OK, 3.0)
+		for it in got:
+			log_event("De %s: %s." % [_trade_name, (it as Item).display_name()], (it as Item).display_color())
+	var gift := func(from: int, data: Dictionary, pos: Vector2) -> void:
+		var item := Item.from_dict(data, GameData.items)
+		if item == null or not is_instance_valid(_player):
+			return
+		# Cae donde lo dejó; si eso queda lejos de mí (acabo de cambiar de sitio), a mis pies.
+		var at := pos if pos.distance_to(_player.global_position) < 2600.0 else _player.global_position + Vector2(0, 40)
+		_loot.drop_item(item, at)
+		hud.flash("%s te deja %s." % [_peer_name(from), item.display_name()], item.display_color(), 3.0)
+		log_event("%s te deja %s." % [_peer_name(from), item.display_name()], item.display_color())
+	var returned := func(data: Dictionary, _reason: String) -> void:
+		var item := Item.from_dict(data, GameData.items)
+		if item == null:
+			return
+		if not _character.inventory.add_item(item) and is_instance_valid(_player):
+			_loot.drop_item(item, _player.global_position + Vector2(0, 40))
+		hud.flash("%s vuelve contigo: tu compañero ya no estaba aquí." % item.display_name(), UiStyle.WARN, 3.0)
+	var links := [[trade.requested, requested], [trade.updated, updated], [trade.closed, closed], [trade.completed, completed],
+		[trade.gift_received, gift], [trade.gift_returned, returned]]
+	for l in links:
+		(l[0] as Signal).connect(l[1])
+	tree_exiting.connect(func() -> void:
+		trade.cancel()
+		trade.inventory = Callable()
+		for l in links:
+			if (l[0] as Signal).is_connected(l[1]):
+				(l[0] as Signal).disconnect(l[1]))
 
 
 # --- Gestos, señales e inspeccionar (T252) ---
@@ -1525,7 +1619,13 @@ func _on_drop_to_ground(location: Dictionary) -> void:
 		hud.flash("Está bloqueado: no se tira. %s en la bolsa para quitarle el candado." % InventoryPanel.mark_gesture(), UiStyle.ACCENT)
 		return
 	var item := ItemTransfer.take(_character, location)
-	if item:
+	var trade := GameData.net().trade
+	var to := inventory_panel.drop_target
+	if item and to != 0 and trade.here(to):
+		# T270: para un compañero: cae en su suelo, donde estoy yo (también en combate).
+		trade.give(to, item, _player.global_position + Vector2(randf_range(-40.0, 40.0), randf_range(20.0, 50.0)))
+		hud.flash("%s, para %s. Le cae a tus pies." % [item.display_name(), _peer_name(to)], UiStyle.ACCENT)
+	elif item:
 		_loot.drop_item(item, _player.global_position + Vector2(randf_range(-40.0, 40.0), randf_range(20.0, 50.0)))
 		hud.flash("%s, al suelo. Alguien lo recogerá. O no." % item.display_name(), UiStyle.MUTED)
 

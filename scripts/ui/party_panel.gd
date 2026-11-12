@@ -532,7 +532,23 @@ func _player_row(p: Dictionary) -> PanelContainer:
 		look.custom_minimum_size.y = 46
 		look.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(look)
+	if not bool(p["me"]) and trade_requested.get_connections().size() > 0:
+		# T270: intercambiar objetos, los dos en el mismo campamento.
+		var trade_id := int(p["id"])
+		var can := can_trade.is_valid() and bool(can_trade.call(trade_id))
+		var swap := UiStyle.button("Intercambiar", func() -> void: trade_requested.emit(trade_id), 130)
+		swap.custom_minimum_size.y = 46
+		swap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		swap.disabled = not can
+		swap.tooltip_text = "" if can else "Tenéis que estar los dos en el mismo campamento."
+		row.add_child(swap)
 	return card
+
+
+## Se pidió intercambiar con el compañero `id` (T270).
+signal trade_requested(id: int)
+## ¿Se puede intercambiar ahora con `id`? func(id) -> bool.
+var can_trade := Callable()
 
 
 ## Se pidió ver el equipo del compañero `id`.

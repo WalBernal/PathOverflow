@@ -10,7 +10,7 @@
 #   -RepetidorUrl wss://…: lo mismo, pero por un repetidor que ya está en internet.
 #   -Historia (T266): en vez del banco de oleadas, el anfitrión recorre dos zonas de la historia y vuelve al
 #   campamento, y el invitado le sigue diciendo «Vamos» cada vez.
-param([int]$Segundos = 30, [string]$MalaRed = "", [switch]$Repetidor, [string]$RepetidorUrl = "", [switch]$Historia, [switch]$Jefe)
+param([int]$Segundos = 30, [string]$MalaRed = "", [switch]$Repetidor, [string]$RepetidorUrl = "", [switch]$Historia, [switch]$Jefe, [switch]$Comercio)
 
 $godot = $env:GODOT
 if (-not $godot) {
@@ -28,6 +28,7 @@ $hostArgs = $comun + @("red=anfitrion", "prueba_red=$Segundos")
 if ($MalaRed -ne "") { $hostArgs += "mala_red=$MalaRed" }
 if ($Historia) { $hostArgs += "historia=1" }
 if ($Jefe) { $hostArgs += "historia=jefe" }
+if ($Comercio) { $hostArgs += "historia=comercio" }
 $relay = $null
 $relayArgs = @()
 if ($Repetidor) {
@@ -46,6 +47,7 @@ if ($Repetidor) {
 $guestArgs = $comun + @("red=invitado", "prueba_red=$Segundos") + $relayArgs
 if ($Historia) { $guestArgs += "historia=1" }
 if ($Jefe) { $guestArgs += "historia=jefe" }
+if ($Comercio) { $guestArgs += "historia=comercio" }
 #   # empieza 3 s después: ve irse al anfitrión
 $hostLog = Join-Path $out "dos_anfitrion.txt"
 $guestLog = Join-Path $out "dos_invitado.txt"
@@ -67,7 +69,22 @@ $i = Leer $guestLog "invitado"
 $fallos = @()
 if (-not $a) { $fallos += "el anfitrión no terminó la prueba" }
 if (-not $i) { $fallos += "el invitado no terminó la prueba" }
-if ($a -and $i -and $Jefe) {
+if ($a -and $i -and $Comercio) {
+	# T270: un intercambio en el campamento y un objeto dejado para el otro.
+	Write-Host ("anfitrion: {0} jugadores, ventana vista: {1}, intercambios: {2}, dio '{3}' y recibio '{4}' (en su bolsa: {5}; lo dado ya no esta: {6}), regalo recibido: {7} ('{8}'), objetos en su suelo: {9}" -f `
+		$a.players, $a.panel_seen, $a.trade_done, $a.gave, $a.got, $a.got_in_bag, $a.gave_gone, $a.gift_got, $a.gift_name, $a.ground)
+	Write-Host ("invitado:  preguntado: {0}, ventana vista: {1}, intercambios: {2}, dio '{3}' y recibio '{4}' (en su bolsa: {5}; lo dado ya no esta: {6}), regalo recibido: {7} ('{8}'), objetos en su suelo: {9}" -f `
+		$i.asked, $i.panel_seen, $i.trade_done, $i.gave, $i.got, $i.got_in_bag, $i.gave_gone, $i.gift_got, $i.gift_name, $i.ground)
+	if ($a.players -ne 2) { $fallos += "el anfitrion no vio a dos jugadores" }
+	if ($i.asked -ne 1) { $fallos += "al invitado no le salio la pregunta del intercambio" }
+	if ($a.panel_seen -ne 1 -or $i.panel_seen -ne 1) { $fallos += "la ventana de intercambio no se abrio en los dos juegos" }
+	if ($a.trade_done -ne 1 -or $i.trade_done -ne 1) { $fallos += "el intercambio no se hizo exactamente una vez en cada juego (anfitrion $($a.trade_done), invitado $($i.trade_done); cerrado: $($a.trade_closed) / $($i.trade_closed))" }
+	if (-not $a.gave -or $a.gave -ne $i.got -or $i.gave -ne $a.got) { $fallos += "lo que dio uno no es lo que recibio el otro" }
+	if (-not $a.got_in_bag -or -not $i.got_in_bag -or -not $a.gave_gone -or -not $i.gave_gone) { $fallos += "las bolsas no quedaron como debian tras el intercambio" }
+	if ($a.gift_got -ne 1 -or $i.gift_got -ne 1) { $fallos += "el regalo no le llego a cada uno una vez (anfitrion $($a.gift_got), invitado $($i.gift_got))" }
+	if ($a.gift_name -ne $i.gift_given -or $i.gift_name -ne $a.gift_given) { $fallos += "el regalo que llego no es el que se dejo" }
+	if ($a.ground -lt 1 -or $i.ground -lt 1) { $fallos += "el regalo no cayo al suelo del otro" }
+} elseif ($a -and $i -and $Jefe) {
 	# T268: la arena del jefe en grupo.
 	Write-Host ("anfitrion: {0} jugadores, {1} titere(s), arena {2}, vida del jefe x{3}, {4} ataque(s) de grupo, {5} reinicio(s) de arena (todos en pie despues: {6}; jefe entero: {7}), jefe muerto: {8}, {9} premios enviados" -f `
 		$a.players, $a.puppets, $a.boss_zone, $a.boss_life_mult, $a.group_done, $a.resets, $a.alive_after_reset, $a.boss_full_after_reset, $a.boss_dead, $a.rewards_sent)
@@ -143,5 +160,5 @@ if ($fallos.Count -gt 0) {
 	$fallos | ForEach-Object { Write-Host "  $_" }
 	exit 1
 }
-Write-Host $(if ($Jefe) { "OK: dos juegos, un jefe." } elseif ($Historia) { "OK: dos juegos, de zona en zona." } else { "OK: dos juegos, un combate." })
+Write-Host $(if ($Comercio) { "OK: dos juegos, un intercambio y dos regalos." } elseif ($Jefe) { "OK: dos juegos, un jefe." } elseif ($Historia) { "OK: dos juegos, de zona en zona." } else { "OK: dos juegos, un combate." })
 exit 0

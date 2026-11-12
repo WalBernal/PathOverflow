@@ -567,6 +567,190 @@ func _test_combat(host: NetSession, guest: NetSession) -> void:
 	await process_frame
 
 
+func _bag_names(inv: Inventory) -> Array:
+	var out: Array = []
+	for it in inv.bag:
+		if it != null:
+			out.append((it as Item).display_name())
+	out.sort()
+	return out
+
+
+## (Pruebas) Quita la espera de después de un cambio, para no aguardar los segundos de verdad.
+func _unlock(host: NetSession) -> void:
+	for d in host.trade._deals.values():
+		(d as TradeDeal).lock = 0.0
+		(d as TradeDeal).late = false
+
+
+## Intercambios y regalos entre jugadores (T270): el trato lo lleva el anfitrión, también
+## entre dos invitados; se cierra una sola vez y solo si los dos juegos tienen lo ofrecido.
+func _test_trade(host: NetSession, guest: NetSession) -> void:
+	var db := ItemDatabase.load_from_dir()
+	var gen := ItemGenerator.new(db, 77)
+	var third := _session("Tercera")
+	third.join("127.0.0.1")
+	var ok := await _until(func() -> bool: return third.state == NetSession.State.JOINED and host.player_count() == 3 and guest.player_count() == 3)
+	_check(ok, "comercio: un tercer jugador entra en la partida")
+	var gid := guest.my_id()
+	var tid := third.my_id()
+	var invs := {}
+	var log := {}
+	for s: NetSession in [host, guest, third]:
+		var inv := Inventory.new()
+		var events := {"requested": [], "closed": [], "completed": 0, "gifts": [], "returned": []}
+		invs[s] = inv
+		log[s] = events
+		s.trade.db = db
+		s.trade.inventory = func() -> Inventory: return inv
+		s.trade.camp_check = func(zone: String) -> bool: return zone == "campamento"
+		s.trade.requested.connect(func(from: int) -> void: events["requested"].append(from))
+		s.trade.closed.connect(func(reason: String, _detail: String) -> void: events["closed"].append(reason))
+		s.trade.completed.connect(func(_gave: Array, _got: Array) -> void: events["completed"] += 1)
+		s.trade.gift_received.connect(func(from: int, item: Dictionary, pos: Vector2) -> void: events["gifts"].append([from, item, pos]))
+		s.trade.gift_returned.connect(func(item: Dictionary, reason: String) -> void: events["returned"].append([item, reason]))
+		s.presence.set_local("campamento", Vector2(100, 100), Vector2.DOWN, {})
+	ok = await _until(func() -> bool: return host.trade.can_trade_with(gid) and guest.trade.can_trade_with(1) and host.trade.can_trade_with(tid) and guest.trade.can_trade_with(tid) and third.trade.can_trade_with(gid))
+	_check(ok and not host.trade.can_trade_with(1), "comercio: los tres en el campamento pueden intercambiar entre sí (y nadie consigo mismo)")
+	var sword := gen.generate(20, Rarity.Item.RARE)
+	var kept := gen.generate(20, Rarity.Item.MAGIC)
+	kept.locked = true
+	var key := KeyItem.new("tarjeta_rack")
+	var ring := gen.generate(20, Rarity.Item.RARE)
+	var hi: Inventory = invs[host]
+	var gi: Inventory = invs[guest]
+	var ti: Inventory = invs[third]
+	for it in [sword, kept, key]:
+		hi.add_item(it)
+	gi.add_item(ring)
+	var sword_name := sword.display_name()
+	var ring_name := ring.display_name()
+
+	# Pedir y aceptar.
+	host.trade.request(gid)
+	ok = await _until(func() -> bool: return log[guest]["requested"] == [1])
+	_check(ok and not host.trade.in_deal(), "comercio: al otro le llega la petición y aún no hay trato")
+	guest.trade.answer(1, true)
+	ok = await _until(func() -> bool: return host.trade.in_deal() and guest.trade.in_deal())
+	_check(ok and host.trade.partner() == gid and guest.trade.partner() == 1, "comercio: al aceptar, los dos tienen el trato abierto con el otro")
+	_check(host.trade.toggle(key) != "" and host.trade.toggle(kept) != "" and host.trade.my_offer.is_empty(), "comercio: ni objetos clave ni bloqueados se pueden ofrecer")
+	_check(host.trade.toggle(sword) == "", "comercio: un objeto normal se ofrece")
+	guest.trade.toggle(ring)
+	ok = await _until(func() -> bool: return guest.trade.in_deal() and (guest.trade.deal["offers"][1] as Array).size() == 1 and (host.trade.deal["offers"][gid] as Array).size() == 1)
+	_check(ok and not (guest.trade.deal["offers"][1][0] as Dictionary).has("locked"), "comercio: cada uno ve lo que ofrece el otro")
+	_check(Item.from_dict(guest.trade.deal["offers"][1][0], db).display_name() == sword_name, "comercio: lo ofrecido se reconstruye igual en el otro juego")
+	# Recién cambiada la oferta no se acepta.
+	host.trade.accept(true)
+	await _until(func() -> bool: return false, 0.15)
+	_check(not bool(host.trade.deal["accepted"][1]) and not bool(guest.trade.deal["accepted"][1]), "comercio: nada más cambiar la oferta, «Aceptar» aún no vale")
+	_unlock(host)
+	host.trade.accept(true)
+	ok = await _until(func() -> bool: return bool(guest.trade.deal["accepted"][1]))
+	_check(ok and log[host]["completed"] == 0, "comercio: el otro ve mi «Aceptar», y con uno solo no pasa nada")
+	# Un cambio a última hora quita el «Aceptar» y abre la cuenta atrás.
+	guest.trade.toggle(ring)
+	ok = await _until(func() -> bool: return not bool(host.trade.deal["accepted"][1]) and bool(host.trade.deal["late"]))
+	_check(ok and float(host.trade.deal["lock"]) > 2.0 and (host.trade.deal["offers"][gid] as Array).is_empty(), "comercio: un cambio a última hora quita el «Aceptar» y abre la cuenta atrás")
+	host.trade.accept(true)
+	guest.trade.accept(true)
+	await _until(func() -> bool: return false, 0.15)
+	_check(not bool(host.trade.deal["accepted"][1]) and not bool(host.trade.deal["accepted"][gid]) and log[host]["completed"] == 0, "comercio: durante la cuenta atrás nadie puede aceptar")
+	guest.trade.toggle(ring)
+	ok = await _until(func() -> bool: return (host.trade.deal["offers"][gid] as Array).size() == 1)
+	_unlock(host)
+	host.trade.accept(true)
+	guest.trade.accept(true)
+	ok = await _until(func() -> bool: return log[host]["completed"] == 1 and log[guest]["completed"] == 1)
+	_check(ok and _bag_names(gi) == [sword_name] and _bag_names(hi).has(ring_name) and not _bag_names(hi).has(sword_name) and _bag_names(hi).size() == 3,
+		"comercio: con los dos «Aceptar», cada objeto pasa al otro inventario")
+	_check(not host.trade.in_deal() and not guest.trade.in_deal() and host.trade._deals.is_empty() and host.trade._in_deal.is_empty(), "comercio: hecho el cambio, el trato desaparece")
+	guest.trade._c_done(1, var_to_bytes([Item.serialize(sword)]))
+	_check(_bag_names(gi) == [sword_name] and log[guest]["completed"] == 1, "comercio: un cambio repetido no vuelve a dar nada (una sola vez)")
+
+	# Entre dos invitados, por el anfitrión; uno puede dar sin recibir nada.
+	guest.trade.request(tid)
+	ok = await _until(func() -> bool: return log[third]["requested"] == [gid])
+	third.trade.answer(gid, true)
+	ok = await _until(func() -> bool: return guest.trade.in_deal() and third.trade.in_deal())
+	_check(ok and not host.trade.in_deal(), "comercio: dos invitados abren un trato entre ellos y el anfitrión no está dentro")
+	guest.trade.toggle(gi.bag.filter(func(it: Variant) -> bool: return it != null)[0])
+	ok = await _until(func() -> bool: return (third.trade.deal["offers"][gid] as Array).size() == 1)
+	_unlock(host)
+	guest.trade.accept(true)
+	third.trade.accept(true)
+	ok = await _until(func() -> bool: return log[third]["completed"] == 1 and log[guest]["completed"] == 2)
+	_check(ok and _bag_names(ti) == [sword_name] and _bag_names(gi).is_empty(), "comercio: entre dos invitados el objeto también cambia de manos")
+
+	# Si a la hora de cerrar a uno ya no le queda lo que ofreció, no se mueve nada.
+	host.trade.request(tid)
+	await _until(func() -> bool: return (log[third]["requested"] as Array).has(1))
+	third.trade.answer(1, true)
+	await _until(func() -> bool: return host.trade.in_deal() and third.trade.in_deal())
+	var offered: Item = hi.bag.filter(func(it: Variant) -> bool: return it != null and (it as Item).display_name() == ring_name)[0]
+	host.trade.toggle(offered)
+	await _until(func() -> bool: return (third.trade.deal["offers"][1] as Array).size() == 1)
+	hi.bag[hi.bag.find(offered)] = null   # (ya no lo tiene, sin decírselo a nadie)
+	_unlock(host)
+	host.trade.accept(true)
+	third.trade.accept(true)
+	ok = await _until(func() -> bool: return (log[host]["closed"] as Array).has("check") and (log[third]["closed"] as Array).has("check"))
+	_check(ok and _bag_names(ti) == [sword_name] and log[third]["completed"] == 1 and not third.trade.in_deal(), "comercio: si a uno ya no le queda lo ofrecido, el trato se cierra sin mover nada")
+	hi.add_item(offered)
+
+	# Decir que no, y estar lejos.
+	third.trade.request(1)
+	await _until(func() -> bool: return (log[host]["requested"] as Array).has(tid))
+	host.trade.answer(tid, false)
+	ok = await _until(func() -> bool: return (log[third]["closed"] as Array).has("declined"))
+	_check(ok and not third.trade.in_deal() and third.trade.asked == 0, "comercio: si el otro dice que no, se me avisa y no hay trato")
+	# Un trato abierto se cierra si uno se va del campamento.
+	host.trade.request(gid)
+	await _until(func() -> bool: return (log[guest]["requested"] as Array).size() == 2)
+	guest.trade.answer(1, true)
+	await _until(func() -> bool: return host.trade.in_deal() and guest.trade.in_deal())
+	third.presence.set_local("bosque", Vector2(500, 500), Vector2.DOWN, {})
+	guest.presence.set_local("bosque", Vector2(520, 500), Vector2.DOWN, {})
+	ok = await _until(func() -> bool: return (log[host]["closed"] as Array).has("far") and (log[guest]["closed"] as Array).has("far"))
+	_check(ok and not host.trade.in_deal(), "comercio: si uno se va del campamento, el trato se cierra")
+	third.trade.request(gid)
+	ok = await _until(func() -> bool: return (log[third]["closed"] as Array).has("far"))
+	_check(ok and not guest.trade.can_trade_with(tid), "comercio: fuera de un campamento no se abre un intercambio")
+
+	# Regalos: dejar un objeto para un compañero de mi zona (aquí, fuera del campamento).
+	ok = await _until(func() -> bool: return guest.trade.here(tid) and third.trade.here(gid) and not guest.trade.here(1))
+	_check(ok, "regalo: se sabe qué compañeros están en mi zona")
+	var gift := gen.generate(12, Rarity.Item.MAGIC)
+	third.trade.give(gid, gift, Vector2(510, 505))
+	ok = await _until(func() -> bool: return (log[guest]["gifts"] as Array).size() == 1)
+	_check(ok and log[guest]["gifts"][0][0] == tid and log[guest]["gifts"][0][2] == Vector2(510, 505)
+		and Item.from_dict(log[guest]["gifts"][0][1], db).display_name() == gift.display_name(), "regalo: le cae al compañero, en mi sitio, pasando por el anfitrión")
+	third.trade.give(1, gift, Vector2(510, 505))
+	ok = await _until(func() -> bool: return (log[third]["returned"] as Array).size() == 1)
+	_check(ok and log[third]["returned"][0][1] == "far" and (log[host]["gifts"] as Array).is_empty(), "regalo: si el otro no está en mi zona, el objeto vuelve a mí")
+	third.trade.give(gid, key, Vector2(510, 505))
+	await _until(func() -> bool: return false, 0.2)
+	_check((log[guest]["gifts"] as Array).size() == 1, "regalo: un objeto clave no se puede dejar para nadie")
+	third.trade._gift.rpc_id(gid, tid, var_to_bytes(Item.serialize(gift)), Vector2.ZERO)
+	await _until(func() -> bool: return false, 0.2)
+	_check((log[guest]["gifts"] as Array).size() == 1, "regalo: solo valen los que manda el anfitrión")
+
+	# Quien se va en mitad de un trato lo cierra para el otro.
+	for s: NetSession in [guest, third]:
+		s.presence.set_local("campamento", Vector2(100, 100), Vector2.DOWN, {})
+	await _until(func() -> bool: return host.trade.can_trade_with(tid))
+	host.trade.request(tid)
+	await _until(func() -> bool: return (log[third]["requested"] as Array).size() >= 3)
+	third.trade.answer(1, true)
+	await _until(func() -> bool: return host.trade.in_deal())
+	third.leave()
+	ok = await _until(func() -> bool: return (log[host]["closed"] as Array).has("left") and host.player_count() == 2 and guest.player_count() == 2)
+	_check(ok and not host.trade.in_deal() and host.trade._deals.is_empty(), "comercio: si el otro se va de la partida, el trato se cierra")
+	third.queue_free()
+	for s: NetSession in [host, guest]:
+		s.trade.inventory = Callable()
+	await process_frame
+
+
 func _run() -> void:
 	# Textos y anuncios (sin red).
 	_check(NetSession.failure_text("version", "5.1.0", "5.2.0").contains("v5.1") and NetSession.failure_text("version", "5.1.0", "5.2.0").contains("v5.2"),
@@ -614,6 +798,7 @@ func _run() -> void:
 	await _test_party(host, guest)
 	await _test_emotes(host, guest)
 	await _test_combat(host, guest)
+	await _test_trade(host, guest)
 
 	# Versión distinta.
 	var old := _session("Antiguo", "0.0.1")

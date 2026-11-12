@@ -190,6 +190,42 @@ Lo que **no** hace: los patrones propios de cada jefe no cambian con el número 
 ataques de grupo, iguales para los jefes de los cuatro actos); el récord de tiempo contra el jefe solo se apunta al
 anfitrión; los subjefes y élites de las zonas no tienen ataques de grupo.
 
+## Comercio entre jugadores (T270, `NetTrade` y `TradeDeal`)
+
+Cuelga de la sesión (`NetSession.trade`), no del combate: funciona también en el campamento, donde no hay combate abierto.
+Cada jugador solo habla con el anfitrión, también cuando el trato es entre dos invitados.
+
+**Intercambio** (los dos en el mismo campamento; «Jugar con alguien» → «Intercambiar» junto al compañero):
+
+1. `_ask` → al otro le sale la pregunta del grupo («Lain quiere intercambiar objetos contigo»); `_answer`.
+2. El anfitrión crea un `TradeDeal` y manda su estado (`_state`) a los dos cada vez que cambia: qué ofrece cada uno
+   (hasta 8 objetos, con `Item.serialize`), quién ha aceptado y la cuenta atrás.
+3. `_offer` cambia mi oferta: quita los dos «Aceptar». Si alguien ya había aceptado, nadie puede aceptar durante 3 s
+   (cuenta atrás a la vista); si no, 0,6 s. `_accept` lleva la versión de la oferta que vi: una versión vieja no vale.
+4. Con los dos «Aceptar», el anfitrión pregunta a los dos juegos (`_check`) si siguen teniendo en la bolsa lo ofrecido
+   y les cabe lo que llega. Si uno dice que no (o no contesta en 6 s), se cierra sin mover nada.
+5. Si los dos dicen que sí, el anfitrión **borra el trato y manda el cambio** (`_done`) a cada uno, una vez. Cada juego
+   saca lo suyo y mete lo recibido (`TradeDeal.swap`); un `_done` de un trato que ya no es el mío se ignora.
+
+Se cierra solo si uno se va del campamento o de la partida. No se pueden ofrecer objetos clave ni los que llevan
+candado; las marcas de basura y candado no viajan con el objeto.
+
+**Regalo** (cualquier zona, también en combate): en el inventario, con compañeros en mi zona, sale «Al tirar: [Al
+suelo] [Para Lain]». Lo tirado para Lain sale de mi bolsa, pasa por el anfitrión (`_give`) y cae en el suelo de Lain
+(`_gift`), donde estoy yo. Si Lain ya no está en mi zona, el anfitrión me lo devuelve (`_gift_back`). Tope: 12 en 10 s.
+
+**Lo que el anfitrión comprueba y lo que no:** que lo ofrecido es un objeto de verdad que se puede dar, que los dos
+están donde deben y que el cambio pasa una vez. **No** puede comprobar que el otro lo tenía de verdad: los inventarios
+viven en el dispositivo de cada uno, así que un juego modificado puede ofrecer lo que no tiene (igual que puede
+inventarse objetos jugando solo). Y si a un jugador se le cae la red justo entre su «sí, lo tengo» y el cambio, el
+cambio puede hacerse en un juego y no en el otro.
+
+Pruebas: lógica (`_test_trade`), red (tres jugadores: anfitrión–invitado, invitado–invitado, cambio a última hora,
+objeto que ya no está, decir que no, irse, regalos) y dos juegos de verdad (`prueba_dos_juegos.ps1 -Comercio`,
+chequeo «dos_comercio»): un intercambio hecho una vez en cada juego y un regalo en cada sentido.
+
+Lo que **no** hace: no se intercambian tokens ni materiales de crafteo, solo objetos de la bolsa; no hay historial.
+
 ## Lo que todavía no viaja
 
 - Las invocaciones se simulan en cada juego por separado: las de verdad pelean en el anfitrión y las copias de los

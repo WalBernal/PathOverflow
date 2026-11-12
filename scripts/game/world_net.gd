@@ -1231,10 +1231,77 @@ func _bot_story_tick(town: String) -> void:
 		get_tree().quit()
 
 
+## `historia=comercio` (T270): los dos se quedan en el campamento; el anfitrión pide un
+## intercambio, el invitado dice que sí, cada uno ofrece un objeto y aceptan; después cada
+## uno deja un objeto para el otro.
+var _bot_trade := false
+var _bot_trade_item: Item
+var _bot_trade_wired := false
+
+
+func _bot_trade_tick() -> void:
+	var trade := session.trade
+	var inv := world.character.inventory
+	if not _bot_trade_wired:
+		_bot_trade_wired = true
+		trade.completed.connect(func(gave: Array, got: Array) -> void:
+			_bot_report["trade_done"] = int(_bot_report.get("trade_done", 0)) + 1
+			_bot_report["gave"] = (gave[0] as Item).display_name() if gave.size() == 1 else ""
+			_bot_report["got"] = (got[0] as Item).display_name() if got.size() == 1 else ""
+			_bot_report["got_in_bag"] = got.size() == 1 and inv.bag.has(got[0])
+			_bot_report["gave_gone"] = gave.size() == 1 and not inv.bag.has(gave[0]))
+		trade.closed.connect(func(reason: String, _detail: String) -> void: _bot_report["trade_closed"] = reason)
+		trade.gift_received.connect(func(_from: int, item: Dictionary, _pos: Vector2) -> void:
+			_bot_report["gift_got"] = int(_bot_report.get("gift_got", 0)) + 1
+			_bot_report["gift_name"] = Item.from_dict(item, GameData.items).display_name())
+		_bot_trade_item = ItemGenerator.new(GameData.items, 5 if session.is_host() else 9).generate(10, Rarity.Item.RARE)
+		if inv.free_bag_index() == -1:
+			inv.bag[0] = null
+		inv.add_item(_bot_trade_item)
+	_bot_report["players"] = maxi(int(_bot_report.get("players", 0)), session.player_count())
+	_bot_report["panel_seen"] = 1 if is_instance_valid(world.ui.trade_panel) else int(_bot_report.get("panel_seen", 0))
+	_bot_report["ground"] = maxi(int(_bot_report.get("ground", 0)), world.loot.drops.size())
+	if _bot_time >= _bot_seconds:
+		_bot_seconds = 0.0
+		var out := _bot_report.duplicate()
+		out["zone"] = world.zone.id
+		print("PRUEBA_RED %s %s" % ["anfitrion" if session.is_host() else "invitado", JSON.stringify(out)])
+		get_tree().quit()
+		return
+	if _bot_step > 0.0:
+		return
+	_bot_step = 0.3
+	var other := 0
+	for p in session.players():
+		if not bool(p["me"]):
+			other = int(p["id"])
+	if other == 0:
+		return
+	var done := int(_bot_report.get("trade_done", 0))
+	if prompt.showing() and prompt.key.begins_with("trade:"):
+		_bot_report["asked"] = 1
+		prompt.accept()
+	elif trade.in_deal():
+		if not trade.my_offer.has(_bot_trade_item):
+			trade.toggle(_bot_trade_item)
+		elif not (trade.deal["offers"].get(other, []) as Array).is_empty() and not bool(trade.deal["accepted"].get(session.my_id(), false)):
+			trade.accept(true)   # (durante la espera de después de un cambio no vale: se repite)
+	elif done == 0 and session.is_host() and trade.asked == 0 and trade.can_trade_with(other):
+		trade.request(other)
+	elif done >= 1 and not bool(_bot_report.get("gift_sent", false)) and trade.here(other):
+		# Y un regalo: un objeto que cae en el suelo del otro, a mis pies.
+		_bot_report["gift_sent"] = true
+		var gift := ItemGenerator.new(GameData.items, 21 if session.is_host() else 22).generate(8, Rarity.Item.MAGIC)
+		_bot_report["gift_given"] = gift.display_name()
+		trade.give(other, gift, world.player.global_position + Vector2(0, 40))
+
+
 func _enter_tree() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("prueba_red="):
 			_bot_seconds = maxf(5.0, arg.trim_prefix("prueba_red=").to_float())
+		elif arg == "historia=comercio":
+			_bot_trade = true
 		elif arg == "historia=1":
 			_bot_story = true
 		elif arg == "historia=jefe":
@@ -1273,6 +1340,9 @@ func _process(delta: float) -> void:
 		world.travel_to(town, "")
 		return
 	Gamepad.active = true   # apunta al enemigo más cercano
+	if _bot_trade:
+		_bot_trade_tick()
+		return
 	if _bot_story:
 		_bot_story_tick(town)
 		return

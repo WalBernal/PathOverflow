@@ -128,6 +128,11 @@ func _ready() -> void:
 	_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	summary_box.add_child(_summary)
 
+	_drop_row = HBoxContainer.new()
+	_drop_row.add_theme_constant_override("separation", 6)
+	_drop_row.visible = false
+	box.add_child(_drop_row)
+	visibility_changed.connect(refresh_drop_row)
 	var bag_row := HBoxContainer.new()
 	box.add_child(bag_row)
 	_bag_header = UiStyle.section_header("Bolsa")
@@ -193,6 +198,54 @@ func _refresh_help() -> void:
 func _process(_delta: float) -> void:
 	if visible:
 		_refresh_help()
+		if Engine.get_process_frames() % 30 == 0:
+			refresh_drop_row()   # un compañero entra o sale de mi zona
+
+
+# --- Tirar para un compañero (T270) ---
+
+## Los compañeros que están en mi zona: func() -> [{id, name}] (lo pone GameUI).
+var drop_targets := Callable()
+## Para quién es lo próximo que tire (0 = a mi suelo, como siempre).
+var drop_target := 0
+var _drop_row: HBoxContainer
+var _drop_signature := "-"
+
+
+## La fila «Al tirar: [Al suelo] [Para Lain]», solo con compañeros en mi zona.
+func refresh_drop_row() -> void:
+	if _drop_row == null:
+		return
+	var list: Array = drop_targets.call() if drop_targets.is_valid() and visible else []
+	if not list.any(func(p: Dictionary) -> bool: return int(p["id"]) == drop_target):
+		drop_target = 0
+	var signature := str(list) + "|" + str(drop_target)
+	if signature == _drop_signature:
+		return
+	_drop_signature = signature
+	for ch in _drop_row.get_children():
+		_drop_row.remove_child(ch)
+		ch.queue_free()
+	_drop_row.visible = not list.is_empty()
+	if list.is_empty():
+		return
+	_drop_row.add_child(UiStyle.label("Al tirar:", 13, UiStyle.MUTED))
+	for entry in [{"id": 0, "name": ""}] + list:
+		var id := int(entry["id"])
+		var b := UiStyle.button(drop_label(String(entry["name"])), func() -> void:
+			drop_target = id
+			refresh_drop_row(), 0)
+		b.toggle_mode = true
+		b.button_pressed = id == drop_target
+		b.custom_minimum_size.y = 40
+		b.focus_mode = Control.FOCUS_NONE
+		_drop_row.add_child(b)
+	fit_height.call_deferred()
+
+
+## «Al suelo» o «Para Lain».
+static func drop_label(player_name: String) -> String:
+	return "Al suelo" if player_name == "" else "Para %s" % player_name
 
 
 ## Ajusta el alto del área con desplazamiento a lo que queda de pantalla (todo

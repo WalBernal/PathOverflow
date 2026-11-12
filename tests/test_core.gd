@@ -1216,6 +1216,7 @@ func _test_cloud_client() -> void:
 	_test_group_prompt()
 	_test_group_story()
 	_test_boss_group()
+	_test_trade()
 	# Tus datos son tuyos (T241): borrar la cuenta se lleva sus piezas y cierra la sesión;
 	# las de otra cuenta siguen; y la ventana lo ofrece con su aviso y explica qué se guarda.
 	var fay: CloudClient = make.call()
@@ -1812,6 +1813,68 @@ func _test_group_story() -> void:
 		and PartyMember.level_warning(40, 12, "Lain").contains("ganará menos"), "niveles distintos: aviso al juntarse, en los dos sentidos, solo si la diferencia es grande")
 	_check(PartyMember.zone_warning(20, 22) == "" and PartyMember.zone_warning(12, 30).contains("nivel 30") and PartyMember.zone_warning(12, 30).contains("10 %"),
 		"niveles distintos: al entrar en una zona muy por encima se dice cuánta experiencia llega")
+
+
+## Comercio entre jugadores (T270): las reglas del trato y el cambio en la bolsa.
+func _test_trade() -> void:
+	var gen := ItemGenerator.new(_db, 31)
+	var sword := gen.generate(20, Rarity.Item.RARE)
+	var ring := gen.generate(20, Rarity.Item.MAGIC)
+	var d := TradeDeal.new(7, 1, 5)
+	_check(d.has(1) and d.has(5) and not d.has(3) and d.other(1) == 5 and d.other(5) == 1, "trato: sus dos jugadores")
+	_check(not d.accept(1, true), "trato: sin nada ofrecido no se acepta")
+	_check(d.set_offer(1, [Item.serialize(sword)]) and not d.set_offer(1, [Item.serialize(sword)]) and not d.set_offer(3, []), "trato: ofrecer cambia la oferta; repetirla o venir de fuera, no")
+	_check(d.lock > 0.0 and d.lock <= TradeDeal.SETTLE and not d.late and not d.accept(1, true), "trato: recién cambiada, una espera corta antes de aceptar")
+	d.tick(1.0)
+	_check(d.lock == 0.0 and not d.accept(5, true, d.revision - 1) and d.accept(5, true, d.revision) and not d.done(), "trato: se acepta la versión que se ve; con un «Aceptar» no basta")
+	_check(d.set_offer(1, [Item.serialize(sword), Item.serialize(ring)]) and not bool(d.accepted[5]) and d.late and is_equal_approx(d.lock, TradeDeal.LOCK),
+		"trato: un cambio cuando alguien ya aceptó quita los «Aceptar» y abre la cuenta atrás")
+	_check(not d.accept(1, true) and not d.accept(5, true), "trato: en la cuenta atrás nadie acepta")
+	d.tick(TradeDeal.LOCK + 0.1)
+	_check(not d.late and d.accept(1, true) and d.accept(5, true) and d.done(), "trato: pasada la cuenta atrás, con los dos «Aceptar» se cierra")
+	_check(d.accept(1, false) and not d.done() and not d.accept(1, false), "trato: se puede retirar el «Aceptar»")
+	var view := TradeDeal.clean_view(d.view())
+	_check(view["id"] == 7 and (view["offers"][1] as Array).size() == 2 and (view["offers"][5] as Array).is_empty() and bool(view["accepted"][5]) and not bool(view["accepted"][1]),
+		"trato: lo que viaja dice qué ofrece y qué ha aceptado cada uno")
+	_check(TradeDeal.clean_view({"a": 1, "b": 1, "offers": {}, "accepted": {}}).is_empty() and TradeDeal.clean_view("x").is_empty() and TradeDeal.clean_view({"a": 1, "b": 2}).is_empty(),
+		"trato: un estado mal formado se descarta")
+	# Lo que se puede ofrecer.
+	var many: Array = []
+	for i in 12:
+		many.append(Item.serialize(sword))
+	var locked := gen.generate(10, Rarity.Item.MAGIC)
+	locked.locked = true
+	_check(TradeDeal.clean_items(many, _db).size() == TradeDeal.MAX_ITEMS and TradeDeal.clean_items("x").is_empty() and TradeDeal.clean_items([3, "a", null]).is_empty(), "trato: como mucho ocho objetos, y solo diccionarios")
+	_check(TradeDeal.clean_items([Item.serialize(KeyItem.new("tarjeta_rack")), {"kind": "equipment", "base": "no_existe"}, Item.serialize(locked), {"base": "x".repeat(20000)}], _db).is_empty(),
+		"trato: ni objetos clave, ni inventados, ni bloqueados, ni enormes")
+	var marked := Item.serialize(ring) as Dictionary
+	marked["junk"] = true
+	_check(not (TradeDeal.clean_items([marked], _db)[0] as Dictionary).has("junk"), "trato: las marcas de basura no viajan con el objeto")
+	_check(TradeDeal.refusal(sword) == "" and TradeDeal.refusal(KeyItem.new("tarjeta_rack")) != "" and TradeDeal.refusal(locked) != "" and TradeDeal.refusal(null) != "", "trato: qué se puede dar y qué no")
+	# El cambio en la bolsa.
+	var inv := Inventory.new()
+	inv.add_item(sword)
+	_check(TradeDeal.swap_problem(inv, [sword], 1) == "" and TradeDeal.swap_problem(inv, [ring], 0) != "" and TradeDeal.swap_problem(inv, [sword, sword], 0) != "" and TradeDeal.swap_problem(null, [], 0) != "",
+		"cambio: hay que tener en la bolsa lo que se da, y una sola vez")
+	for i in Inventory.BAG_SIZE - 1:
+		inv.add_item(gen.generate(5, Rarity.Item.NORMAL))
+	_check(TradeDeal.swap_problem(inv, [sword], 1) == "" and TradeDeal.swap_problem(inv, [sword], 2) != "" and TradeDeal.swap_problem(inv, [], 1) != "", "cambio: lo que llega tiene que caber (cuenta el hueco de lo que sale)")
+	var changes := [0]
+	inv.changed.connect(func() -> void: changes[0] += 1)
+	_check(not TradeDeal.swap(inv, [sword], [ring, locked]) and inv.bag.has(sword) and changes[0] == 0, "cambio: si no cabe, no se toca nada")
+	_check(TradeDeal.swap(inv, [sword], [ring]) and not inv.bag.has(sword) and inv.bag.has(ring) and inv.bag.count(null) == 0 and changes[0] == 1, "cambio: sale lo que doy y entra lo que recibo")
+	# Textos.
+	var v := {"a": 1, "b": 5, "offers": {1: [], 5: []}, "accepted": {1: false, 5: false}, "lock": 0.0, "late": false}
+	_check(TradeDeal.status_text(v, 1, "Lain").contains("bolsa") and TradeDeal.status_text({}, 1, "Lain") == "", "trato: sin nada ofrecido, dice cómo ofrecer")
+	v["accepted"][5] = true
+	v["offers"][5] = [{}]
+	_check(TradeDeal.status_text(v, 1, "Lain").contains("Lain ha aceptado") and TradeDeal.status_text(v, 5, "Ana").contains("Falta Ana"), "trato: dice quién ha aceptado y quién falta")
+	v["lock"] = 2.2
+	v["late"] = true
+	_check(TradeDeal.status_text(v, 1, "Lain").contains("3"), "trato: la cuenta atrás se ve en segundos")
+	_check(NetTrade.closed_text("declined", "", "Lain").contains("Lain") and NetTrade.closed_text("check", "no cabe", "Lain").contains("no cabe") and NetTrade.closed_text("raro", "", "Lain") == NetTrade.MESSAGES["cancel"],
+		"comercio: por qué se cerró, dicho claro")
+	_check(InventoryPanel.drop_label("") == "Al suelo" and InventoryPanel.drop_label("Lain") == "Para Lain", "inventario: a quién va lo que tiro")
 
 
 ## Jefes para un grupo (T268): los dos ataques que obligan a repartirse o a juntarse.
