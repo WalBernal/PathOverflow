@@ -204,10 +204,20 @@ func _dev_net() -> void:
 	session.roster_changed.connect(retitle)
 	session.failed.connect(func(_reason: String, detail: String) -> void: DisplayServer.window_set_title("Path Overflow · %s · %s" % [mode, detail]))
 	session.ended.connect(func(reason: String) -> void: DisplayServer.window_set_title("Path Overflow · %s · %s" % [mode, NetSession.MESSAGES.get(reason, reason)]))
+	# `repetidor=ws://…` y `sala=CODIGO`: la partida va por el repetidor de internet (T262).
+	var relay_url := ""
+	var room := "PRUEBA"
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("repetidor="):
+			relay_url = arg.trim_prefix("repetidor=")
+		elif arg.begins_with("sala="):
+			room = arg.trim_prefix("sala=")
 	if mode == "anfitrion":
-		var problem := session.host()
+		var problem := session.host_relay(relay_url, room) if relay_url != "" else session.host()
 		if problem != "":
 			DisplayServer.window_set_title("Path Overflow · anfitrion · " + problem)
+	elif relay_url != "":
+		session.join_relay(relay_url, room)
 	else:
 		session.join("127.0.0.1")
 	retitle.call()

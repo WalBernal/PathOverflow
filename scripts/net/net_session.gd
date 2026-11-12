@@ -43,6 +43,12 @@ const MESSAGES := {
 	"timeout": "La partida no respondió. ¿Sigue abierta?",
 	"host_left": "El anfitrión cerró la partida.",
 	"port": "No se pudo abrir la partida: el puerto está ocupado (¿ya hay otra abierta en este equipo?).",
+	# Por el repetidor de internet (T262).
+	"sala": "No hay ninguna partida con ese código.",
+	"llena": "Esa partida ya está llena.",
+	"ocupada": "Ya hay una partida abierta con ese código.",
+	"relay": "Se perdió la conexión con el repetidor.",
+	"relay_connect": "No se pudo llegar al repetidor. ¿Hay internet?",
 }
 
 var state := State.OFF
@@ -160,6 +166,61 @@ func host() -> String:
 	roster_changed.emit()
 	joined.emit()
 	return ""
+
+
+# --- Por internet, a través del repetidor (T262: prototipo; la pantalla es T263) ---
+
+## El repetidor por el que va esta sesión (null: conexión directa en la red local).
+var _relay: RelayPeer
+
+
+## Abre una partida en la sala `code` del repetidor `url`. "" si se pudo empezar; el
+## resultado definitivo llega por `joined` (dentro) o por `ended("relay…")`.
+func host_relay(url: String, code: String) -> String:
+	leave()
+	var peer := RelayPeer.new()
+	if peer.open(url, code, true, version) != OK:
+		return MESSAGES["relay_connect"]
+	peer.refused.connect(func(reason: String) -> void: _relay_failed(reason))
+	_relay = peer
+	_api.multiplayer_peer = peer
+	state = State.HOSTING
+	roster = {1: _clean(me)}
+	var fresh := RandomNumberGenerator.new()
+	fresh.randomize()
+	session_seed = int(fresh.randi() & 0x7ffffffe) + 1
+	_known = [1]
+	_names = {1: String(roster[1]["name"])}
+	roster_changed.emit()
+	joined.emit()
+	return ""
+
+
+## Se une a la sala `code` del repetidor `url`. El resultado llega por `joined` o `failed`.
+func join_relay(url: String, code: String) -> void:
+	leave()
+	var peer := RelayPeer.new()
+	if peer.open(url, code, false, version) != OK:
+		_fail("relay_connect")
+		return
+	peer.refused.connect(func(reason: String) -> void: _relay_failed(reason))
+	_relay = peer
+	_api.multiplayer_peer = peer
+	state = State.JOINING
+	_join_time = -RelayPeer.CONNECT_TIMEOUT   # (el repetidor puede tardar en despertar)
+
+
+func via_relay() -> bool:
+	return _relay != null
+
+
+func _relay_failed(reason: String) -> void:
+	if state == State.HOSTING:
+		_close()
+		roster_changed.emit()
+		ended.emit(reason if MESSAGES.has(reason) else "relay")
+	else:
+		_fail(reason if MESSAGES.has(reason) else "relay_connect")
 
 
 func _on_peer_connected(_id: int) -> void:
@@ -353,6 +414,7 @@ func _close() -> void:
 	if _api != null:
 		_api.multiplayer_peer = OfflineMultiplayerPeer.new()
 	state = State.OFF
+	_relay = null
 	session_seed = 0
 	roster = {}
 	_known = []
@@ -443,6 +505,8 @@ static func parse_beacon(text: String, address: String) -> Dictionary:
 
 
 func _process(delta: float) -> void:
+	if _relay != null and state == State.HOSTING and _relay.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		_relay_failed("relay")   # se cayó el repetidor (o no se llegó a él)
 	if state == State.JOINING:
 		_join_time += delta
 		if _join_time >= JOIN_TIMEOUT:

@@ -5,7 +5,9 @@
 #
 # Uso:  powershell -ExecutionPolicy Bypass -File tools/prueba_dos_juegos.ps1 [-Segundos 30] [-MalaRed "150,2"]
 # Sale con código 1 si algo falla. La salida de cada juego queda en %TEMP%\path_overflow_checks\.
-param([int]$Segundos = 30, [string]$MalaRed = "")
+#   -Repetidor: los dos juegos no se conectan entre sí sino a través del repetidor de internet
+#   (tools/repetidor/servidor.js, que se arranca aquí en este equipo con Node): T262.
+param([int]$Segundos = 30, [string]$MalaRed = "", [switch]$Repetidor)
 
 $godot = $env:GODOT
 if (-not $godot) {
@@ -21,7 +23,18 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $comun = @("--headless", "--path", $root, "res://scenes/game/world.tscn", "--")
 $hostArgs = $comun + @("red=anfitrion", "prueba_red=$Segundos")
 if ($MalaRed -ne "") { $hostArgs += "mala_red=$MalaRed" }
-$guestArgs = $comun + @("red=invitado", "prueba_red=$Segundos")   # empieza 3 s después: ve irse al anfitrión
+$relay = $null
+$relayArgs = @()
+if ($Repetidor) {
+	$puerto = 47240
+	$env:PORT = "$puerto"
+	$relay = Start-Process node -ArgumentList ('"' + (Join-Path $PSScriptRoot "repetidor\servidor.js") + '"') -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $out "dos_repetidor.txt") -RedirectStandardError (Join-Path $out "dos_repetidor.txt.err")
+	Start-Sleep -Seconds 1
+	$relayArgs = @("repetidor=ws://127.0.0.1:$puerto", "sala=PRUEBA-$(Get-Random -Maximum 999)")
+	$hostArgs += $relayArgs
+	Write-Host "por el repetidor: $($relayArgs -join ' ')"
+}
+$guestArgs = $comun + @("red=invitado", "prueba_red=$Segundos") + $relayArgs   # empieza 3 s después: ve irse al anfitrión
 $hostLog = Join-Path $out "dos_anfitrion.txt"
 $guestLog = Join-Path $out "dos_invitado.txt"
 $h = Start-Process $godot -ArgumentList $hostArgs -NoNewWindow -PassThru -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err"
@@ -30,6 +43,7 @@ $g = Start-Process $godot -ArgumentList $guestArgs -NoNewWindow -PassThru -Redir
 $limit = ($Segundos + 45) * 1000
 if (-not $h.WaitForExit($limit)) { $h.Kill() }
 if (-not $g.WaitForExit(15000)) { $g.Kill() }
+if ($relay -and -not $relay.HasExited) { $relay.Kill() }
 
 function Leer($log, $quien) {
 	$line = Get-Content $log -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match "^PRUEBA_RED $quien " } | Select-Object -Last 1
