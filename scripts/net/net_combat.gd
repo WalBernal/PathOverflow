@@ -27,6 +27,11 @@ signal cast_requested(id: int, index: int, target: Vector2, hold: bool)
 signal flask_requested(id: int, index: int)
 ## (Invitado) El anfitrión me da mi parte de una baja: experiencia y mi botín.
 signal reward_received(experience: int, drops: Array)
+## (Invitado) Quiénes pelean en este combate y con qué personaje: [{id, character}] (T259b).
+signal party_received(list: Array)
+## (Invitado) Otro jugador del combate lanzó una habilidad: se enseña en su copia de aquí.
+signal cast_seen(player_id: int, index: int, target: Vector2, hold: bool)
+const MAX_PARTY_BYTES := 1_600_000
 
 const MAX_CHARACTER_BYTES := 400_000
 const MAX_REWARD_BYTES := 60_000
@@ -263,6 +268,24 @@ func _flask(index: int) -> void:
 		flask_requested.emit(id, index)
 
 
+## (Anfitrión) Los personajes de todos los que pelean, a todos los invitados (T259b).
+func send_party(list: Array) -> void:
+	if attendees.is_empty():
+		return
+	var packed := var_to_bytes(list).compress(FileAccess.COMPRESSION_DEFLATE)
+	if packed.size() > MAX_PARTY_BYTES:
+		return
+	for peer in attendees:
+		_party.rpc_id(peer, packed)
+
+
+## (Anfitrión) El jugador `player_id` lanzó una habilidad: lo ven los demás invitados.
+func send_cast_seen(player_id: int, index: int, target: Vector2, hold: bool) -> void:
+	for peer in attendees:
+		if peer != player_id:
+			_cast_seen.rpc_id(peer, player_id, index, target, hold)
+
+
 ## (Anfitrión) La parte de una baja de un invitado: su experiencia y su botín, ya en
 ## diccionarios (los objetos, con `Item.to_dict`).
 func send_reward(peer: int, experience: int, drops: Array) -> void:
@@ -324,6 +347,7 @@ static func encode_snapshot(em: EnemyManager, seq: int, players: Array, memo: Va
 		buf.put_u8(1 if bool(p.get("alive", true)) else 0)
 		buf.put_u8(clampi(roundi(float(p.get("mana", 1.0)) * 255.0), 0, 255))
 		buf.put_u8(clampi(roundi(float(p.get("revive", 0.0)) * 255.0), 0, 255))
+		buf.put_u8(clampi(roundi(float(p.get("shield", 0.0)) * 255.0), 0, 255))
 	var shots := mini(em.projectiles.size(), MAX_PROJECTILES)
 	buf.put_u16(shots)
 	for k in shots:
@@ -382,6 +406,26 @@ func send_cast(index: int, target: Vector2, hold := false) -> void:
 func send_flask(index: int) -> void:
 	if mirror != null and session != null and session.state == NetSession.State.JOINED:
 		_flask.rpc_id(1, index)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _party(packed: PackedByteArray) -> void:
+	if mirror == null or packed.size() > MAX_PARTY_BYTES:
+		return
+	var raw := packed.decompress_dynamic(MAX_PARTY_BYTES * 8, FileAccess.COMPRESSION_DEFLATE)
+	var list: Variant = bytes_to_var(raw) if not raw.is_empty() else null
+	var clean: Array = []
+	if list is Array:
+		for e in (list as Array).slice(0, NetSession.MAX_PLAYERS):
+			if e is Dictionary and (e.get("id") is int) and e.get("character") is Dictionary:
+				clean.append({"id": int(e["id"]), "character": e["character"]})
+	party_received.emit(clean)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _cast_seen(player_id: int, index: int, target: Vector2, hold: bool) -> void:
+	if mirror != null and target.is_finite() and index >= -1 and index < SkillController.ACTIONS.size():
+		cast_seen.emit(player_id, index, target, hold)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -500,7 +544,7 @@ func apply_snapshot(em: EnemyManager, bytes: PackedByteArray) -> bool:
 		return false
 	var states := {}
 	for k in buf.get_u8():
-		if buf.get_available_bytes() < 15:
+		if buf.get_available_bytes() < 16:
 			return false
 		var pid := buf.get_32()
 		var life := buf.get_float()
@@ -508,8 +552,9 @@ func apply_snapshot(em: EnemyManager, bytes: PackedByteArray) -> bool:
 		var alive := buf.get_u8() == 1
 		var mana := buf.get_u8() / 255.0
 		var revive := buf.get_u8() / 255.0
+		var shield := buf.get_u8() / 255.0
 		if is_finite(life) and is_finite(max_life) and max_life > 0.0:
-			states[pid] = {"life": clampf(life, 0.0, max_life), "max_life": max_life, "alive": alive, "mana": mana, "revive": revive}
+			states[pid] = {"life": clampf(life, 0.0, max_life), "max_life": max_life, "alive": alive, "mana": mana, "revive": revive, "shield": shield}
 	if buf.get_available_bytes() < 2:
 		return false
 	var shots := buf.get_u16()

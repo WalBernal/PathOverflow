@@ -34,6 +34,8 @@ func _ready() -> void:
 	combat.combat_changed.connect(_on_combat_changed)
 	combat.players_updated.connect(_on_players_updated)
 	combat.reward_received.connect(_on_reward_received)
+	combat.party_received.connect(_on_party_received)
+	combat.cast_seen.connect(_on_cast_seen)
 	session.roster_changed.connect(_on_roster_changed)
 	world.reward_granted.connect(_on_reward_granted)
 	world.skills.skill_used.connect(_on_my_skill_used)
@@ -48,7 +50,8 @@ func _unlink() -> void:
 	combat.players_provider = Callable()
 	for sig in [[combat.attendee_joined, _on_attendee_joined], [combat.attendee_left, _on_attendee_left], [combat.cast_requested, _on_cast_requested],
 			[combat.flask_requested, _on_flask_requested], [combat.combat_changed, _on_combat_changed], [combat.players_updated, _on_players_updated],
-			[combat.reward_received, _on_reward_received], [session.roster_changed, _on_roster_changed]]:
+			[combat.reward_received, _on_reward_received], [combat.party_received, _on_party_received], [combat.cast_seen, _on_cast_seen],
+			[session.roster_changed, _on_roster_changed]]:
 		if (sig[0] as Signal).is_connected(sig[1]):
 			(sig[0] as Signal).disconnect(sig[1])
 
@@ -69,6 +72,7 @@ func on_zone_changed() -> void:
 	if combat.mirror != null:
 		_declined = combat.open_key   # salí yo (portal, caída): no me vuelve a meter solo
 		combat.leave()
+		_drop_puppets()   # las copias de los demás se quedan en el combate
 	if _hosting_here():
 		combat.players_provider = _player_states
 		combat.host_begin(world.enemies, "%s:%d" % [world.zone.id, world.zone._seed_base],
@@ -102,7 +106,8 @@ func _player_states() -> Array:
 func _state_of(id: int, p: Player) -> Dictionary:
 	var m := world.member_of(p)
 	return {"id": id, "life": p.life, "max_life": p.max_life(), "alive": p.is_alive(),
-		"mana": p.mana / maxf(1.0, p.unreserved_mana_max()), "revive": m.revive / PartyMember.REVIVE_TIME if m != null else 0.0}
+		"mana": p.mana / maxf(1.0, p.unreserved_mana_max()), "revive": m.revive / PartyMember.REVIVE_TIME if m != null else 0.0,
+		"shield": p.energy_shield / p.max_energy_shield() if p.max_energy_shield() > 0.0 else 0.0}
 
 
 ## Cómo está el jugador `id` de la sesión, para su retrato y su barra (T259):
@@ -130,7 +135,23 @@ func _on_attendee_joined(id: int, data: Dictionary) -> void:
 		return
 	var p := world.add_puppet(character, world.zone.free_spot_near(world.player.global_position + Vector2(70, 40)))
 	puppets[id] = p
+	_party_data[id] = data
 	world.ui.hud.flash("%s entra al combate." % character.character_name, UiStyle.ACCENT)
+	_share_party()
+
+
+## Los personajes de los invitados tal como llegaron, para repartirlos: {id: diccionario}.
+var _party_data := {}
+
+
+## (Anfitrión) Le cuenta a cada invitado quién pelea y con qué personaje (T259b): así cada
+## juego tiene una copia de verdad de cada compañero y ve sus habilidades completas.
+func _share_party() -> void:
+	var list: Array = [{"id": 1, "character": world.character.to_dict()}]
+	for id in puppets:
+		if _party_data.has(id):
+			list.append({"id": id, "character": _party_data[id]})
+	combat.send_party(list)
 
 
 ## El personaje de un invitado a partir de lo que mandó (como un guardado). null si no vale.
@@ -149,9 +170,67 @@ func _on_attendee_left(id: int) -> void:
 	if puppets.has(id):
 		var p: Player = puppets[id]
 		puppets.erase(id)
+		_party_data.erase(id)
 		if is_instance_valid(p):
 			world.ui.log_event("%s sale del combate." % p.character.character_name, UiStyle.MUTED)
 			world.remove_puppet(p)
+		if _hosting_here():
+			_share_party()
+
+
+# --- Los compañeros en la pantalla del invitado (T259b) ---
+
+## Quiénes pelean: pongo (o quito) la copia de cada uno que no soy yo.
+func _on_party_received(list: Array) -> void:
+	if not world.remote_guest:
+		return
+	var seen := {}
+	for e in list:
+		var id := int(e["id"])
+		if id == session.my_id() or not session.roster.has(id):
+			continue
+		seen[id] = true
+		if puppets.has(id):
+			continue
+		var character := character_from(e["character"])
+		if character == null:
+			continue
+		var at := session.presence.sample(id)
+		puppets[id] = world.add_puppet(character, at["pos"] if not at.is_empty() else world.player.global_position + Vector2(60, 30))
+	for id in puppets.keys():
+		if not seen.has(id):
+			var p: Player = puppets[id]
+			puppets.erase(id)
+			if is_instance_valid(p):
+				world.remove_puppet(p)
+
+
+## Otro jugador lanzó una habilidad: su copia de aquí la lanza también (los efectos; el
+## daño lo decide el anfitrión).
+func _on_cast_seen(player_id: int, index: int, target: Vector2, hold: bool) -> void:
+	var p: Player = puppets.get(player_id)
+	if world.remote_guest and p != null and is_instance_valid(p):
+		_run_cast(p, index, target, hold)
+		stats["casts_seen"] = int(stats.get("casts_seen", 0)) + 1
+
+
+## Las copias de los demás tienen la vida que dice el anfitrión.
+func _sync_copies() -> void:
+	for id in puppets:
+		var p: Player = puppets[id]
+		var s: Dictionary = combat.player_states.get(id, {})
+		if not is_instance_valid(p) or s.is_empty():
+			continue
+		var alive := bool(s["alive"])
+		if alive:
+			p.life = maxf(1.0, float(s["life"]) / float(s["max_life"]) * p.max_life())
+		elif p.is_alive():
+			p.life = 0.0
+			p.died.emit()
+		var m := world.member_of(p)
+		if m != null:
+			m.revive = float(s.get("revive", 0.0)) * PartyMember.REVIVE_TIME
+			m.down = not alive
 
 
 func _drop_puppets() -> void:
@@ -163,18 +242,25 @@ func _on_cast_requested(id: int, index: int, target: Vector2, hold: bool) -> voi
 	var p: Player = puppets.get(id)
 	if p == null or not is_instance_valid(p):
 		return
+	combat.send_cast_seen(id, index, target, hold)   # los demás invitados también lo ven (T259b)
+	if _run_cast(p, index, target, hold):
+		stats["casts_run"] += 1
+
+
+## La copia de un jugador lanza lo que él lanzó. El ritmo, el maná y los enfriamientos los
+## lleva cada uno en su juego: aquí no se le hace esperar otra vez por lo que tardó el mensaje.
+func _run_cast(p: Player, index: int, target: Vector2, hold: bool) -> bool:
 	var theirs := world.skills_of(p)
 	if index < 0:
 		theirs.hold_index = -1   # soltó la que mantenía
-		return
-	# El ritmo y los enfriamientos los lleva el invitado en su juego; aquí no se le hace
-	# esperar otra vez por lo que tardó el mensaje.
+		return false
+	if not p.is_alive():
+		return false
 	theirs._busy = 0.0
 	theirs.cooldowns[index] = 0.0
 	p.mana = p.max_mana()
 	p.face(target - p.global_position)
-	if theirs.cast(index, target, hold):
-		stats["casts_run"] += 1
+	return theirs.cast(index, target, hold)
 
 
 func _on_flask_requested(id: int, index: int) -> void:
@@ -257,6 +343,9 @@ func _on_my_skill_used(index: int) -> void:
 		_holding = not world.skills._channel.is_empty()
 		combat.send_cast(index, world.skills._aim_target(), _holding)
 		stats["casts_sent"] += 1
+	elif _hosting_here() and not combat.attendees.is_empty():
+		# Lo mío, a los invitados (T259b).
+		combat.send_cast_seen(1, index, world.skills._aim_target(), not world.skills._channel.is_empty())
 
 
 func _on_my_flask_used(index: int) -> void:
@@ -268,10 +357,13 @@ func _on_my_flask_used(index: int) -> void:
 func _on_players_updated() -> void:
 	if not world.remote_guest:
 		return
+	_sync_copies()
 	var mine: Dictionary = combat.player_states.get(session.my_id(), {})
 	if mine.is_empty():
 		return
 	var p := world.player
+	if p.is_alive() and p.max_energy_shield() > 0.0:
+		p.energy_shield = clampf(float(mine.get("shield", 0.0)), 0.0, 1.0) * p.max_energy_shield()   # el escudo, el del anfitrión (T259b)
 	if bool(mine["alive"]):
 		var life := clampf(float(mine["life"]) / float(mine["max_life"]), 0.0, 1.0) * p.max_life()
 		if p.is_alive():
@@ -406,6 +498,7 @@ func _process(delta: float) -> void:
 		if world.remote_guest:
 			_bot_report["mirror_max"] = maxi(int(_bot_report["mirror_max"]), world.enemies.count())
 			_bot_report["min_life"] = minf(float(_bot_report["min_life"]), p.life / p.max_life())
+			_bot_report["copies"] = maxi(int(_bot_report.get("copies", 0)), puppets.size())
 	if world.zone.id == Ladder.ZONE_ID and _bot_step <= 0.0 and p.is_alive():
 		_bot_step = 0.25
 		p.mana = p.max_mana()

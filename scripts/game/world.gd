@@ -733,9 +733,9 @@ func travel_to(zone_id: String, entry := "") -> void:
 	# T250: en los campamentos (sin enemigos) se ve a los compañeros de la sesión, dentro
 	# de la zona como los NPC. En las de combate, todavía cada juego tiene su instancia.
 	peers.zone_id = zone_id
-	# (De invitado en el combate de otro también: así veo al anfitrión y a los demás, T258b.
-	# El anfitrión ve a sus invitados como títeres, no por aquí.)
-	peers.enabled = GameData.is_town(zone_id) or remote_guest
+	# (En el combate, cada compañero es un títere con su personaje —también en la pantalla
+	# del invitado, T259b—, no un dibujo de la presencia.)
+	peers.enabled = GameData.is_town(zone_id)
 	zone.add_child(peers)
 	var emitters := AmbientEmitters.new()   # racks, goteo y viento que suenan cerca
 	zone.add_child(emitters)

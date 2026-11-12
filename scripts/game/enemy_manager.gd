@@ -1468,6 +1468,8 @@ func tick_combat_time(delta: float) -> void:
 func _damage(i: int, min_damage: float, max_damage: float, crit_chance: float, crit_multiplier: float) -> void:
 	if mirror:
 		flashes[i] = FLASH_TIME * 0.5   # el daño de verdad lo decide el anfitrión; aquí, solo el parpadeo
+		if attacker == null or attacker == player:
+			_mirror_mine[ids[i]] = _clock   # le acabo de pegar yo: la vida que pierda ahora es cosa mía
 		return
 	if immune[i] == 1:
 		flashes[i] = FLASH_TIME * 0.5
@@ -1544,7 +1546,8 @@ func _damage(i: int, min_damage: float, max_damage: float, crit_chance: float, c
 	last_damage_dealt += minf(damage, lives[i])
 	_count_damage(minf(damage, lives[i]))
 	if number_events.size() < 200:
-		number_events.append([positions[i], damage, crit, ids[i], dmg_type])   # números de daño (T97); el tipo, para el muñeco (T212)
+		# Números de daño (T97); el tipo, para el muñeco (T212); y si el golpe es de un compañero (T259b: se pinta discreto).
+		number_events.append([positions[i], damage, crit, ids[i], dmg_type, players.size() > 1 and hitter != null and hitter != player])
 	lives[i] -= damage
 	flashes[i] = FLASH_TIME
 	if lives[i] <= 0.0:
@@ -1694,6 +1697,9 @@ var last_kill_kind := ""
 signal mirror_died(id: int, pos: Vector2, rarity: int, type_id: String)
 ## Hacia dónde va cada enemigo espejo: {id: posición del anfitrión}.
 var _mirror_goal := {}
+## Cuándo le pegué yo por última vez a cada enemigo espejo, y cuánto dura esa autoría.
+var _mirror_mine := {}
+const MIRROR_MINE_TIME := 0.7
 const MIRROR_SMOOTH := 14.0
 ## Más lejos que esto de donde dice el anfitrión, salta en vez de deslizarse.
 const MIRROR_SNAP := 260.0
@@ -1763,7 +1769,8 @@ func mirror_state(id: int, pos: Vector2, life_fraction: float, flags: int, dir: 
 	if life < lives[i] - 0.5:
 		flashes[i] = FLASH_TIME
 		if number_events.size() < 200:
-			number_events.append([positions[i], lives[i] - life, false, id, ""])
+			# (En el espejo no se sabe de quién es cada golpe: es mío si acabo de pegarle yo.)
+			number_events.append([positions[i], lives[i] - life, false, id, "", _clock - float(_mirror_mine.get(id, -9.0)) > MIRROR_MINE_TIME])
 	lives[i] = life
 	facings[i] = 1.0 if flags & MIRROR_FLAG_LEFT else 0.0
 	stuns[i] = 0.3 if flags & MIRROR_FLAG_STUN else 0.0
@@ -1779,6 +1786,7 @@ func mirror_state(id: int, pos: Vector2, life_fraction: float, flags: int, dir: 
 func mirror_remove(id: int) -> void:
 	var i := index_of(id)
 	_mirror_goal.erase(id)
+	_mirror_mine.erase(id)
 	if i != -1:
 		_remove(i)
 

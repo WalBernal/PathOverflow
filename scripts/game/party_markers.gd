@@ -30,18 +30,6 @@ func entries() -> Array:
 			"text": PeerAvatars.label_text(m.character.character_name, m.character.level) if alive else "%s · core dump" % m.character.character_name,
 			"fraction": clampf(m.player.life / m.player.max_life(), 0.0, 1.0), "revive": m.revive / PartyMember.REVIVE_TIME,
 			"color": Color(String(m.character.class_def.get("color", "2dd4bf")))})
-	if world.remote_guest and world.net_link != null:
-		# De invitado, los demás no son títeres aquí: su sitio llega con la presencia y su
-		# vida con las instantáneas del anfitrión (su nombre ya lo pinta PeerAvatars).
-		var session := GameData.net()
-		for id in session.presence.in_zone(world.zone.id):
-			var v := world.net_link.vitals_of(id)
-			var at := session.presence.sample(id)
-			if v.is_empty() or at.is_empty():
-				continue
-			var who := String(session.roster.get(id, {}).get("name", "?"))
-			out.append({"pos": at["pos"], "alive": bool(v["alive"]), "name": who, "text": "" if bool(v["alive"]) else "%s · core dump" % who,
-				"fraction": float(v["life"]), "revive": float(v["revive"]), "color": Color(String(session.presence.peers[id].get("color", "2dd4bf")))})
 	return out
 
 

@@ -73,12 +73,25 @@ invitado ejecutadas en el anfitrión, y al invitado le llegan 29 premios (+652 d
 su vida (mínimo 32 %). El envío fue de **1,2 KB/s** (oleadas de 8 a 12 enemigos). Para verlo:
 `tools/dos_ventanas.ps1 -Piloto 60 -MalaRed "150,2"` (docs/capturas/red/258b_*.png).
 
+## Ver pelear al compañero (T259 y T259b)
+
+- Cada instantánea lleva, de cada jugador: vida, si está en pie, maná, escudo de energía y cuánto le falta para que lo
+  reanimen (16 bytes por jugador).
+- `_party` (fiable, comprimido): el anfitrión reparte los personajes de todos los que pelean. Cada invitado monta una
+  **copia de verdad** de cada compañero (un títere con su personaje, como los del anfitrión): está donde dice su
+  presencia y tiene la vida que dice el anfitrión.
+- `_cast_seen(jugador, índice, objetivo, mantener)` (fiable): el anfitrión reenvía cada habilidad lanzada (las suyas y
+  las de los demás invitados) y cada juego la lanza en su copia. Así se ven sus efectos completos y sus invocaciones;
+  el daño lo sigue decidiendo solo el anfitrión.
+- Los números de daño de un compañero se pintan más pequeños y grises. En el anfitrión se sabe de quién es cada golpe;
+  en el invitado, la vida que pierde un enemigo cuenta como suya si le acaba de pegar él (0,7 s), y si no, del compañero.
+
 ## Lo que todavía no viaja
 
 - Los avisos de las habilidades de jefe mientras se cargan (`casting`), las fases de jefe y sus frases.
-- Los efectos de las habilidades de los compañeros y sus invocaciones: el invitado ve las suyas en su pantalla (las de
-  verdad pelean en el anfitrión) y no ve las del anfitrión (T259).
-- El escudo de energía y el maná del invitado no se corrigen desde el anfitrión (solo la vida).
+- Las invocaciones se simulan en cada juego por separado: las de verdad pelean en el anfitrión y las copias de los
+  demás juegos las acompañan «a ojo» (mismo sitio de salida, sin sincronizar después).
+- El maná del invitado lo lleva él (el anfitrión no se lo corrige; a su copia nunca le falta).
 - El texto de la oleada («OLEADAS · 3 · Enemigos: 5») en la pantalla del invitado, la sala de espera y el informe de
   equipo (T260).
 - Las zonas de la historia: solo el banco de oleadas admite invitados (T267).

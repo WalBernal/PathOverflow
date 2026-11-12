@@ -601,6 +601,14 @@ func _test_party_member() -> void:
 	_check(verdict == "give_up" and fallen.down_time >= PartyMember.DOWN_LIMIT, "treinta segundos sin que nadie llegue: al campamento")
 	_check(PartyMember.edge_point(Rect2(0, 0, 1000, 600), Vector2(5000, 300)) == Vector2(966, 300) and PartyMember.edge_point(Rect2(0, 0, 1000, 600), Vector2(-50, -900)) == Vector2(34, 34),
 		"la flecha de un compañero fuera de pantalla va al borde, hacia él")
+	# T259b: los números de daño de un compañero se apilan aparte de los míos.
+	var numbers: Array = []
+	DamageNumbers.merge(numbers, 7, Vector2.ZERO, 10.0, false, 1.0)
+	DamageNumbers.merge(numbers, 7, Vector2.ZERO, 30.0, false, 1.05, DamageNumbers.STACK_WINDOW, true)
+	DamageNumbers.merge(numbers, 7, Vector2.ZERO, 5.0, false, 1.1)
+	DamageNumbers.merge(numbers, 7, Vector2.ZERO, 4.0, false, 1.1, DamageNumbers.STACK_WINDOW, true)
+	_check(numbers.size() == 2 and is_equal_approx(numbers[0]["amount"], 15.0) and not numbers[0]["other"] and is_equal_approx(numbers[1]["amount"], 34.0) and numbers[1]["other"]
+		and DamageNumbers.OTHER_SCALE < 1.0 and DamageNumbers.OTHER_ALPHA < 1.0, "mis golpes y los del compañero no se suman en la misma cifra, y los suyos se pintan más discretos")
 	var em := EnemyManager.new()
 	root.add_child(em)
 	var solo_life := 0.0
@@ -636,6 +644,7 @@ func _test_party_member() -> void:
 	em.attacker = made[1]
 	em.hit_in_radius(at, 30.0, 30.0, 30.0, 0.0, 150.0)
 	em.attacker = null
+	_check(em.number_events.size() == 2 and not em.number_events[0][5] and em.number_events[1][5], "cada golpe dice si es mío o de un compañero")
 	_check(is_equal_approx(em.damage_of(made[0]), 10.0) and is_equal_approx(em.damage_of(made[1]), 30.0) and is_equal_approx(em.damage_total, 40.0),
 		"en grupo el daño se apunta a quien lo hace (%.0f y %.0f)" % [em.damage_of(made[0]), em.damage_of(made[1])])
 	far.drops = [{"kind": "item"}, {"kind": "tokens", "amount": 7}, {"kind": "tokens", "amount": 5}, {"kind": "patch"}]

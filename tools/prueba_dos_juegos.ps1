@@ -55,6 +55,9 @@ if ($a -and $i) {
 	if ($i.casts_sent -lt 3 -or $a.casts_run -lt 3) { $fallos += "las habilidades del invitado no llegaron al anfitrión ($($i.casts_sent) enviadas, $($a.casts_run) ejecutadas)" }
 	if ($a.rewards_sent -lt 1 -or $i.rewards_got -lt 1 -or $i.xp_got -le 0) { $fallos += "al invitado no le llegó su parte de las bajas" }
 	if ($i.min_life -ge 1.0) { $fallos += "la vida del invitado no bajó nunca (¿no llega del anfitrión?)" }
+	# T259b: el invitado tiene una copia de verdad del anfitrión y la ve lanzar sus habilidades.
+	Write-Host ("ver al compañero: el invitado tiene {0} copia(s) de otros jugadores y vio {1} habilidades suyas" -f $i.copies, $i.casts_seen)
+	if ($i.copies -lt 1 -or $i.casts_seen -lt 3) { $fallos += "el invitado no ve pelear al anfitrión ($($i.copies) copias, $($i.casts_seen) habilidades vistas)" }
 	# T259: a media prueba el invitado cae y el anfitrión lo levanta quedándose a su lado.
 	Write-Host ("caer y reanimar: el anfitrión levantó {0} vez/veces; el invitado cayó {1} y se vio levantado {2}" -f $a.revived, $i.downs, $i.revived)
 	if ($Segundos -ge 25 -and ($a.revived -lt 1 -or $i.downs -lt 1 -or $i.revived -lt 1)) { $fallos += "el invitado no cayó y fue reanimado (anfitrión: $($a.revived); invitado: cayó $($i.downs), levantado $($i.revived))" }
