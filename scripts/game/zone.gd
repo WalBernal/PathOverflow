@@ -203,7 +203,7 @@ static func npc_database() -> Dictionary:
 ## `p_players` (T274): cuántos juegan al crear la zona; el mapa generado depende de ello.
 func setup(p_def: Dictionary, p_player: Player, p_character: CharacterData, p_quests: QuestLog = null, p_seed := -1, p_players := 1) -> void:
 	if p_seed >= 0 and ZoneLayout.applies_to(p_def):
-		layout = ZoneLayout.generate(p_def, p_seed, maxi(1, p_players))
+		layout = ZoneLayout.generate(p_def, p_seed, p_players)   # (0 = el generador de antes: solo en pruebas)
 		def = layout.remap_def(p_def)   # copia con las posiciones de esta instancia
 	else:
 		layout = null
@@ -516,7 +516,25 @@ func _build_layout_edges(rng: RandomNumberGenerator) -> void:
 const REACH_CELL := 40.0
 
 
+## (T275) En los mapas anchos, además, que entre los obstáculos y los muros siga pasando
+## un cuerpo de WIDE_BODY px de radio (unas tres veces el del jugador): si no, fuera los
+## obstáculos que no estén en un claro.
+const WIDE_BODY := 45.0
+
+
+## Cuántas manadas, obstáculos o accidentes tocan en esta zona si el diseño pedía `count`
+## (T275: más en los mapas anchos, para la misma densidad por superficie).
+func scaled_count(count: int) -> int:
+	return roundi(count * layout.content_scale()) if layout != null else count
+
+
 func _ensure_reachable() -> void:
+	if layout.players >= 1:
+		if _all_keys_reachable(WIDE_BODY):
+			return
+		obstacles = obstacles.filter(func(o: Dictionary) -> bool: return _in_clearing(o["pos"], float(o["radius"]) + ZoneLayout.CELL * 1.5))
+		if _all_keys_reachable(WIDE_BODY):
+			return
 	if _all_keys_reachable():
 		return
 	obstacles = obstacles.filter(func(o: Dictionary) -> bool: return _in_clearing(o["pos"], float(o["radius"]) + ZoneLayout.CELL * 1.5))
@@ -531,13 +549,13 @@ func _in_clearing(p: Vector2, r: float) -> bool:
 	return true
 
 
-func _all_keys_reachable() -> bool:
+func _all_keys_reachable(body := 18.0) -> bool:
 	var cols := ceili(rect.size.x / REACH_CELL)
 	var rows := ceili(rect.size.y / REACH_CELL)
 	var blocked := PackedByteArray()
 	blocked.resize(cols * rows)
 	for o in obstacles:
-		var r := float(o["radius"]) + 18.0
+		var r := float(o["radius"]) + body
 		var c0 := ((o["pos"] as Vector2) - Vector2(r, r)) / REACH_CELL
 		var c1 := ((o["pos"] as Vector2) + Vector2(r, r)) / REACH_CELL
 		for y in range(maxi(0, int(c0.y)), mini(rows, int(c1.y) + 1)):
@@ -546,7 +564,7 @@ func _all_keys_reachable() -> bool:
 					blocked[y * cols + x] = 1
 	for y in rows:
 		for x in cols:
-			if not layout.point_ok(Vector2(x + 0.5, y + 0.5) * REACH_CELL, 18.0):
+			if not layout.point_ok(Vector2(x + 0.5, y + 0.5) * REACH_CELL, body):
 				blocked[y * cols + x] = 1
 	var cell := func(p: Vector2) -> Vector2i: return Vector2i(clampi(int(p.x / REACH_CELL), 0, cols - 1), clampi(int(p.y / REACH_CELL), 0, rows - 1))
 	var start: Vector2i = cell.call(entry_point(""))
@@ -633,7 +651,7 @@ func _build_edge_props(rng: RandomNumberGenerator) -> void:
 func _place_features(rng: RandomNumberGenerator) -> void:
 	var cfg: Dictionary = def.get("features", {})
 	var kinds: Array = cfg.get("kinds", [])
-	var wanted := int(cfg.get("count", 0))
+	var wanted := scaled_count(int(cfg.get("count", 0)))
 	if kinds.is_empty() or wanted <= 0:
 		return
 	var keys := key_points()
@@ -662,7 +680,7 @@ func _place_features(rng: RandomNumberGenerator) -> void:
 func _place_obstacles(rng: RandomNumberGenerator) -> void:
 	var cfg: Dictionary = def.get("obstacles", {})
 	var kinds: Array = cfg.get("kinds", [])
-	var wanted := int(cfg.get("count", 0)) + obstacles.size()
+	var wanted := scaled_count(int(cfg.get("count", 0))) + obstacles.size()
 	if kinds.is_empty() or wanted <= obstacles.size():
 		return
 	var keys := key_points()

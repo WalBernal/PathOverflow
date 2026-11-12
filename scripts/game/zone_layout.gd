@@ -105,6 +105,18 @@ func _wide() -> bool:
 	return players >= 1
 
 
+## (T275) Cuánto suelo más tiene esta zona que la del generador de antes, de media por
+## plantilla (medido en 400 disposiciones): lo que se multiplican las manadas, los
+## obstáculos y los accidentes para que el mapa ancho no quede vacío.
+const CONTENT_SCALE := {"salas": 1.95, "cueva": 1.75, "racks": 1.55, "plaza": 1.7}
+
+
+func content_scale() -> float:
+	if not _wide():
+		return 1.0
+	return float(CONTENT_SCALE.get(template, 1.7)) * pow(float(GROW[players - 1]) / float(GROW[0]), 2.0)
+
+
 ## ¿Cabe `c` en algún cuadrado de `k` celdas de suelo? (para las pruebas: lento)
 func fits_square(c: Vector2i, k: int) -> bool:
 	for oy in k:

@@ -1299,7 +1299,8 @@ func _spawn_zone_enemies() -> void:
 		# Zonas generadas (T117): el tema de la instancia decide qué tipo abunda y cuántos élites.
 		var weights: Array[float] = zone.layout.type_weights if zone.layout else ([] as Array[float])
 		var elite_chance := float(cfg.get("elite_chance", 0.0)) * (zone.layout.elite_mult if zone.layout else 1.0)
-		for center in zone.pack_centers(int(cfg.get("packs", 0)), rng, float(cfg.get("keep_away", 0.0))):
+		# (T275) en los mapas anchos, más manadas: la misma densidad por superficie que antes.
+		for center in zone.pack_centers(zone.scaled_count(int(cfg.get("packs", 0))), rng, float(cfg.get("keep_away", 0.0))):
 			var type := enemies.type_index_of(type_ids[ZoneLayout.pick_weighted(weights, type_ids.size(), rng)]) if not type_ids.is_empty() else -1
 			var pack := rng.randi_range(int(size_range[0]), int(size_range[1]))
 			var pack_ids: Array[int] = []

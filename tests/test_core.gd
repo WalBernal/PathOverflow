@@ -188,6 +188,7 @@ func _initialize() -> void:
 	_test_no_back_portals()
 	_test_zone_layout()
 	_test_zone_width()
+	_test_wide_content()
 	_test_generated_zones()
 	_test_zone_shapes()
 	_test_zone_content()
@@ -6352,6 +6353,79 @@ func _test_zone_width() -> void:
 	zone.setup(def4, null, null, null, 99, 4)
 	_check(zone.layout != null and zone.layout.players == 4 and zone.layout.cells == four.cells, "Zone.setup hace el mapa del grupo")
 	zone.free()
+
+## Lo que va dentro del mapa ancho (T275): las manadas siguen igual de densas que con el
+## generador de antes, los obstáculos dejan pasar a un cuerpo ancho hasta todos los puntos
+## clave, todo cabe con 4 jugadores, y el paseo de la entrada a la salida no se alarga más
+## de un 20 % (con 1-2 jugadores; con 4 la zona es un 30 % mayor a propósito).
+func _test_wide_content() -> void:
+	var defs := []
+	for path in ["res://data/act1.json", "res://data/act2.json", "res://data/act3.json", "res://data/act4.json"]:
+		for z in DataLoader.load_json(path).get("zones", []):
+			var def: Dictionary = z.duplicate(true)
+			Zone.scale_def(def)
+			if ZoneLayout.applies_to(def) and def.get("enemies") is Dictionary and int(def["enemies"].get("packs", 0)) > 0:
+				defs.append(def)
+	var t0 := Time.get_ticks_msec()
+	var packs := {0: 0.0, 1: 0.0, 4: 0.0}
+	var floor_cells := {0: 0.0, 1: 0.0, 4: 0.0}
+	var obstacles := {0: 0.0, 1: 0.0, 4: 0.0}
+	var problems := []
+	var slowest := 0
+	for def in defs:
+		for n in [0, 1, 4]:
+			var zone := Zone.new()
+			var s0 := Time.get_ticks_msec()
+			zone.setup(def, null, null, null, 27500, n)
+			slowest = maxi(slowest, Time.get_ticks_msec() - s0)
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 5
+			var centers := zone.pack_centers(zone.scaled_count(int(def["enemies"].get("packs", 0))), rng, float(def["enemies"].get("keep_away", 0.0)))
+			packs[n] += centers.size()
+			floor_cells[n] += zone.layout.floor_fraction() * zone.layout.width * zone.layout.height
+			obstacles[n] += zone.obstacles.size()
+			if n > 0:
+				if not zone._all_keys_reachable(Zone.WIDE_BODY):
+					problems.append("%s (%d jug.): los obstáculos estrechan el paso" % [def["id"], n])
+				for c in zone.containers:
+					if not zone.layout.point_ok(c["pos"]):
+						problems.append("%s (%d jug.): una caja fuera del suelo" % [def["id"], n])
+				for sp in zone.layout.set_pieces:
+					if not zone.layout.point_ok(sp["pos"]):
+						problems.append("%s (%d jug.): una sala temática fuera del suelo" % [def["id"], n])
+			zone.free()
+	var d0: float = packs[0] / floor_cells[0]
+	var d1: float = packs[1] / floor_cells[1]
+	var d4: float = packs[4] / floor_cells[4]
+	_check(defs.size() > 15 and problems.is_empty(), "en %d zonas anchas (1 y 4 jugadores) los obstáculos dejan paso ancho y todo cae en el suelo (%d ms, la más lenta %d ms) %s" % [defs.size(), Time.get_ticks_msec() - t0, slowest, problems.slice(0, 6)])
+	_check(d1 > d0 * 0.8 and d1 < d0 * 1.2 and d4 > d0 * 0.8 and d4 < d0 * 1.2,
+		"las manadas, igual de densas que antes: %.0f manadas antes, %.0f con 1 jugador (×%.2f por celda) y %.0f con 4 (×%.2f)" % [packs[0], packs[1], d1 / d0, packs[4], d4 / d0])
+	_check(obstacles[1] > obstacles[0] and obstacles[4] > obstacles[1], "más obstáculos en el mapa más grande (%.0f, %.0f, %.0f)" % [obstacles[0], obstacles[1], obstacles[4]])
+	# El paseo: celdas del camino más corto de la entrada principal a la salida más lejana.
+	var walk := {0: 0.0, 1: 0.0, 4: 0.0}
+	for k in 120:
+		var def: Dictionary = defs[k % defs.size()]
+		for n in [0, 1, 4]:
+			var l := ZoneLayout.generate(def, 27600 + k, n)
+			var start := l.cell_of(l.entries.values()[0])
+			var dist := {start: 0}
+			var queue: Array[Vector2i] = [start]
+			var head := 0
+			while head < queue.size():
+				var c := queue[head]
+				head += 1
+				for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var nb: Vector2i = c + d
+					if l.is_floor(nb) and not dist.has(nb):
+						dist[nb] = int(dist[c]) + 1
+						queue.append(nb)
+			var far := 0
+			for e in l.exits:
+				far = maxi(far, int(dist.get(l.cell_of(e["pos"]), 0)))
+			walk[n] += far
+	print("T275 · manadas %.0f → %.0f (1 jug., ×%.2f por celda) → %.0f (4 jug., ×%.2f) · obstáculos %.0f → %.0f → %.0f · paseo ×%.2f y ×%.2f · zona más lenta %d ms" % [
+		packs[0], packs[1], d1 / d0, packs[4], d4 / d0, obstacles[0], obstacles[1], obstacles[4], walk[1] / walk[0], walk[4] / walk[0], slowest])
+	_check(walk[1] <= walk[0] * 1.2 and walk[4] <= walk[0] * 1.4, "el paseo de la entrada a la salida: ×%.2f con 1-2 jugadores (tope 1,20) y ×%.2f con 4 (tope 1,40)" % [walk[1] / walk[0], walk[4] / walk[0]])
 
 ## Zonas generadas en el juego (T115): 50 semillas por zona conectadas (la rejilla) y,
 ## con la zona entera (obstáculos, colisión), 3 por zona: todo punto clave sobre suelo,
