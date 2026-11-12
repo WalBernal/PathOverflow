@@ -1113,19 +1113,27 @@ var last_hitter: Dictionary = {}
 signal nemesis_killed(pos: Vector2)
 
 
-func _note_hitter(i: int) -> void:
+func _note_hitter(i: int, victim: Player = null) -> void:
 	var all_types := enemy_types()
-	last_hitter = {"id": ids[i], "time": Time.get_ticks_msec(), "rarity": rarities[i], "name": names[i],
+	var hit := {"id": ids[i], "time": Time.get_ticks_msec(), "rarity": rarities[i], "name": names[i],
 		"type": String(all_types[types[i]].get("id", "")) if types[i] < all_types.size() else "",
 		"affixes": (traits[i] as Dictionary).get("affixes", []).duplicate(), "nemesis": (traits[i] as Dictionary).get("nemesis", false)}
+	if victim == null or victim == player:
+		last_hitter = hit
+	if victim != null:
+		last_hitter_by[victim.get_instance_id()] = hit
+
+
+## Quién le pegó por última vez a cada jugador (T260: «la muerte más tonta» del grupo):
+## {id de instancia del jugador: lo mismo que `last_hitter`}.
+var last_hitter_by := {}
 
 
 ## Golpe al jugador con los efectos de los afijos (veneno, quemadura).
 func _hit_player(i: int, amount: float, victim: Player = null) -> void:
 	if victim == null:
 		victim = target_of(i)
-	if victim == player:
-		_note_hitter(i)   # (el «qué me mató» es del jugador local)
+	_note_hitter(i, victim)   # (el «qué me mató»: `last_hitter` es del local, `last_hitter_by` de cada uno)
 	if not _commanders.is_empty():
 		amount *= 1.0 + float(command_bonus(i)["damage"])
 	victim.take_damage(amount)
@@ -2474,8 +2482,8 @@ func _update_projectiles(delta: float) -> void:
 				if p.distance_to(victim.global_position) > pr["radius"] + Player.RADIUS:
 					continue
 				var src := index_of(int(pr.get("src", -1)))
-				if src != -1 and victim == player:
-					_note_hitter(src)
+				if src != -1:
+					_note_hitter(src, victim)
 				victim.take_damage(pr["damage"])
 				if pr.has("status"):
 					apply_status_to_player(pr["status"], victim)

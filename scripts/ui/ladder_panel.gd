@@ -95,6 +95,12 @@ func _build_local() -> void:
 		var e: Dictionary = board["waves"][i]
 		_body.add_child(UiStyle.label("%d. %s (%s %d) — %d oleadas en %s · %s" % [i + 1, e["name"], e["class"], int(e["level"]), int(e["waves"]),
 			Ladder.format_time(float(e["time"])), e["date"]], 13, UiStyle.GOLD if i == 0 else UiStyle.TEXT))
+	# Los equipos del Incidente cooperativo (T260): las marcas en grupo van aparte.
+	var teams := Ladder.load_team_board()
+	if not teams.is_empty():
+		_body.add_child(UiStyle.section_header("Tabla local · equipos (incidente cooperativo)"))
+		for i in teams.size():
+			_body.add_child(UiStyle.label(team_line(i, teams[i]), 13, UiStyle.GOLD if i == 0 else UiStyle.TEXT))
 	for id in board["bosses"]:
 		_body.add_child(UiStyle.section_header("Tabla local · %s" % boss_names.get(id, id)))
 		var list: Array = board["bosses"][id]
@@ -102,6 +108,12 @@ func _build_local() -> void:
 			var e: Dictionary = list[i]
 			_body.add_child(UiStyle.label("%d. %s (%s %d) — %s · %s" % [i + 1, e["name"], e["class"], int(e["level"]),
 				Ladder.format_time(float(e["time"])), e["date"]], 13, UiStyle.GOLD if i == 0 else UiStyle.TEXT))
+
+
+## «1. Lain, Maven y Kernel Sanders — 7 oleadas en 4:32 · 2026-11-11».
+static func team_line(index: int, e: Dictionary) -> String:
+	return "%d. %s — %d oleadas en %s · %s" % [index + 1, CoopReport.join_names(e.get("names", [])), int(e.get("waves", 0)),
+		Ladder.format_time(float(e.get("time", 0.0))), String(e.get("date", ""))]
 
 
 # --- Mundo ---

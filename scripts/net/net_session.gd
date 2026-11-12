@@ -314,6 +314,7 @@ func _on_server_gone() -> void:
 		_fail("connect")
 	elif state == State.JOINED:
 		_close()
+		roster_changed.emit()   # (la lista queda vacía: quien la enseña o depende de ella se entera, T260)
 		ended.emit("host_left")
 
 

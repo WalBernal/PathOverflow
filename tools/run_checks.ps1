@@ -40,7 +40,7 @@ foreach ($c in $checks) {
 	}
 }
 # Dos juegos de verdad en este equipo (T258b): un anfitrión y un invitado peleando la misma oleada.
-& powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "prueba_dos_juegos.ps1") -Segundos 25 > (Join-Path $out "dos_juegos.txt") 2>&1
+& powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "prueba_dos_juegos.ps1") -Segundos 34 > (Join-Path $out "dos_juegos.txt") 2>&1
 $ok = $LASTEXITCODE -eq 0
 if (-not $ok) { $failed = $true }
 Write-Host ("[{0}] dos_juegos" -f $(if ($ok) { "OK" } else { "FALLA" }))

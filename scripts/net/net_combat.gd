@@ -27,6 +27,12 @@ signal cast_requested(id: int, index: int, target: Vector2, hold: bool)
 signal flask_requested(id: int, index: int)
 ## (Invitado) El anfitrión me da mi parte de una baja: experiencia y mi botín.
 signal reward_received(experience: int, drops: Array)
+## (Anfitrión) Un invitado dice si está listo en la sala de espera (T260).
+signal ready_changed(id: int, on: bool)
+## (Invitado) Cómo va el banco de oleadas: {waiting, ready: {id: bool}, countdown, wave, left, clock}.
+signal lobby_received(state: Dictionary)
+## (Invitado) El informe de equipo al acabar: líneas [texto, tipo] de CoopReport.
+signal report_received(lines: Array)
 ## (Invitado) Quiénes pelean en este combate y con qué personaje: [{id, character}] (T259b).
 signal party_received(list: Array)
 ## (Invitado) Otro jugador del combate lanzó una habilidad: se enseña en su copia de aquí.
@@ -266,6 +272,50 @@ func _flask(index: int) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if attendees.has(id) and index >= 0 and index < Inventory.FLASK_SLOTS:
 		flask_requested.emit(id, index)
+
+
+## (Anfitrión) El estado del banco de oleadas, a todos los invitados (T260).
+func send_lobby(state: Dictionary) -> void:
+	for peer in attendees:
+		_lobby.rpc_id(peer, state)
+
+
+func send_report(lines: Array) -> void:
+	for peer in attendees:
+		_report.rpc_id(peer, lines)
+
+
+## (Invitado) Estoy listo (o ya no).
+func send_ready(on: bool) -> void:
+	if mirror != null and session != null and session.state == NetSession.State.JOINED:
+		_ready_flag.rpc_id(1, on)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ready_flag(on: bool) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if attendees.has(id):
+		ready_changed.emit(id, on)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _lobby(state: Dictionary) -> void:
+	if mirror == null:
+		return
+	var ready := {}
+	if state.get("ready") is Dictionary:
+		for id in state["ready"]:
+			if (id is int or id is float) and ready.size() < NetSession.MAX_PLAYERS:
+				ready[int(id)] = state["ready"][id] == true
+	lobby_received.emit({"waiting": state.get("waiting") == true, "ready": ready, "countdown": _num(state.get("countdown"), -1.0, -1.0, 60.0),
+		"wave": int(_num(state.get("wave"), 0.0, 0.0, 100000.0)), "left": int(_num(state.get("left"), 0.0, 0.0, 100000.0)),
+		"clock": _num(state.get("clock"), 0.0, 0.0, 1.0e7), "next_in": _num(state.get("next_in"), 0.0, 0.0, 600.0)})
+
+
+@rpc("authority", "call_remote", "reliable")
+func _report(lines: Array) -> void:
+	if mirror != null:
+		report_received.emit(CoopReport.clean(lines))
 
 
 ## (Anfitrión) Los personajes de todos los que pelean, a todos los invitados (T259b).

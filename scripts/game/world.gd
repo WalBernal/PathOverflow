@@ -241,6 +241,9 @@ func _on_other_died(m: PartyMember) -> void:
 	if is_instance_valid(m.skills):
 		m.skills.clear_auras()
 	ui.log_event("%s ha caído (core dump)." % m.character.character_name, Color("e0503a"))
+	if bool(_waves.get("group", false)) and not bool(_waves.get("waiting", false)):
+		_waves["death"] = CoopReport.dumbest(_waves.get("death", {}), m.character.character_name,
+			enemies.last_hitter_by.get(m.player.get_instance_id(), {}), int(_waves["wave"]))
 
 
 ## La parte de una baja que es de un jugador que no es el local: su experiencia, sus
@@ -1413,12 +1416,164 @@ func open_waves() -> void:
 	travel_to(Ladder.ZONE_ID, "")
 	_waves = {"wave": 0, "ids": [], "next_in": 3.0, "time": 0.0, "base_level": enemies.area_level}
 	MusicPlayer.play_track(STRESS_TRACK, 1.5)
+	if GameData.net().is_host() and GameData.net().shared():
+		# Incidente cooperativo (T260): sala de espera hasta que todos digan «Listo».
+		_waves["group"] = true
+		_waves["waiting"] = true
+		_waves["ready"] = {}
+		_waves["countdown"] = -1.0
+		ui.hud.flash("%s\nIncidente cooperativo: las oleadas empiezan cuando estéis todos listos." % def["name"], Color("ff9a4a"))
+		return
 	var best := int(Ladder.personal(character).get("best_wave", 0))
 	ui.hud.flash("%s\nOleadas sin fin: aguanta todo lo que puedas.%s" % [def["name"], " Tu récord: %d." % best if best > 0 else ""], Color("ff9a4a"))
 
 
+# --- Incidente cooperativo (T260): sala de espera e informe de equipo ---
+
+const LOBBY_COUNTDOWN := 3.0
+## Acabó una partida de oleadas en grupo: las líneas de su informe (CoopReport).
+signal team_report(lines: Array)
+
+
+## Quiénes están en la sala: el anfitrión (1) y cada invitado que ya entró, por id de sesión.
+func lobby_ids() -> Array:
+	var out: Array = [1]
+	if net_link != null:
+		var guests := net_link.puppets.keys()
+		guests.sort()
+		out.append_array(guests)
+	return out
+
+
+## Un jugador dice que está listo (o que ya no). Manda el anfitrión.
+func waves_ready(id: int, on: bool) -> void:
+	if bool(_waves.get("waiting", false)):
+		_waves["ready"][id] = on
+
+
+## El anfitrión empieza sin esperar a nadie.
+func waves_start_now() -> void:
+	if bool(_waves.get("waiting", false)) and float(_waves["countdown"]) < 0.0:
+		_waves["countdown"] = LOBBY_COUNTDOWN
+		for id in lobby_ids():
+			_waves["ready"][id] = true
+
+
+## El botón «Listo» de este juego: el anfitrión lo apunta; el invitado se lo dice.
+func lobby_ready(on: bool) -> void:
+	if remote_guest:
+		GameData.net().combat.send_ready(on)
+	else:
+		waves_ready(1, on)
+
+
+## Cómo va el banco, para los invitados y para el texto de arriba.
+func waves_status() -> Dictionary:
+	if _waves.is_empty():
+		return {}
+	return {"waiting": bool(_waves.get("waiting", false)), "ready": (_waves.get("ready", {}) as Dictionary).duplicate(), "countdown": float(_waves.get("countdown", -1.0)),
+		"wave": int(_waves["wave"]), "left": (_waves["ids"] as Array).size(), "clock": float(_waves["time"]), "next_in": float(_waves["next_in"])}
+
+
+## Lo que enseña la sala de espera en este juego: {waiting, countdown, host, rows}.
+func lobby_view() -> Dictionary:
+	var session := GameData.net()
+	var status: Dictionary = net_link.remote_lobby if remote_guest and net_link != null else waves_status()
+	if status.is_empty() or not bool(status.get("waiting", false)):
+		return {}
+	var ready: Dictionary = status.get("ready", {})
+	var ids: Array = lobby_ids() if not remote_guest else ready.keys()
+	if remote_guest:
+		ids.sort()
+	var rows: Array = []
+	for id in ids:
+		rows.append({"name": String(session.roster.get(id, {}).get("name", "Jugador %d" % id)), "ready": bool(ready.get(id, false)), "me": id == session.my_id()})
+	return {"waiting": true, "countdown": float(status.get("countdown", -1.0)), "host": not remote_guest, "rows": rows}
+
+
+static func wave_text(status: Dictionary) -> String:
+	var clock := Ladder.format_time(float(status.get("clock", 0.0)))
+	if bool(status.get("waiting", false)):
+		return "INCIDENTE COOPERATIVO · sala de espera"
+	if int(status.get("left", 0)) > 0:
+		return "OLEADAS · %d · Enemigos: %d · %s" % [int(status.get("wave", 0)), int(status["left"]), clock]
+	return "OLEADAS · %d en %d… · %s" % [int(status.get("wave", 0)) + 1, ceili(maxf(0.0, float(status.get("next_in", 0.0)))), clock]
+
+
+func _update_lobby(delta: float) -> void:
+	ui.set_wave_text(wave_text(waves_status()))
+	var ids := lobby_ids()
+	var ready: Dictionary = _waves["ready"]
+	for id in ready.keys():
+		if not ids.has(id):
+			ready.erase(id)   # se fue de la sala
+	var all := true
+	for id in ids:
+		all = all and bool(ready.get(id, false))
+	if not all:
+		_waves["countdown"] = -1.0
+		return
+	if float(_waves["countdown"]) < 0.0:
+		_waves["countdown"] = LOBBY_COUNTDOWN
+		Sfx.play("ui_buy", -6.0, 1.2)
+	_waves["countdown"] = float(_waves["countdown"]) - delta
+	if float(_waves["countdown"]) <= 0.0:
+		_begin_group_run()
+
+
+func _begin_group_run() -> void:
+	_waves["waiting"] = false
+	_waves["countdown"] = -1.0
+	_waves["next_in"] = 1.0
+	_waves["time"] = 0.0
+	_waves["my_deaths"] = 0
+	_waves["death"] = {}
+	_waves["kills0"] = int(character.flags.get("stat_kills", 0))
+	var damage0 := {}
+	for m in members:
+		m.revives = 0
+		m.deaths = 0
+		m.kills = 0
+		if is_instance_valid(m.player):
+			damage0[m.player.get_instance_id()] = enemies.damage_of(m.player)
+	_waves["damage0"] = damage0
+	ui.hud.flash("¡Incidente abierto! %s" % PartyMember.difficulty_text(members.size()), Color("ff9a4a"))
+
+
+## El informe de equipo al acabar (CoopReport) y la tabla local de equipos.
+func _finish_group_run(done: int, seconds: float, reason: String, data: Dictionary) -> void:
+	var players: Array = []
+	var damage0: Dictionary = data.get("damage0", {})
+	for m in members:
+		if not is_instance_valid(m.player):
+			continue
+		players.append({"name": m.character.character_name, "revives": m.revives,
+			"damage": enemies.damage_of(m.player) - float(damage0.get(m.player.get_instance_id(), 0.0)),
+			"kills": int(character.flags.get("stat_kills", 0)) - int(data.get("kills0", 0)) if m.local else m.kills,
+			"deaths": int(data.get("my_deaths", 0)) if m.local else m.deaths})
+	var rank := 0
+	if done > 0 and players.size() > 1:
+		var teams := Ladder.load_team_board()
+		rank = Ladder.submit_team(teams, Ladder.team_entry(players.map(func(p: Dictionary) -> String: return String(p["name"])), done, seconds))
+		Ladder.save_team_board(teams)
+	var lines := CoopReport.lines({"waves": done, "seconds": seconds, "reason": reason, "rank": rank, "players": players, "death": data.get("death", {})})
+	show_team_report(lines)
+	team_report.emit(lines)
+
+
+## Enseña un informe de equipo (el mío o el que manda el anfitrión): en la consola de
+## arriba y, para que no se pierda, en el registro.
+func show_team_report(lines: Array) -> void:
+	ui.zone_report.show_report(lines)
+	for l in lines:
+		ui.log_event(String(l[0]), Color("6fd36b") if l[1] == "ok" else (Color("e0503a") if l[1] == "fail" else UiStyle.MUTED))
+
+
 func _update_waves(delta: float) -> void:
 	if _waves.is_empty() or enemies.frozen or zone == null or zone.id != Ladder.ZONE_ID:
+		return
+	if bool(_waves.get("waiting", false)):
+		_update_lobby(delta)
 		return
 	_waves["time"] += delta
 	var ids: Array = _waves["ids"]
@@ -1468,9 +1623,15 @@ func _spawn_endless_wave(wave: int) -> void:
 func _end_waves(reason: String) -> void:
 	var done := int(_waves.get("cleared", 0))
 	var seconds := float(_waves["time"])
+	var was := _waves
 	_waves = {}
 	ui.set_wave_text("")
 	_restore_zone_music()
+	if bool(was.get("group", false)):
+		# En grupo: informe y tabla de equipos; las marcas en grupo no van a las individuales (T247).
+		if not bool(was.get("waiting", false)):
+			_finish_group_run(done, seconds, reason, was)
+		return
 	if done <= 0:
 		return
 	var best := Ladder.record_waves(character, done, seconds)
@@ -1590,6 +1751,14 @@ func _update_downed(delta: float) -> void:
 ## Un compañero levanta a un caído: vuelve con parte de la vida y un momento de respiro.
 func revive_member(m: PartyMember) -> void:
 	m.stand_up()
+	# Se lo apunta quien estaba más cerca (para el informe de equipo, T260).
+	var helper: PartyMember = null
+	for o in members:
+		if o != m and is_instance_valid(o.player) and o.player.is_alive() \
+				and (helper == null or o.player.global_position.distance_to(m.player.global_position) < helper.player.global_position.distance_to(m.player.global_position)):
+			helper = o
+	if helper != null:
+		helper.revives += 1
 	m.player.life = m.player.max_life() * PartyMember.REVIVE_LIFE
 	m.player._iframes = 1.5
 	revived.emit(m)
@@ -1608,6 +1777,9 @@ signal revived(member: PartyMember)
 func _on_player_died() -> void:
 	skills.clear_auras()
 	var in_group := members.size() > 1 or remote_guest
+	if bool(_waves.get("group", false)) and not bool(_waves.get("waiting", false)):
+		_waves["my_deaths"] = int(_waves.get("my_deaths", 0)) + 1
+		_waves["death"] = CoopReport.dumbest(_waves.get("death", {}), character.character_name, enemies.last_hitter, int(_waves["wave"]))
 	if not _waves.is_empty() and not (in_group and others_standing()):
 		_end_waves("Caíste en el banco de oleadas.")
 	character.flags["stat_deaths"] = int(character.flags.get("stat_deaths", 0)) + 1

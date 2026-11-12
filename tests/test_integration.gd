@@ -287,13 +287,15 @@ func _play_group(class_def: Dictionary) -> int:
 		faller.take_damage(1.0e9)
 		await get_tree().process_frame   # (la evasión o la invulnerabilidad breve pueden librarle de alguno)
 	var fallen_member: PartyMember = world.call("member_of", faller)
+	for walker in [player, helper, faller]:   # (que nadie siga andando hacia donde iba)
+		(walker as Player).stop_auto_move()
 	helper.global_position = faller.global_position + Vector2(PartyMember.REVIVE_RANGE * 3.0, 0)
 	player.global_position = faller.global_position + Vector2(-PartyMember.REVIVE_RANGE * 3.0, 0)
-	await _frames(int(FPS * 1.0))
+	await _frames_running(ui, int(FPS * 1.0))
 	if faller.is_alive() or not fallen_member.down or fallen_member.revive > 0.0:
 		_failures.append("%s: un compañero caído sin nadie cerca debería seguir caído y sin reanimarse" % label)
 	helper.global_position = faller.global_position + Vector2(PartyMember.REVIVE_RANGE * 0.5, 0)
-	await _frames(int(FPS * (PartyMember.REVIVE_TIME + 0.6)))
+	await _frames_running(ui, int(FPS * (PartyMember.REVIVE_TIME + 0.6)))
 	if not faller.is_alive() or fallen_member.down or absf(faller.life / faller.max_life() - PartyMember.REVIVE_LIFE) > 0.25:
 		_failures.append("%s: tres segundos junto al caído deberían levantarlo con parte de la vida (vivo: %s, vida %.0f %%)" % [label, faller.is_alive(), faller.life / faller.max_life() * 100.0])
 	_collect(label + " · reanimar")
@@ -664,6 +666,20 @@ func _press_first_button(root: Node) -> void:
 func _collect(label: String) -> void:
 	for e in _counter.take():
 		_failures.append("%s: %s" % [label, e])
+
+
+## Como `_frames`, pero sin dejar que una ventana (elegir habilidad al subir de nivel, una
+## escena) pare el mundo mientras tanto.
+func _frames_running(ui: GameUI, n: int) -> void:
+	for k in n:
+		await get_tree().process_frame
+		if ui.cutscene.visible:
+			ui.cutscene.call("_finish")
+		if ui.dialogue_box.visible:
+			ui.dialogue_box.close()
+		if ui.is_choosing():
+			_press_first_button(ui.get("_choice_panel"))
+		get_tree().paused = false
 
 
 func _frames(n: int) -> void:

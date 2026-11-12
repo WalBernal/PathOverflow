@@ -30,6 +30,8 @@ var experience := 0
 var down := false
 var down_time := 0.0
 var revive := 0.0
+## A cuántos compañeros ha levantado (para el informe de equipo, T260).
+var revives := 0
 ## Su botín pendiente de entregar (jugadores que no son el local):
 ## [{kind: "item"|"tokens"|"patch", pos, item?, amount?, id?}].
 var drops: Array = []

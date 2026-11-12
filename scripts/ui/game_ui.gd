@@ -1233,6 +1233,19 @@ func _add_party_hud() -> void:
 		zone_names[String(id)] = String(GameData.zones[id].get("name", id))
 	party_hud = PartyHud.new(session, class_cards(), zone_names)
 	party_hud.my_zone = func() -> String: return String(GameData.current_character.flags.get("zone", "")) if GameData.current_character else ""
+	# La sala de espera del Incidente cooperativo (T260), arriba al centro.
+	coop_lobby = CoopLobby.new()
+	_root.add_child(coop_lobby)
+	coop_lobby.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	coop_lobby.offset_top = 120.0
+	coop_lobby.offset_left = -160.0
+	coop_lobby.offset_right = 160.0
+	coop_lobby.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	coop_lobby.source = func() -> Dictionary:
+		var w := get_parent() as World
+		return w.lobby_view() if w != null else {}
+	coop_lobby.ready_pressed.connect(func(on: bool) -> void: (get_parent() as World).lobby_ready(on))
+	coop_lobby.start_pressed.connect(func() -> void: (get_parent() as World).waves_start_now())
 	party_hud.vitals = func(id: int) -> Dictionary:
 		var world_node := get_parent() as World
 		return world_node.net_link.vitals_of(id) if world_node != null and world_node.net_link != null else {}
@@ -1267,6 +1280,7 @@ func open_party() -> void:
 # --- Gestos, señales e inspeccionar (T252) ---
 
 var emote_wheel: EmoteWheel
+var coop_lobby: CoopLobby
 var _inspect_wait := 0
 
 

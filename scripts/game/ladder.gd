@@ -143,6 +143,40 @@ static func submit_boss(board: Dictionary, boss_id: String, e: Dictionary) -> in
 	return board["bosses"][boss_id].find(e) + 1
 
 
+# --- Tabla local de equipos (Incidente cooperativo, T260) ---
+
+const TEAM_BOARD_PATH := "user://ladder_equipos.json"
+
+
+static func load_team_board(path := TEAM_BOARD_PATH) -> Array:
+	if FileAccess.file_exists(path):
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if parsed is Dictionary and parsed.get("teams") is Array:
+			return (parsed["teams"] as Array).filter(func(e: Variant) -> bool: return e is Dictionary and e.get("names") is Array)
+	return []
+
+
+static func save_team_board(teams: Array, path := TEAM_BOARD_PATH) -> void:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"version": BOARD_VERSION, "teams": teams}, "\t"))
+
+
+static func team_entry(names: Array, waves: int, seconds: float) -> Dictionary:
+	return {"names": names.duplicate(), "waves": waves, "time": snappedf(seconds, 0.1), "date": Time.get_date_string_from_system()}
+
+
+## Mete la partida del equipo en la tabla (más oleadas, luego menos tiempo). Devuelve el
+## puesto (1 = primero) o 0 si no entra en el top.
+static func submit_team(teams: Array, e: Dictionary) -> int:
+	teams.append(e)
+	teams.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["waves"]) > int(b["waves"]) or (int(a["waves"]) == int(b["waves"]) and float(a["time"]) < float(b["time"])))
+	while teams.size() > TOP_SIZE:
+		teams.pop_back()
+	return teams.find(e) + 1
+
+
 static func format_time(seconds: float) -> String:
 	var s := int(round(seconds))
 	return "%d:%02d" % [s / 60, s % 60]

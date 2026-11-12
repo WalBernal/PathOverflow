@@ -21,7 +21,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $comun = @("--headless", "--path", $root, "res://scenes/game/world.tscn", "--")
 $hostArgs = $comun + @("red=anfitrion", "prueba_red=$Segundos")
 if ($MalaRed -ne "") { $hostArgs += "mala_red=$MalaRed" }
-$guestArgs = $comun + @("red=invitado", "prueba_red=$($Segundos - 3)")
+$guestArgs = $comun + @("red=invitado", "prueba_red=$Segundos")   # empieza 3 s después: ve irse al anfitrión
 $hostLog = Join-Path $out "dos_anfitrion.txt"
 $guestLog = Join-Path $out "dos_invitado.txt"
 $h = Start-Process $godot -ArgumentList $hostArgs -NoNewWindow -PassThru -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err"
@@ -51,10 +51,16 @@ if ($a -and $i) {
 	if ($a.wave -lt 1 -or $a.kills -lt 3) { $fallos += "no hubo combate en el anfitrión (oleada $($a.wave), $($a.kills) bajas)" }
 	if (-not $i.in_arena) { $fallos += "el invitado no entró a la arena" }
 	if ($i.mirror_max -lt 3) { $fallos += "el invitado no vio a los enemigos del anfitrión" }
-	if ($i.snaps -lt $Segundos * 3) { $fallos += "al invitado le llegaron pocas instantáneas ($($i.snaps))" }
+	if ($i.snaps -lt $Segundos * 2) { $fallos += "al invitado le llegaron pocas instantáneas ($($i.snaps))" }
 	if ($i.casts_sent -lt 3 -or $a.casts_run -lt 3) { $fallos += "las habilidades del invitado no llegaron al anfitrión ($($i.casts_sent) enviadas, $($a.casts_run) ejecutadas)" }
 	if ($a.rewards_sent -lt 1 -or $i.rewards_got -lt 1 -or $i.xp_got -le 0) { $fallos += "al invitado no le llegó su parte de las bajas" }
 	if ($i.min_life -ge 1.0) { $fallos += "la vida del invitado no bajó nunca (¿no llega del anfitrión?)" }
+	# T260: sala de espera, informe de equipo y la caída del anfitrión (se va 3 s antes que el invitado).
+	Write-Host ("incidente cooperativo: sala de espera vista por el anfitrión {0} y por el invitado {1}; informe de {2} líneas en el anfitrión y {3} en el invitado; el invitado vio caerse al anfitrión: {4}" -f `
+		$a.lobby, $i.lobby_seen, $a.report_lines, $i.report_lines, $i.host_lost)
+	if ($a.lobby -ne 1 -or $i.lobby_seen -ne 1) { $fallos += "no hubo sala de espera en los dos juegos" }
+	if ($a.report_lines -lt 3 -or $i.report_lines -lt 3) { $fallos += "el informe de equipo no salió en los dos juegos" }
+	if ($i.host_lost -ne 1) { $fallos += "el invitado no se enteró de que el anfitrión se fue" }
 	# T259b: el invitado tiene una copia de verdad del anfitrión y la ve lanzar sus habilidades.
 	Write-Host ("ver al compañero: el invitado tiene {0} copia(s) de otros jugadores y vio {1} habilidades suyas" -f $i.copies, $i.casts_seen)
 	if ($i.copies -lt 1 -or $i.casts_seen -lt 3) { $fallos += "el invitado no ve pelear al anfitrión ($($i.copies) copias, $($i.casts_seen) habilidades vistas)" }

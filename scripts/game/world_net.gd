@@ -36,6 +36,10 @@ func _ready() -> void:
 	combat.reward_received.connect(_on_reward_received)
 	combat.party_received.connect(_on_party_received)
 	combat.cast_seen.connect(_on_cast_seen)
+	combat.ready_changed.connect(_on_ready_changed)
+	combat.lobby_received.connect(_on_lobby_received)
+	combat.report_received.connect(_on_report_received)
+	world.team_report.connect(func(lines: Array) -> void: combat.send_report(lines))
 	session.roster_changed.connect(_on_roster_changed)
 	world.reward_granted.connect(_on_reward_granted)
 	world.skills.skill_used.connect(_on_my_skill_used)
@@ -51,6 +55,7 @@ func _unlink() -> void:
 	for sig in [[combat.attendee_joined, _on_attendee_joined], [combat.attendee_left, _on_attendee_left], [combat.cast_requested, _on_cast_requested],
 			[combat.flask_requested, _on_flask_requested], [combat.combat_changed, _on_combat_changed], [combat.players_updated, _on_players_updated],
 			[combat.reward_received, _on_reward_received], [combat.party_received, _on_party_received], [combat.cast_seen, _on_cast_seen],
+			[combat.ready_changed, _on_ready_changed], [combat.lobby_received, _on_lobby_received], [combat.report_received, _on_report_received],
 			[session.roster_changed, _on_roster_changed]]:
 		if (sig[0] as Signal).is_connected(sig[1]):
 			(sig[0] as Signal).disconnect(sig[1])
@@ -87,8 +92,13 @@ func on_zone_changed() -> void:
 func _on_roster_changed() -> void:
 	if not session.active():
 		_drop_puppets()
-		if world.remote_guest:
-			_leave_arena("La partida se cerró: vuelves a tu campamento.")
+		if world.remote_guest and world.zone != null and world.zone.id == Ladder.ZONE_ID:
+			# Se cayó el anfitrión (T260): la partida termina con su informe y lo ganado se queda.
+			var lines := [["$ make incidente — conexión perdida con el anfitrión%s" % (" en la oleada %d" % int(remote_lobby["wave"]) if int(remote_lobby.get("wave", 0)) > 0 else ""), "fail"],
+				["lo ganado hasta aquí es tuyo: +%d de experiencia, %d objetos, %d tokens" % [stats["xp_got"], stats["items_got"], stats["tokens_got"]], "ok"]]
+			world.show_team_report(lines)
+			stats["host_lost"] = 1
+			_arena_over("El anfitrión se cayó: recoge lo tuyo y sal por el portal.")
 	elif session.is_host() and combat.source == null and _hosting_here():
 		on_zone_changed()   # abrí la partida estando ya en el banco
 
@@ -283,6 +293,7 @@ func _physics_process(_delta: float) -> void:
 			p.global_position = at["pos"]
 			p.face(at["facing"])
 	_process_down(_delta)
+	_share_lobby(_delta)
 	# (Invitado) Solté una habilidad canalizada.
 	if world.remote_guest and _holding and world.skills._channel.is_empty():
 		_holding = false
@@ -308,10 +319,62 @@ func _on_reward_granted(member: PartyMember, experience: int, drops: Array) -> v
 func _on_combat_changed(key: String) -> void:
 	if key == "":
 		_declined = ""
-		if world.remote_guest:
-			_leave_arena("El anfitrión cerró el banco de oleadas: vuelves a tu campamento.")
+		if world.remote_guest and world.zone != null and world.zone.id == Ladder.ZONE_ID:
+			_arena_over("El anfitrión cerró el banco de oleadas: recoge lo tuyo y sal por el portal.")
 	else:
 		_maybe_follow()
+
+
+## El combate de otro se acabó conmigo dentro (T260): la arena se queda vacía y mía, con mi
+## botín en el suelo, hasta que salga por el portal.
+func _arena_over(reason: String) -> void:
+	combat.leave()
+	_drop_puppets()
+	world.enemies.clear_all()
+	remote_lobby = {}
+	world.ui.set_wave_text("")
+	if not world.player.is_alive():
+		world.player.refill()
+		world.ui.hide_death()
+	world.ui.hud.flash(reason, Color("e0a060"))
+
+
+# --- La sala de espera y el informe (T260) ---
+
+## (Invitado) Lo último que dijo el anfitrión de su banco de oleadas.
+var remote_lobby: Dictionary = {}
+var _lobby_time := 0.0
+
+
+func _on_ready_changed(id: int, on: bool) -> void:
+	if _hosting_here():
+		world.waves_ready(id, on)
+
+
+func _on_lobby_received(state: Dictionary) -> void:
+	if not world.remote_guest:
+		return
+	remote_lobby = state
+	stats["lobby_seen"] = 1 if bool(state["waiting"]) else int(stats.get("lobby_seen", 0))
+	world.ui.set_wave_text(World.wave_text(state))
+
+
+func _on_report_received(lines: Array) -> void:
+	if world.remote_guest and not lines.is_empty():
+		stats["report_lines"] = lines.size()
+		world.show_team_report(lines)
+
+
+## (Anfitrión) Dos veces por segundo, cómo va el banco.
+func _share_lobby(delta: float) -> void:
+	if not _hosting_here() or combat.attendees.is_empty():
+		return
+	_lobby_time -= delta
+	if _lobby_time <= 0.0:
+		_lobby_time = 0.5
+		var status := world.waves_status()
+		if not status.is_empty():
+			combat.send_lobby(status)
 
 
 ## Si el anfitrión tiene el banco abierto y yo estoy libre en un campamento, entro con él.
@@ -422,6 +485,7 @@ var _bot_step := 0.0
 var _bot_opened := false
 var _bot_shot := ""
 var _bot_downed := false
+var _bot_ended := false
 var _bot_shot_at := 0.0
 var _bot_rescue := Vector2.INF
 var _bot_report := {"kills": 0, "mirror_max": 0, "min_life": 1.0, "in_arena": false, "wave": 0}
@@ -486,6 +550,16 @@ func _process(delta: float) -> void:
 			if not other.is_alive():
 				_bot_rescue = other.global_position
 		_bot_report["wave"] = maxi(int(_bot_report["wave"]), int(world.get("_waves").get("wave", 0)))
+		# T260: la sala de espera (digo «Listo»), y al final cierro las oleadas para que salga el informe.
+		if bool(world.get("_waves").get("waiting", false)):
+			_bot_report["lobby"] = 1
+			world.waves_ready(1, true)
+		for i in world.enemies.count():   # (enemigos blandos: que en una prueba corta haya bajas)
+			world.enemies.lives[i] = minf(world.enemies.lives[i], world.enemies.max_lives[i] * 0.35)
+		if not _bot_ended and _bot_time >= _bot_seconds - 2.5 and not (world.get("_waves") as Dictionary).is_empty():
+			_bot_ended = true
+			world.team_report.connect(func(lines: Array) -> void: _bot_report["report_lines"] = lines.size())
+			world.call("_end_waves", "Fin de la prueba.")
 		_bot_report["players"] = maxi(int(_bot_report.get("players", 0)), session.player_count())
 		_bot_report["puppets"] = maxi(int(_bot_report.get("puppets", 0)), puppets.size())
 		if _bot_rescue != Vector2.INF:
@@ -499,6 +573,9 @@ func _process(delta: float) -> void:
 			_bot_report["mirror_max"] = maxi(int(_bot_report["mirror_max"]), world.enemies.count())
 			_bot_report["min_life"] = minf(float(_bot_report["min_life"]), p.life / p.max_life())
 			_bot_report["copies"] = maxi(int(_bot_report.get("copies", 0)), puppets.size())
+			if bool(remote_lobby.get("waiting", false)) and not bool((remote_lobby.get("ready", {}) as Dictionary).get(session.my_id(), false)) and _bot_step <= 0.0:
+				combat.send_ready(true)   # T260: «Listo»
+				_bot_step = 0.25
 	if world.zone.id == Ladder.ZONE_ID and _bot_step <= 0.0 and p.is_alive():
 		_bot_step = 0.25
 		p.mana = p.max_mana()

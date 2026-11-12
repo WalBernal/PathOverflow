@@ -601,6 +601,40 @@ func _test_party_member() -> void:
 	_check(verdict == "give_up" and fallen.down_time >= PartyMember.DOWN_LIMIT, "treinta segundos sin que nadie llegue: al campamento")
 	_check(PartyMember.edge_point(Rect2(0, 0, 1000, 600), Vector2(5000, 300)) == Vector2(966, 300) and PartyMember.edge_point(Rect2(0, 0, 1000, 600), Vector2(-50, -900)) == Vector2(34, 34),
 		"la flecha de un compañero fuera de pantalla va al borde, hacia él")
+	# T260: el informe de equipo, la muerte más tonta, la tabla de equipos y la sala de espera.
+	var report := CoopReport.lines({"waves": 7, "seconds": 272.0, "reason": "Cayó todo el grupo.", "rank": 2,
+		"players": [{"name": "Lain", "damage": 48213.0, "kills": 60, "deaths": 1, "revives": 0}, {"name": "Maven", "damage": 30000.0, "kills": 58, "deaths": 0, "revives": 2},
+			{"name": "Kernel Sanders", "damage": 21787.0, "kills": 55, "deaths": 2, "revives": 1}],
+		"death": {"who": "Kernel Sanders", "name": "Bug", "rarity": Rarity.Enemy.NORMAL, "wave": 2}})
+	var report_text := "\n".join(PackedStringArray(report.map(func(l: Array) -> String: return String(l[0]))))
+	_check(report[0][0] == "$ make incidente -j3 — 7 oleadas en 4 min 32 s" and report[0][1] == "ok", "informe de equipo: la cabecera dice cuántos, cuántas oleadas y cuánto tiempo")
+	_check(report_text.contains("equipo: Lain, Maven y Kernel Sanders") and report_text.contains("más daño: Lain (48 213, 48 %)") and report_text.contains("más reanimaciones: Maven (2)")
+		and report_text.contains("caídas: 3 (Lain ×1, Kernel Sanders ×2)") and report_text.contains("la muerte más tonta: Kernel Sanders, por un «Bug» normal. Sin afijos. Nada. En la oleada 2.")
+		and report_text.contains("tabla de equipos: puesto 2"), "informe de equipo: quién hizo más daño, quién reanimó más, las caídas y la más tonta")
+	var empty_report := CoopReport.lines({"waves": 0, "seconds": 12.0, "players": [{"name": "Lain", "damage": 0.0, "deaths": 0, "revives": 0}]})
+	_check(empty_report[0][1] == "fail" and String(empty_report[0][0]).contains("ni una oleada") and "\n".join(PackedStringArray(empty_report.map(func(l: Array) -> String: return String(l[0])))).contains("caídas: ninguna"),
+		"informe de equipo sin oleadas ni caídas")
+	var worst := CoopReport.dumbest({}, "Lain", {"name": "Élite", "rarity": Rarity.Enemy.ELITE}, 3)
+	worst = CoopReport.dumbest(worst, "Maven", {"name": "Bug", "rarity": Rarity.Enemy.NORMAL}, 5)
+	worst = CoopReport.dumbest(worst, "Lain", {"name": "Otro bug", "rarity": Rarity.Enemy.NORMAL}, 6)
+	_check(worst["who"] == "Maven" and worst["name"] == "Bug" and worst["wave"] == 5, "la muerte más tonta del grupo: la del enemigo más flojo (y, a igualdad, la primera)")
+	_check(CoopReport.join_names([]) == "nadie" and CoopReport.join_names(["Lain"]) == "Lain" and CoopReport.join_names(["Lain", "Maven"]) == "Lain y Maven", "los nombres del equipo, en una frase")
+	_check(CoopReport.clean([["hola", "ok"], ["x", "raro"], "basura", ["solo uno"], [3, "ok"]]) == [["hola", "ok"], ["x", "info"]] and CoopReport.clean("x").is_empty(), "un informe que llega de otro juego se sanea")
+	var teams: Array = []
+	var third := Ladder.team_entry(["A", "B"], 4, 100.0)
+	_check(Ladder.submit_team(teams, Ladder.team_entry(["A", "B"], 5, 200.0)) == 1 and Ladder.submit_team(teams, third) == 2 and Ladder.submit_team(teams, Ladder.team_entry(["C", "D", "E"], 5, 150.0)) == 1
+		and teams[0]["names"] == ["C", "D", "E"] and teams[2] == third, "tabla de equipos: más oleadas y, a igualdad, menos tiempo")
+	for k in 12:
+		Ladder.submit_team(teams, Ladder.team_entry(["X"], 9 + k, 10.0))
+	_check(teams.size() == Ladder.TOP_SIZE and Ladder.submit_team(teams, Ladder.team_entry(["Z"], 1, 1.0)) == 0, "la tabla de equipos guarda los diez mejores")
+	var team_path := "user://prueba_equipos.json"
+	Ladder.save_team_board(teams, team_path)
+	_check(Ladder.load_team_board(team_path).size() == Ladder.TOP_SIZE and Ladder.load_team_board("user://no_existe_equipos.json").is_empty(), "la tabla de equipos se guarda y se lee")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(team_path))
+	var lobby := {"waiting": true, "countdown": -1.0, "rows": [{"name": "Lain", "ready": true, "me": false}, {"name": "Maven", "ready": false, "me": true}]}
+	_check(CoopLobby.status_text(lobby) == "1 de 2 listos" and CoopLobby.my_row(lobby)["name"] == "Maven" and CoopLobby.my_row({}).is_empty(), "sala de espera: cuántos listos y cuál es mi fila")
+	lobby["countdown"] = 2.2
+	_check(CoopLobby.status_text(lobby) == "Todos listos: 3…", "sala de espera: la cuenta atrás")
 	# T259b: los números de daño de un compañero se apilan aparte de los míos.
 	var numbers: Array = []
 	DamageNumbers.merge(numbers, 7, Vector2.ZERO, 10.0, false, 1.0)

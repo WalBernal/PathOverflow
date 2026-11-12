@@ -149,6 +149,10 @@ func _run() -> void:
 		get_window().size = Vector2i(1600, 900)
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("incidente"):
+		await _capture_coop_incident()
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("rotacion"):
 		await _capture_puppet_skills()
 		get_tree().quit()
@@ -3811,6 +3815,60 @@ func _capture_safe_area() -> void:
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 	world.queue_free()
+
+
+## Incidente cooperativo (T260): la sala de espera con tres jugadores (uno sin decir «Listo»)
+## y el informe de equipo al acabar. PC y celular al 140 %.
+func _capture_coop_incident() -> void:
+	var gd: Node = get_node("/root/GameData")
+	var scale_was: float = GameSettings.get_value("interface", "scale", 1.0)
+	var ids: Array = (gd.classes as Array).map(func(cd: Dictionary) -> StringName: return StringName(cd["id"]))
+	var bad := 0
+	for device in [["pc", Vector2i(1600, 900), false, 1.0], ["tactil", Vector2i(2400, 1080), true, 1.4]]:
+		var tag: String = device[0]
+		Touch.force = device[2]
+		get_window().size = device[1]
+		GameSettings.set_value("interface", "scale", device[3])
+		var c: CharacterData = gd.create_character("Maven", ids[0], CharacterAppearance.default(), false)
+		c.set_level(9)
+		c.flags["zone"] = "campamento"
+		c.flags["tutorial_step"] = 99
+		c.flags["tutorial_seen_done"] = true
+		c.flags["llegada_campamento_vista"] = true
+		gd.current_character = c
+		var world: Node = load("res://scenes/game/world.tscn").instantiate()
+		_swap(world)
+		await _wait(1.5)
+		var ui: GameUI = world.get("ui")
+		ui.set_wave_text("INCIDENTE COOPERATIVO · sala de espera")
+		var state := {"waiting": true, "countdown": -1.0, "host": true, "rows": [{"name": "Maven", "ready": true, "me": true},
+			{"name": "Lain", "ready": true, "me": false}, {"name": "Kernel Sanders", "ready": false, "me": false}]}
+		ui.coop_lobby.source = func() -> Dictionary: return state
+		await _wait(0.6)
+		var view := get_viewport().get_visible_rect()
+		var ok: bool = ui.coop_lobby.visible and view.encloses(ui.coop_lobby.get_global_rect()) and ui.coop_lobby.find_children("*", "Button", true, false).size() == 2
+		bad += 0 if ok else 1
+		print("incidente · %s · sala de espera: %s" % [tag, "a la vista, cabe, con «Listo» y «Empezar ya»" if ok else "FALLA (%s)" % str(ui.coop_lobby.get_global_rect())])
+		_save("260_sala_" + tag)
+		ui.coop_lobby.source = func() -> Dictionary: return {}
+		ui.set_wave_text("")
+		var lines := CoopReport.lines({"waves": 7, "seconds": 272.0, "reason": "Cayó todo el grupo en el banco de oleadas.", "rank": 1,
+			"players": [{"name": "Maven", "damage": 30000.0, "kills": 58, "deaths": 0, "revives": 2}, {"name": "Lain", "damage": 48213.0, "kills": 60, "deaths": 1, "revives": 0},
+				{"name": "Kernel Sanders", "damage": 21787.0, "kills": 55, "deaths": 2, "revives": 1}],
+			"death": {"who": "Kernel Sanders", "name": "Bug", "rarity": Rarity.Enemy.NORMAL, "wave": 2}})
+		world.call("show_team_report", lines)
+		await _wait(2.2)
+		ok = ui.zone_report.visible and not ui.coop_lobby.visible and view.grow(1.0).encloses(ui.zone_report.get_global_rect())
+		bad += 0 if ok else 1
+		print("incidente · %s · informe: %s" % [tag, "%d líneas a la vista, cabe" % lines.size() if ok else "FALLA"])
+		_save("260_informe_" + tag)
+		world.queue_free()
+		_current = null
+		await _wait(0.5)
+	print("incidente: %d con problemas" % bad)
+	GameSettings.set_value("interface", "scale", scale_was)
+	Touch.force = false
+	get_window().size = Vector2i(1600, 900)
 
 
 ## Cada jugador, sus habilidades (T256): el títere enciende un aura, invoca un golem y

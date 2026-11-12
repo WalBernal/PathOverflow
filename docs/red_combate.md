@@ -86,6 +86,14 @@ su vida (mínimo 32 %). El envío fue de **1,2 KB/s** (oleadas de 8 a 12 enemigo
 - Los números de daño de un compañero se pintan más pequeños y grises. En el anfitrión se sabe de quién es cada golpe;
   en el invitado, la vida que pierde un enemigo cuenta como suya si le acaba de pegar él (0,7 s), y si no, del compañero.
 
+## Incidente cooperativo (T260)
+
+- `_ready_flag(sí/no)` (invitado → anfitrión): «Listo» en la sala de espera.
+- `_lobby(estado)` (fiable, dos por segundo): la sala (quién está listo, cuenta atrás) y, ya en marcha, la oleada, los
+  enemigos que quedan y el reloj.
+- `_report(líneas)` (fiable): el informe de equipo al acabar, ya escrito, igual para todos.
+- Si el anfitrión cierra el banco o se cae, el invitado se queda en la arena (vacía, con su botín) hasta que salga.
+
 ## Lo que todavía no viaja
 
 - Los avisos de las habilidades de jefe mientras se cargan (`casting`), las fases de jefe y sus frases.
