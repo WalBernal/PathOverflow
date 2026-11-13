@@ -81,6 +81,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (co
 - Revisión de la 6.0.0 (T269 🛑): `docs/prueba_celular_6.0.md`. Un acto entero con otra persona, de principio a jefe.
 - Revisión de la 6.1.0 (T273 🛑): `docs/prueba_celular_6.1.md`. Intercambiar y regalar, frases y chat (y **escuchar las 16 tomas de voz**), reconectar apagando la wifi del celular y relevar al anfitrión.
 - Revisión de la 6.2.0 (T276 🛑): `docs/prueba_celular_6.2.md`. Las zonas donde se sintió estrecho, solo y en grupo; si agobia, si queda vacío y si va lento en el celular con multitud.
+- Revisión de la 6.3.0 (T282 🛑): `docs/prueba_celular_6.3.md`. **Lo primero, pasar la «Prueba de rendimiento» en el teléfono y mandar el informe**; después, si va fluido con multitud y si la calidad automática molesta.
 - Del usuario, fuera del juego: cambiar la clave secreta de Supabase que pegó en el chat y la contraseña de su cuenta; variables `NUBE_URL` y `NUBE_CLAVE_PUBLICA` en GitHub y el flujo en la rama principal (`tools/nube/README.md`); borrar la tabla `prueba`.
 
 ---
@@ -454,7 +455,7 @@ Origen: usuario
 - **Ahorro de batería**: 30 FPS, calidad baja y modo ligero fijos.
 - **No se hizo**: «cuánto carga cada ajuste» con cifras (sin medida en un teléfono serían inventadas; el botón dice qué carga más) ni los ajustes recomendados al primer arranque (necesitan el primer informe del teléfono para calibrarse; al banco, «Comodidad», donde ya estaba).
 - Probado con pruebas de lógica (`_test_adaptive_quality`); **en una partida real no se ha visto bajar ni subir**, porque en este PC nunca va lento.
-### [ ] T282 · Versión 6.3.0 · S 🛑
+### [x] T282 · Versión 6.3.0 · S 🛑
 Origen: usuario
 - `docs/prueba_celular_6.3.md`: pasar la «Prueba de rendimiento» en el teléfono y mandar el informe; jugar una zona de plaza con multitud y decir si se siente lento y dónde.
 
@@ -722,3 +723,4 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 2026-11-12 · T279 · Enemigos dormidos lejos de su objetivo y obstáculos por celdas (simulación de una zona sin pelear: 2,5 → 0,43 ms), avisos de ataque sin adornos con más de 10 a la vista, proyectiles enemigos en el lote y HUD a 30 redibujos por segundo. Banco en este PC con perfil de celular: 0 enemigos 2,8 ms; 60, 7,6 ms (132 fps; en la 6.2.0, 22,8 ms y 44 fps); 100, 9,3 ms; 150, 12,6 ms. El piloto táctil pasa de 52 a 256 fps de media en zona2 y de 28 a 162 en zona3 (mapa de 4). Pruebas nuevas (`_test_cheap_crowd`). Los avisos sin adornos no se miraron en captura con multitud. Sin medida en un teléfono.
 - 2026-11-12 · T280 · Medidos los tirones y la respuesta al toque (la prueba de rendimiento los lleva ahora en el informe): joystick y habilidad responden en 1 fotograma a 60 y a 30 fps, sin toques perdidos; ningún fotograma de más de 30 ms en combate; la carga de zona bloquea 65 ms. **El juego no se tocó**: en el PC ya cumplía. La precarga queda en el banco (T280b) hasta que un informe del teléfono enseñe tirones.
 - 2026-11-12 · T281 · Calidad automática (baja por pasos si va por debajo del 75 % del objetivo de FPS durante 2 s, devuelve un paso tras 20 s bien, tarda el doble si recae; al final, 30 FPS) y ahorro de batería (30 FPS, calidad baja y modo ligero), los dos en Pausa → Gráficos; encendida de entrada en el celular. `GraphicsQuality.watch` con sus pruebas. No visto en una partida real (este PC no va lento). Sin cifras de coste por ajuste ni ajustes recomendados al primer arranque: faltan medidas de un teléfono.
+- 2026-11-12 · T282 · Versión 6.3.0 publicada con el visto bueno del usuario (APK código 48, release v6.3.0, `latest.json` comprobado; Windows e instalador rehechos). `docs/prueba_celular_6.3.md`: lo primero, la prueba de rendimiento en el teléfono. Nada medido en un teléfono ni jugado a mano.
