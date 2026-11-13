@@ -79,5 +79,14 @@ $ok = $LASTEXITCODE -eq 0
 if (-not $ok) { $failed = $true }
 Write-Host ("[{0}] dos_reconectar" -f $(if ($ok) { "OK" } else { "FALLA" }))
 if (-not $ok) { Get-Content (Join-Path $out "dos_reconectar.txt") -Encoding utf8 | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" } }
+# Y el piloto táctil (T283): una zona generada jugada solo con toques, con la interfaz y el renderizador de
+# celular (con ventana: mide FPS). Topes de muertes, atascos, FPS y avance; la tabla de partida, en docs/jugabilidad.md.
+$pilot = if ($Rapida) { @("zonas=zona1", "jugadores=1", "segundos=75") } else { @("zonas=zona1,zona2", "jugadores=1,4", "segundos=240") }
+$log = Join-Path $out "piloto.txt"
+$p = Start-Process $godot -ArgumentList (@("--rendering-method", "mobile", "--path", $root, "res://tools/play_mobile.tscn", "--") + $pilot + @("topes", "sin_capturas")) -NoNewWindow -Wait -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+$ok = $p.ExitCode -eq 0
+if (-not $ok) { $failed = $true }
+Write-Host ("[{0}] piloto" -f $(if ($ok) { "OK" } else { "FALLA" }))
+if (-not $ok) { Get-Content $log -Encoding utf8 | Where-Object { $_ -match "FALL|^  |^===|SCRIPT ERROR" } | Select-Object -First 16 | ForEach-Object { Write-Host "    $_" } }
 if ($failed) { exit 1 }
 exit 0

@@ -463,11 +463,11 @@ Origen: usuario
 
 En los mapas anchos ya no hay pasillos que dosifiquen a los enemigos: llegan 20-50 a la vez. La 6.2 lo alivió con un 20 % menos de manadas y más aire en las entradas; aquí se arregla de verdad.
 
-### [ ] T283 · El piloto táctil, en las comprobaciones · S
+### [x] T283 · El piloto táctil, en las comprobaciones · S
 Origen: partida de prueba del 12-11-2026
-- `tools/play_mobile.tscn` reaparece en el campamento al morir (como el juego) y lleva un personaje con el equipo y las habilidades que tocan a su nivel. Con semilla fija y `-Zonas`, entra en `run_checks` con topes por zona: muertes, FPS mínimos, atascos y «llegó a la salida».
-- Tabla de partida en `docs/jugabilidad.md` (una zona por plantilla y por acto, 1 y 4 jugadores) para comparar las tareas siguientes.
-
+- `tools/play_mobile.tscn` va a la salida peleando lo que se le cruza, reaparece en el campamento al morir y vuelve a entrar (como el juego), con equipo mágico de su nivel y semilla fija por zona. Entra en `run_checks` como `piloto`, con topes de muertes, atascos, FPS y avance.
+- Tabla de partida en `docs/jugabilidad.md`: cuatro zonas (tres del acto I y una del II), con mapa de 1 y de 4 jugadores, y las metas para T284-T286.
+- **No se hizo**: «una zona por plantilla y por acto» (son 8 pasadas, no 32: cada tabla tarda media hora) ni exigir la salida en las comprobaciones (hoy llega 5 de 8 veces). El piloto va sin pasivas y con tres habilidades: en el acto II sus 12-19 muertes no son de fiar.
 ### [ ] T284 · Cuántos te persiguen a la vez · M
 Origen: partida de prueba del 12-11-2026
 - Las manadas despiertan por cercanía y por ruido, no media zona a la vez: radio de alerta revisado y contagio entre manadas con retraso.
@@ -724,3 +724,4 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 2026-11-12 · T280 · Medidos los tirones y la respuesta al toque (la prueba de rendimiento los lleva ahora en el informe): joystick y habilidad responden en 1 fotograma a 60 y a 30 fps, sin toques perdidos; ningún fotograma de más de 30 ms en combate; la carga de zona bloquea 65 ms. **El juego no se tocó**: en el PC ya cumplía. La precarga queda en el banco (T280b) hasta que un informe del teléfono enseñe tirones.
 - 2026-11-12 · T281 · Calidad automática (baja por pasos si va por debajo del 75 % del objetivo de FPS durante 2 s, devuelve un paso tras 20 s bien, tarda el doble si recae; al final, 30 FPS) y ahorro de batería (30 FPS, calidad baja y modo ligero), los dos en Pausa → Gráficos; encendida de entrada en el celular. `GraphicsQuality.watch` con sus pruebas. No visto en una partida real (este PC no va lento). Sin cifras de coste por ajuste ni ajustes recomendados al primer arranque: faltan medidas de un teléfono.
 - 2026-11-12 · T282 · Versión 6.3.0 publicada con el visto bueno del usuario (APK código 48, release v6.3.0, `latest.json` comprobado; Windows e instalador rehechos). `docs/prueba_celular_6.3.md`: lo primero, la prueba de rendimiento en el teléfono. Nada medido en un teléfono ni jugado a mano.
+- 2026-11-12 · T283 · Piloto táctil rehecho (a la salida, reaparece en el campamento, equipo de su nivel, semilla fija, deja al enemigo que no cae) y dentro de `run_checks` como `piloto`. Tabla de partida en `docs/jugabilidad.md`: en el acto I, de 1 a 5 muertes en 4 minutos, de 13 a 56 enemigos a 300 px a la vez, menos del 12 % del tiempo sin pelea y llega a la salida 5 de 8 veces; la plaza abierta es la peor plantilla. Las cifras bailan de una pasada a otra.
