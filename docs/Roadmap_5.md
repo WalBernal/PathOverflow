@@ -428,22 +428,23 @@ Origen: usuario
 - Presupuesto escrito en `docs/rendimiento.md`: qué se exige con 60 enemigos en pantalla en PC con perfil de celular; la lista de lo más caro, ordenada. Las tareas siguientes atacan esa lista en orden.
 - **Resultado: la medida contradijo lo supuesto y T278-T279 se reescribieron.** Lo caro no son los enemigos (ni sus cuerpos, ni sus avisos, ni su inteligencia), sino el suelo y el decorado (3.700 llamadas de dibujo con la zona vacía) y resolver el combate en la física.
 
-### [ ] T278 · El suelo y el decorado, baratos · M
+### [x] T278 · El suelo y el decorado, baratos · M
 Origen: T277 (`docs/rendimiento.md`, punto 1)
-- La zona vacía gasta 9,5 ms y 3.700 llamadas de dibujo por fotograma: el suelo, los bordes, las manchas, los obstáculos y el decorado se redibujan pieza a pieza. Lo que no cambia se dibuja **una vez** (por trozos de mapa, a textura o a malla) y se reutiliza; lo animado (antorchas, agua, clima), aparte y solo lo que está en pantalla.
-- Después, lo siguiente de la lista: el HUD (2-5 ms: que no se redibuje entero cada fotograma) y el dibujo propio de `EnemyManager` (2-5 ms con 60-150 enemigos).
-- Meta en el banco: 0 enemigos ≤ 4 ms y menos de 400 llamadas de dibujo. Capturas antes y después de las cuatro plantillas: no debe verse distinto.
+- La zona vacía gastaba 9,5 ms y 3.700 llamadas de dibujo por fotograma. **Hecho**: el suelo, las variantes, la banda del borde, las marcas y la orilla van en mallas (473-532 llamadas, 4,4 ms), y las manchas en una capa que solo se redibuja al cambiar.
+- **Antes de optimizar, el reparto por función** (`Prof`): salieron dos causas que nadie buscaba, los números de daño (4-6 ms: rasterizaban la letra a un tamaño nuevo en cada fotograma) y `GameSettings.get_value` leyendo `settings.cfg` del disco en cada llamada. Arregladas las dos.
+- Resultado en el banco: 60 enemigos de 22,8 a 11,7 ms (de 44 a 85 fps); 150, de 35,5 a 19,2 ms; peor fotograma de 65 a 27 ms; sin deriva. Capturas del bosque y el pantano antes y después: se ven igual.
+- **No se llegó** a la meta de 400 llamadas con la zona vacía (532) ni a los 4 ms (4,4). El HUD y el dibujo de `EnemyManager` pasan a T279.
 
-### [ ] T279 · Pelear, barato · M
-Origen: T277 (`docs/rendimiento.md`, punto 2)
-- Con 60 enemigos la física cuesta 10-15 ms por fotograma y la inteligencia de los enemigos solo 0,7: el coste aparece al resolver golpes, muertes y botín. **Primero perfilar** (tiempos por función de `SkillController`, `EnemyManager.damage`/muertes, `LootManager`, `ImpactFx`, números, sonidos) y escribir el reparto en `docs/rendimiento.md`; después abaratar lo que salga, de mayor a menor.
-- Que la física no dé dos pasos en un fotograma cuando va justo (tope de pasos por fotograma, o el combate con paso variable): hoy ir lento hace ir más lento.
-- La deriva: tras dos minutos de pelea el fotograma cuesta 3,5-4 ms más con los mismos enemigos; encontrar qué se acumula (cadáveres, manchas, botín, efectos, listas que no se vacían) y ponerle tope.
-- En grupo nada cambia a la vista: `dos_historia` y `dos_jefe` en `[OK]`.
-- Meta en el banco: 60 enemigos ≤ 9 ms y 100 ≤ 12 ms; deriva < 1 ms.
+### [ ] T279 · Los enemigos y el HUD, baratos · M
+Origen: T278 (`docs/rendimiento.md`, «Reparto que queda»)
+- Lo que más pesa ahora, por orden: `enemy_manager._draw` (1,7 ms con 60 enemigos y 3,9 con 150: el bucle por enemigo de barras, estados, roles y avisos), su simulación (0,7 y 3,0 ms) y `hud._draw` (0,7 fijos: que no se redibuje entero cada fotograma).
+- Dibujo de enemigos: sin diccionarios ni cadenas por enemigo y fotograma (roles, rasgos y estados en arreglos), barras solo de los heridos a la vista, tope de nombres, y los avisos de ataque sin recorrer a todos.
+- Simulación: los que están lejos del jugador piensan cada varios fotogramas; los dormidos no cuestan. En grupo nada cambia a la vista: `dos_historia` y `dos_jefe` en `[OK]`.
+- Los 1,7 ms «sin medir» de cada fotograma: envolver lo que falte (señales de muerte, botín, sonido) y ver qué hay.
+- Meta en el banco: 60 enemigos ≤ 9 ms y 100 ≤ 12 ms (hoy 11,7 y 14,2).
 ### [ ] T280 · Que responda al dedo · M
 Origen: usuario
-- Los tirones: fuera los fotogramas de más de 50 ms. Precargar al entrar en la zona lo que hoy se compila o se carga en el primer uso (sombreadores, partículas, sonidos, hojas de sprites de los enemigos de esa zona) y reutilizar proyectiles, efectos y números en vez de crearlos y borrarlos.
+- Los tirones: en el banco del PC ya no hay fotogramas de más de 50 ms (T278); falta comprobarlo al entrar en una zona y en el primer uso de cada habilidad, y en el teléfono. Precargar al entrar en la zona lo que hoy se compila o se carga en el primer uso (sombreadores, partículas, sonidos, hojas de sprites de los enemigos de esa zona) y reutilizar proyectiles, efectos y números en vez de crearlos y borrarlos.
 - El toque no espera: joystick y botones leídos en el mismo fotograma en que llegan, el personaje empieza a moverse y a girar en ese fotograma, y el botón se hunde y suena aunque la habilidad tarde. Medir el retraso toque → movimiento en fotogramas y dejarlo en 1.
 - Con FPS bajos el juego no va a cámara lenta ni pierde toques: el movimiento del jugador, con el tiempo real.
 - Meta: en el banco de T277, peor fotograma < 50 ms con 60 enemigos y ningún toque del piloto perdido.
@@ -716,3 +717,4 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 12-11-2026 · Partida de prueba con interfaz de celular antes de la 6.2.0 (`tools/play_mobile.tscn`): sin atascos en los mapas anchos, pero llegan 20-50 enemigos a la vez y el piloto muere mucho más que con el generador de antes; 28 fps con multitud. Ideas de móvil y portátil al banco.
 - 2026-11-12 · T276 · Versión 6.2.0 publicada (APK código 47, release v6.2.0, `latest.json` comprobado; Windows e instalador rehechos). Antes, con el visto bueno del usuario («bájala un poco y luego publícalo»): `ZoneLayout.PACK_EASE` 0,8 (manadas ×0,88 por celda respecto a antes de T274: 489 → 731 con 1 jugador, 926 con 4) y `WIDE_KEY_GAP` 650 px de las manadas a entradas y salidas. El piloto táctil pasó de 6/24/36 muertes por zona a 0/8/2 (una sola pasada, otras semillas y plantillas: indicio, no medida). `run_checks -Rapida` 10 de 10. Nadie lo ha jugado a mano. Cola nueva: fases 59-61 (T277-T293), fluidez con multitud, pelear en lo abierto y comodidad en la mano.
 - 2026-11-12 · T277 · Prueba de rendimiento con multitud (`scripts/game/perf_test.gd`): banco en el PC y botón en Pausa → Ajustes que deja un informe para copiar. Medido en este PC con perfil de celular: zona vacía 9,5 ms y 3.764 llamadas de dibujo; 60 enemigos 22,8 ms (44 fps); 150, 35,5 ms (28 fps); GPU 2-3 ms. **Lo caro es el suelo y el decorado (−6 a −9 ms al apagarlo) y la física del combate (10-15 ms; la IA de los enemigos, 0,7)**; cuerpos, avisos, barras y números, dentro del ruido (±4 ms). T278 y T279 reescritas con eso. `docs/rendimiento.md` con la tabla, la lista y las metas. Sin medida en un teléfono; el botón del juego no se pulsó a mano (sí se ejecutó la escena y se capturó el informe: docs/capturas/interfaz/277_informe.png).
+- 2026-11-12 · T278 · Cronómetro por función (`Prof`: 47 envoltorios en 27 archivos; la prueba de rendimiento escribe el reparto) y cuatro arreglos: números de daño con una sola medida de letra escalada (4,2 → 0,2 ms), `GameSettings` lee `settings.cfg` una vez en vez de en cada consulta, suelo/bordes/marcas en mallas (3.764 → 532 llamadas de dibujo) y manchas en una capa que solo se redibuja al cambiar (adiós a la deriva). Banco en este PC con perfil de celular: 0 enemigos 9,5 → 4,4 ms; 60, 22,8 → 11,7 ms (44 → 85 fps); 150, 35,5 → 19,2 ms; peor fotograma 65 → 27 ms; ningún fotograma de más de 50 ms. No se llegó a las 400 llamadas ni a los 4 ms de la meta. T279 reescrita (enemigos y HUD). Sin medida en un teléfono.

@@ -135,6 +135,7 @@ var _edges := {}                        # "top"/"bottom"/"left"/"right" -> Packe
 var _edge_props: Array[Dictionary] = [] # adornos del borde: {pos, out, seed}
 var _decals: Array[Dictionary] = []
 var _ground_layer: Node2D
+var _stain_layer: Node2D
 var events: ZoneEvents
 var _npc_layer: Node2D
 var _label_layer: Node2D
@@ -322,6 +323,11 @@ func setup(p_def: Dictionary, p_player: Player, p_character: CharacterData, p_qu
 	events.setup(self, event_rng, mechanic)
 	_ground_layer.draw.connect(_draw_static)
 	add_child(_ground_layer)
+	# Las manchas (T278): en su capa, sobre el suelo, que solo se redibuja cuando cambian.
+	_stain_layer = Node2D.new()
+	_stain_layer.show_behind_parent = true
+	_stain_layer.draw.connect(_draw_stains)
+	add_child(_stain_layer)
 
 
 func entry_point(key: String) -> Vector2:
@@ -1182,7 +1188,7 @@ func _screen_rect() -> Rect2:
 	return get_viewport().get_canvas_transform().affine_inverse() * get_viewport_rect()
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	_time += delta
 	queue_redraw()
 	if _parallax:
@@ -1269,7 +1275,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process__body(_delta: float) -> void:
 	if _pending.is_empty():
 		return
 	var target: Vector2
@@ -1399,18 +1405,21 @@ func _draw_static() -> void:
 func _draw_layout_ground(ci: CanvasItem, s: Dictionary) -> void:
 	var textured := ZoneArt.has_ground(style)
 	var tex: Texture2D = ZoneArt.ground(style) if textured else null
+	# (T278) Todos los rectángulos de suelo, en una sola malla: antes cada uno era un polígono
+	# y una llamada de dibujo aparte (miles por fotograma en una cueva).
+	var quads := _QuadBatch.new()
 	for r in ground_rects:
 		if textured:
-			var quad := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
-			var uvs := PackedVector2Array()
-			for q in quad:
-				uvs.append(q / ZoneArt.tile_world())
-			ci.draw_colored_polygon(quad, Color.WHITE, uvs, tex)
+			var tile := ZoneArt.tile_world()
+			quads.add(r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y),
+				r.position / tile, Vector2(r.end.x, r.position.y) / tile, r.end / tile, Vector2(r.position.x, r.end.y) / tile)
 		else:
 			ci.draw_rect(r, Color(s["ground"]))
+	quads.flush(ci, tex)
 	if textured:
 		var tw := ZoneArt.tile_world()
 		var sheet := ZoneArt.tileset(style)
+		var sheet_size := Vector2(sheet.get_size())
 		for cy in range(0, ceili(rect.size.y / tw)):
 			for cx in range(0, ceili(rect.size.x / tw)):
 				var v := ZoneArt.cell_variant(Vector2i(cx, cy))
@@ -1419,7 +1428,10 @@ func _draw_layout_ground(ci: CanvasItem, s: Dictionary) -> void:
 				var cell := Rect2(Vector2(cx, cy) * tw, Vector2(tw, tw))
 				if layout.point_ok(cell.position + Vector2(1, 1)) and layout.point_ok(cell.end - Vector2(1, 1)) \
 						and layout.point_ok(Vector2(cell.end.x - 1, cell.position.y + 1)) and layout.point_ok(Vector2(cell.position.x + 1, cell.end.y - 1)):
-					ci.draw_texture_rect_region(sheet, cell, ZoneArt.variant_region(v))
+					var reg := ZoneArt.variant_region(v)
+					quads.add(cell.position, Vector2(cell.end.x, cell.position.y), cell.end, Vector2(cell.position.x, cell.end.y),
+						reg.position / sheet_size, Vector2(reg.end.x, reg.position.y) / sheet_size, reg.end / sheet_size, Vector2(reg.position.x, reg.end.y) / sheet_size)
+		quads.flush(ci, sheet)   # las variantes, otra malla
 		var edge_tex := ZoneArt.edge(style, Color(s["outside"]), String(s.get("edge", "")))
 		var depth := ZoneArt.EDGE_H * ZoneArt.TEXEL
 		for seg in _boundary:
@@ -1427,12 +1439,130 @@ func _draw_layout_ground(ci: CanvasItem, s: Dictionary) -> void:
 			var b: Vector2 = seg["b"]
 			var n: Vector2 = seg["n"]
 			var u1 := a.distance_to(b) / tw
-			ci.draw_colored_polygon(PackedVector2Array([a, b, b + n * depth, a + n * depth]), Color.WHITE,
-				PackedVector2Array([Vector2(0, 0), Vector2(u1, 0), Vector2(u1, 1), Vector2(0, 1)]), edge_tex)
+			quads.add(a, b, b + n * depth, a + n * depth, Vector2(0, 0), Vector2(u1, 0), Vector2(u1, 1), Vector2(0, 1))
+		quads.flush(ci, edge_tex)   # la banda del borde entera, otra malla
 		if not style in ["swamp", "catacombs", "servers", "sandbox"]:
 			_draw_decals(ci, Color(s["decal"]))
 	else:
 		_draw_decals(ci, Color(s["decal"]))
+
+
+## Formas de un solo color (círculos, líneas, rectángulos, polígonos, arcos) que se juntan en
+## una malla y se dibujan de una vez (T278). Sus métodos se llaman como los de CanvasItem para
+## poder cambiar `ci.draw_…` por `sb.draw_…` sin tocar nada más; el orden de dibujo se conserva
+## (antes de un texto hay que llamar a `flush()`). Las líneas no van suavizadas.
+class _ShapeBatch:
+	var ci: CanvasItem
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var xf := Transform2D.IDENTITY
+	var _ci_xf := Transform2D.IDENTITY
+
+	func _init(p_ci: CanvasItem) -> void:
+		ci = p_ci
+
+	func draw_set_transform(pos: Vector2, rot := 0.0, scale := Vector2.ONE) -> void:
+		xf = Transform2D(rot, scale, 0.0, pos)
+
+	func _fan(pts: PackedVector2Array, center: Vector2, c: Color) -> void:
+		var k := points.size()
+		points.append(xf * center)
+		colors.append(c)
+		for q in pts:
+			points.append(xf * q)
+			colors.append(c)
+		var n := pts.size()
+		for j in n:
+			indices.append_array([k, k + 1 + j, k + 1 + (j + 1) % n])
+
+	func draw_circle(pos: Vector2, radius: float, c: Color) -> void:
+		var n := clampi(int(radius * 0.4) + 10, 10, 32)
+		var pts := PackedVector2Array()
+		for j in n:
+			pts.append(pos + Vector2.from_angle(TAU * j / n) * radius)
+		_fan(pts, pos, c)
+
+	func draw_colored_polygon(pts: PackedVector2Array, c: Color) -> void:
+		if pts.size() < 3:
+			return
+		var center := Vector2.ZERO
+		for q in pts:
+			center += q
+		_fan(pts, center / pts.size(), c)
+
+	func draw_line(a: Vector2, b: Vector2, c: Color, width := -1.0, _antialiased := false) -> void:
+		var d := b - a
+		if d.length_squared() < 0.0001:
+			return
+		var side := d.orthogonal().normalized() * maxf(width, 1.0) * 0.5
+		var k := points.size()
+		points.append_array([xf * (a + side), xf * (b + side), xf * (b - side), xf * (a - side)])
+		colors.append_array([c, c, c, c])
+		indices.append_array([k, k + 1, k + 2, k, k + 2, k + 3])
+
+	func draw_polyline(pts: PackedVector2Array, c: Color, width := -1.0, _antialiased := false) -> void:
+		for j in pts.size() - 1:
+			draw_line(pts[j], pts[j + 1], c, width)
+
+	func draw_arc(center: Vector2, radius: float, from: float, to: float, count: int, c: Color, width := -1.0, _antialiased := false) -> void:
+		var pts := PackedVector2Array()
+		for j in count:
+			pts.append(center + Vector2.from_angle(lerpf(from, to, float(j) / maxf(1.0, count - 1.0))) * radius)
+		draw_polyline(pts, c, width)
+
+	func draw_rect(r: Rect2, c: Color, filled := true, width := -1.0, _antialiased := false) -> void:
+		var a := r.position
+		var b := Vector2(r.end.x, r.position.y)
+		var d := Vector2(r.position.x, r.end.y)
+		if filled:
+			var k := points.size()
+			points.append_array([xf * a, xf * b, xf * r.end, xf * d])
+			colors.append_array([c, c, c, c])
+			indices.append_array([k, k + 1, k + 2, k, k + 2, k + 3])
+		else:
+			var h := Vector2(maxf(width, 1.0) * 0.5, 0.0)   # las esquinas, cerradas
+			draw_line(a - h, b + h, c, width)
+			draw_line(d - h, r.end + h, c, width)
+			draw_line(a, d, c, width)
+			draw_line(b, r.end, c, width)
+
+	## Dibuja lo acumulado y deja en `ci` la transformación en curso (para un texto que venga después).
+	func flush() -> void:
+		if not indices.is_empty():
+			if _ci_xf != Transform2D.IDENTITY:
+				ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+				_ci_xf = Transform2D.IDENTITY
+			RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), indices, points, colors)
+			points.clear()
+			colors.clear()
+			indices.clear()
+		if xf != _ci_xf:
+			ci.draw_set_transform_matrix(xf)
+			_ci_xf = xf
+
+## Cuadriláteros con textura que se dibujan de una vez (una malla, una llamada de dibujo).
+class _QuadBatch:
+	var points := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+
+	func add(a: Vector2, b: Vector2, c: Vector2, d: Vector2, ua: Vector2, ub: Vector2, uc: Vector2, ud: Vector2) -> void:
+		var k := points.size()
+		points.append_array([a, b, c, d])
+		uvs.append_array([ua, ub, uc, ud])
+		indices.append_array([k, k + 1, k + 2, k, k + 2, k + 3])
+
+	func flush(ci: CanvasItem, texture: Texture2D) -> void:
+		if not indices.is_empty() and texture != null:
+			var colors := PackedColorArray()
+			colors.resize(points.size())
+			colors.fill(Color.WHITE)
+			RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), indices, points, colors, uvs,
+				PackedInt32Array(), PackedFloat32Array(), texture.get_rid())
+		points.clear()
+		uvs.clear()
+		indices.clear()
 
 
 ## Variantes del suelo (T105): en las celdas enteras dentro del camino, a veces otra
@@ -1483,6 +1613,7 @@ func _draw_edge_strip(ci: CanvasItem, area: PackedVector2Array, s: Dictionary) -
 
 
 func _draw_decals(ci: CanvasItem, c: Color) -> void:
+	var sb := _ShapeBatch.new(ci)   # (T278) todas las formas, en una malla
 	for d in _decals:
 		var p: Vector2 = d["pos"]
 		if not is_walkable(p, 10.0):
@@ -1492,102 +1623,102 @@ func _draw_decals(ci: CanvasItem, c: Color) -> void:
 			"sandbox", "servers", "catacombs":
 				var tile := 80.0
 				var cell := (p / tile).floor() * tile
-				ci.draw_rect(Rect2(cell, Vector2(tile, tile)), Color(c, 0.8), false, 1.0)
+				sb.draw_rect(Rect2(cell, Vector2(tile, tile)), Color(c, 0.8), false, 1.0)
 			"forest":
 				var pts := PackedVector2Array()
 				for k in 6:
 					pts.append(p + Vector2(k * sz / 5.0, sin(k + d["angle"]) * 10.0).rotated(d["angle"]))
-				ci.draw_polyline(pts, [Color("2b5a3a"), Color("3a3a6a"), Color("6a3a3a")][int(d["seed"]) % 3], 2.0, true)
+				sb.draw_polyline(pts, [Color("2b5a3a"), Color("3a3a6a"), Color("6a3a3a")][int(d["seed"]) % 3], 2.0, true)
 			"swamp":
-				ci.draw_set_transform(p, d["angle"], Vector2(1.0, 0.5))
-				ci.draw_circle(Vector2.ZERO, sz * 0.5, Color(c, 0.9))
-				ci.draw_set_transform(Vector2.ZERO)
+				sb.draw_set_transform(p, d["angle"], Vector2(1.0, 0.5))
+				sb.draw_circle(Vector2.ZERO, sz * 0.5, Color(c, 0.9))
+				sb.draw_set_transform(Vector2.ZERO)
 			"kernel":
 				# Bus de datos: líneas rectas con un bit encendido.
 				var q := p + Vector2(sz, 0).rotated(snappedf(d["angle"], PI / 2.0))
-				ci.draw_line(p, q, Color(c, 0.9), 2.0)
-				ci.draw_string(ThemeDB.fallback_font, p, "1" if int(d["seed"]) % 2 == 0 else "0", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.3, 0.6, 1.0, 0.25))
+				sb.draw_line(p, q, Color(c, 0.9), 2.0)
+				sb.flush(); ci.draw_string(ThemeDB.fallback_font, p, "1" if int(d["seed"]) % 2 == 0 else "0", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.3, 0.6, 1.0, 0.25))
 			"terminal":
 				var tile := 64.0
 				var cell := (p / tile).floor() * tile
-				ci.draw_rect(Rect2(cell, Vector2(tile, tile)), Color(c, 0.9), false, 1.0)
+				sb.draw_rect(Rect2(cell, Vector2(tile, tile)), Color(c, 0.9), false, 1.0)
 			"boss":
 				var q := p + Vector2(sz, 0).rotated(d["angle"])
-				ci.draw_line(p, q, Color(c, 0.9), 2.0)
-				ci.draw_circle(q, 3.0, Color(0.8, 0.2, 0.2, 0.35))
+				sb.draw_line(p, q, Color(c, 0.9), 2.0)
+				sb.draw_circle(q, 3.0, Color(0.8, 0.2, 0.2, 0.35))
 			"fabrica":
 				# Planchas de metal remachadas y, a veces, franjas de peligro.
 				var tile := 96.0
 				var cell := (p / tile).floor() * tile
-				ci.draw_rect(Rect2(cell + Vector2(2, 2), Vector2(tile - 4, tile - 4)), Color(c, 0.55))
-				ci.draw_rect(Rect2(cell + Vector2(2, 2), Vector2(tile - 4, tile - 4)), Color(c.lightened(0.12), 0.6), false, 1.0)
+				sb.draw_rect(Rect2(cell + Vector2(2, 2), Vector2(tile - 4, tile - 4)), Color(c, 0.55))
+				sb.draw_rect(Rect2(cell + Vector2(2, 2), Vector2(tile - 4, tile - 4)), Color(c.lightened(0.12), 0.6), false, 1.0)
 				for corner in [Vector2(8, 8), Vector2(tile - 8, 8), Vector2(8, tile - 8), Vector2(tile - 8, tile - 8)]:
-					ci.draw_circle(cell + corner, 2.0, Color(c.lightened(0.25), 0.7))
+					sb.draw_circle(cell + corner, 2.0, Color(c.lightened(0.25), 0.7))
 				if int(d["seed"]) % 4 == 0:
 					for k in 5:
 						var a := cell + Vector2(10 + k * 16, tile - 18)
-						ci.draw_colored_polygon(PackedVector2Array([a, a + Vector2(8, 0), a + Vector2(16, 10), a + Vector2(8, 10)]), Color(0.85, 0.65, 0.1, 0.18))
+						sb.draw_colored_polygon(PackedVector2Array([a, a + Vector2(8, 0), a + Vector2(16, 10), a + Vector2(8, 10)]), Color(0.85, 0.65, 0.1, 0.18))
 			"alcantarillas":
 				if int(d["seed"]) % 3 == 0:   # rejilla
 					var g := Rect2(p - Vector2(22, 14), Vector2(44, 28))
-					ci.draw_rect(g, Color(0, 0, 0, 0.35))
+					sb.draw_rect(g, Color(0, 0, 0, 0.35))
 					for k in 6:
-						ci.draw_line(g.position + Vector2(4 + k * 7, 2), g.position + Vector2(4 + k * 7, 26), Color(c.lightened(0.2), 0.8), 2.0)
+						sb.draw_line(g.position + Vector2(4 + k * 7, 2), g.position + Vector2(4 + k * 7, 26), Color(c.lightened(0.2), 0.8), 2.0)
 				else:   # charco de datos
-					ci.draw_set_transform(p, d["angle"], Vector2(1.0, 0.45))
-					ci.draw_circle(Vector2.ZERO, sz * 0.5, Color(0.2, 0.55, 0.6, 0.18))
-					ci.draw_arc(Vector2.ZERO, sz * 0.5, 0.0, TAU, 24, Color(0.4, 0.8, 0.85, 0.15), 2.0)
-					ci.draw_set_transform(Vector2.ZERO)
+					sb.draw_set_transform(p, d["angle"], Vector2(1.0, 0.45))
+					sb.draw_circle(Vector2.ZERO, sz * 0.5, Color(0.2, 0.55, 0.6, 0.18))
+					sb.draw_arc(Vector2.ZERO, sz * 0.5, 0.0, TAU, 24, Color(0.4, 0.8, 0.85, 0.15), 2.0)
+					sb.draw_set_transform(Vector2.ZERO)
 			"fosa":
 				# Restos de procesos: etiquetas <defunct> tiradas por el suelo.
-				ci.draw_set_transform(p, d["angle"] * 0.3, Vector2.ONE)
-				ci.draw_rect(Rect2(-30, -9, 60, 16), Color(c, 0.9))
-				ci.draw_string(ThemeDB.fallback_font, Vector2(-27, 4), "<defunct>" if int(d["seed"]) % 2 == 0 else "PID %d" % (int(d["seed"]) % 9000 + 100),
+				sb.draw_set_transform(p, d["angle"] * 0.3, Vector2.ONE)
+				sb.draw_rect(Rect2(-30, -9, 60, 16), Color(c, 0.9))
+				sb.flush(); ci.draw_string(ThemeDB.fallback_font, Vector2(-27, 4), "<defunct>" if int(d["seed"]) % 2 == 0 else "PID %d" % (int(d["seed"]) % 9000 + 100),
 					HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.75, 0.65, 0.5, 0.35))
-				ci.draw_set_transform(Vector2.ZERO)
+				sb.draw_set_transform(Vector2.ZERO)
 			"grieta":
 				# Grietas en zigzag.
 				var pts := PackedVector2Array([p])
 				var dir := Vector2.from_angle(d["angle"])
 				for k in 5:
 					pts.append(pts[-1] + dir.rotated((0.6 if k % 2 == 0 else -0.6)) * sz * 0.25)
-				ci.draw_polyline(pts, Color(0, 0, 0, 0.55), 3.0, true)
-				ci.draw_polyline(pts, Color(0.55, 0.35, 0.9, 0.12), 1.0, true)
+				sb.draw_polyline(pts, Color(0, 0, 0, 0.55), 3.0, true)
+				sb.draw_polyline(pts, Color(0.55, 0.35, 0.9, 0.12), 1.0, true)
 			"bus":
 				# Carriles de datos con flechas.
 				var dir := Vector2.from_angle(snappedf(d["angle"], PI / 2.0))
-				ci.draw_line(p, p + dir * sz * 1.5, Color(0.3, 0.55, 1.0, 0.18), 3.0)
+				sb.draw_line(p, p + dir * sz * 1.5, Color(0.3, 0.55, 1.0, 0.18), 3.0)
 				for k in 3:
 					var a := p + dir * (sz * 0.3 + k * sz * 0.4)
-					ci.draw_colored_polygon(PackedVector2Array([a + dir * 8.0, a + dir.orthogonal() * 5.0, a - dir.orthogonal() * 5.0]), Color(0.4, 0.7, 1.0, 0.22))
+					sb.draw_colored_polygon(PackedVector2Array([a + dir * 8.0, a + dir.orthogonal() * 5.0, a - dir.orthogonal() * 5.0]), Color(0.4, 0.7, 1.0, 0.22))
 			"anillo":
 				# Pistas de circuito con soldaduras doradas.
 				var a := p
 				var b := a + Vector2(sz, 0).rotated(snappedf(d["angle"], PI / 4.0))
 				var m := b + Vector2(sz * 0.5, 0).rotated(snappedf(d["angle"], PI / 2.0))
-				ci.draw_polyline(PackedVector2Array([a, b, m]), Color(0.85, 0.55, 0.2, 0.22), 3.0, true)
-				ci.draw_circle(a, 4.0, Color(0.95, 0.75, 0.3, 0.3))
-				ci.draw_circle(m, 4.0, Color(0.95, 0.75, 0.3, 0.3))
+				sb.draw_polyline(PackedVector2Array([a, b, m]), Color(0.85, 0.55, 0.2, 0.22), 3.0, true)
+				sb.draw_circle(a, 4.0, Color(0.95, 0.75, 0.3, 0.3))
+				sb.draw_circle(m, 4.0, Color(0.95, 0.75, 0.3, 0.3))
 			"frio":
 				# Escarcha: cristales de seis puntas.
 				for k in 3:
 					var dir := Vector2.from_angle(d["angle"] + k * PI / 3.0)
-					ci.draw_line(p - dir * sz * 0.35, p + dir * sz * 0.35, Color(0.75, 0.9, 1.0, 0.16), 2.0)
+					sb.draw_line(p - dir * sz * 0.35, p + dir * sz * 0.35, Color(0.75, 0.9, 1.0, 0.16), 2.0)
 			"silicio":
 				# Oblea: dados de silicio en cuadrícula con pistas doradas.
 				var tile := 72.0
 				var cell := (p / tile).floor() * tile
-				ci.draw_rect(Rect2(cell + Vector2(3, 3), Vector2(tile - 6, tile - 6)), Color(c, 0.6), false, 1.0)
+				sb.draw_rect(Rect2(cell + Vector2(3, 3), Vector2(tile - 6, tile - 6)), Color(c, 0.6), false, 1.0)
 				if int(d["seed"]) % 3 == 0:
-					ci.draw_line(cell + Vector2(8, tile * 0.5), cell + Vector2(tile - 8, tile * 0.5), Color(0.85, 0.65, 0.25, 0.22), 2.0)
-					ci.draw_circle(cell + Vector2(tile - 8, tile * 0.5), 3.0, Color(0.95, 0.75, 0.3, 0.3))
+					sb.draw_line(cell + Vector2(8, tile * 0.5), cell + Vector2(tile - 8, tile * 0.5), Color(0.85, 0.65, 0.25, 0.22), 2.0)
+					sb.draw_circle(cell + Vector2(tile - 8, tile * 0.5), 3.0, Color(0.95, 0.75, 0.3, 0.3))
 			"bios":
 				# Pantalla de configuración del BIOS: renglones de texto y cuadrícula.
 				var tile := 64.0
 				var cell := (p / tile).floor() * tile
-				ci.draw_rect(Rect2(cell, Vector2(tile, tile)), Color(c, 0.5), false, 1.0)
+				sb.draw_rect(Rect2(cell, Vector2(tile, tile)), Color(c, 0.5), false, 1.0)
 				var words := ["Boot Order", "Secure Boot [ON]", "SATA Mode", "CPU Ratio", "F10: Save", "Fan: Auto"]
-				ci.draw_string(ThemeDB.fallback_font, cell + Vector2(6, 20), words[int(d["seed"]) % words.size()],
+				sb.flush(); ci.draw_string(ThemeDB.fallback_font, cell + Vector2(6, 20), words[int(d["seed"]) % words.size()],
 					HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.85, 0.9, 1.0, 0.16))
 			"setup":
 				# Setup de la BIOS: opciones con su valor; la seleccionada, en amarillo.
@@ -1597,35 +1728,36 @@ func _draw_decals(ci: CanvasItem, c: Color) -> void:
 					"CPU Cache  [Enabled]", "Password  [admin]"]
 				var picked := int(d["seed"]) % 5 == 0
 				if picked:
-					ci.draw_rect(Rect2(cell + Vector2(2, 8), Vector2(tile * 2.2, 16)), Color(0.9, 0.85, 0.2, 0.12))
-				ci.draw_string(ThemeDB.fallback_font, cell + Vector2(6, 20), opts[int(d["seed"]) % opts.size()],
+					sb.draw_rect(Rect2(cell + Vector2(2, 8), Vector2(tile * 2.2, 16)), Color(0.9, 0.85, 0.2, 0.12))
+				sb.flush(); ci.draw_string(ThemeDB.fallback_font, cell + Vector2(6, 20), opts[int(d["seed"]) % opts.size()],
 					HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.95, 0.4, 0.22) if picked else Color(0.85, 0.9, 1.0, 0.16))
 			"vga16":
 				# Modo VGA de 16 colores: bloques de píxeles gordos de la paleta EGA.
 				var ega := [Color("0000aa"), Color("00aa00"), Color("00aaaa"), Color("aa0000"), Color("aa00aa"), Color("aa5500"), Color("5555ff"), Color("55ffff")]
 				var b := sz * 0.25
 				for k in 3:
-					ci.draw_rect(Rect2(p + Vector2((k - 1) * b, (k % 2) * b), Vector2(b, b)), Color(ega[(int(d["seed"]) + k) % ega.size()], 0.18))
+					sb.draw_rect(Rect2(p + Vector2((k - 1) * b, (k % 2) * b), Vector2(b, b)), Color(ega[(int(d["seed"]) + k) % ega.size()], 0.18))
 			"rom":
 				# Cristales de la ROM: rombos de solo lectura.
 				var s := sz * 0.35
-				ci.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s), p + Vector2(s * 0.6, 0), p + Vector2(0, s), p + Vector2(-s * 0.6, 0)]), Color(c, 0.75))
-				ci.draw_line(p + Vector2(0, -s), p + Vector2(0, s), Color(0.7, 0.55, 1.0, 0.18), 1.0)
+				sb.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s), p + Vector2(s * 0.6, 0), p + Vector2(0, s), p + Vector2(-s * 0.6, 0)]), Color(c, 0.75))
+				sb.draw_line(p + Vector2(0, -s), p + Vector2(0, s), Color(0.7, 0.55, 1.0, 0.18), 1.0)
 			"flash":
 				# Celdas de memoria flash: barras de progreso a medio escribir.
 				var w := sz * 0.9
-				ci.draw_rect(Rect2(p - Vector2(w / 2.0, 4), Vector2(w, 8)), Color(c, 0.9))
-				ci.draw_rect(Rect2(p - Vector2(w / 2.0, 4), Vector2(w * (0.3 + 0.69 * fmod(d["seed"] * 0.37, 1.0)), 8)), Color(0.9, 0.3, 0.25, 0.25))
+				sb.draw_rect(Rect2(p - Vector2(w / 2.0, 4), Vector2(w, 8)), Color(c, 0.9))
+				sb.draw_rect(Rect2(p - Vector2(w / 2.0, 4), Vector2(w * (0.3 + 0.69 * fmod(d["seed"] * 0.37, 1.0)), 8)), Color(0.9, 0.3, 0.25, 0.25))
 			"ruins":
 				# Baldosas rotas.
-				ci.draw_set_transform(p, d["angle"] * 0.2, Vector2.ONE)
-				ci.draw_rect(Rect2(-sz * 0.4, -sz * 0.3, sz * 0.8, sz * 0.6), Color(c, 0.85))
-				ci.draw_line(Vector2(-sz * 0.3, -sz * 0.3), Vector2(sz * 0.1, sz * 0.3), Color(0, 0, 0, 0.35), 2.0)
-				ci.draw_set_transform(Vector2.ZERO)
+				sb.draw_set_transform(p, d["angle"] * 0.2, Vector2.ONE)
+				sb.draw_rect(Rect2(-sz * 0.4, -sz * 0.3, sz * 0.8, sz * 0.6), Color(c, 0.85))
+				sb.draw_line(Vector2(-sz * 0.3, -sz * 0.3), Vector2(sz * 0.1, sz * 0.3), Color(0, 0, 0, 0.35), 2.0)
+				sb.draw_set_transform(Vector2.ZERO)
 			_:
-				ci.draw_set_transform(p, d["angle"], Vector2(1.0, 0.6))
-				ci.draw_circle(Vector2.ZERO, sz * 0.4, Color(c, 0.7))
-				ci.draw_set_transform(Vector2.ZERO)
+				sb.draw_set_transform(p, d["angle"], Vector2(1.0, 0.6))
+				sb.draw_circle(Vector2.ZERO, sz * 0.4, Color(c, 0.7))
+				sb.draw_set_transform(Vector2.ZERO)
+	sb.flush()
 
 
 ## LEDs de los racks del borde (para Weather, T100): unos pocos por rack, en su frontal.
@@ -1644,6 +1776,7 @@ func rack_led_points() -> Array[Vector2]:
 
 ## Banda del borde: lo que hay fuera del camino según el estilo de la zona.
 func _draw_edge_band(ci: CanvasItem, s: Dictionary) -> void:
+	var sb := _ShapeBatch.new(ci)   # (T278) todas las formas, en una malla
 	var kind: String = s["edge"]
 	if kind == "" or (walk_polygon.size() < 3 and _boundary.is_empty()):
 		return
@@ -1659,14 +1792,14 @@ func _draw_edge_band(ci: CanvasItem, s: Dictionary) -> void:
 			"thicket":   # maleza y árboles de cables
 				for j in 3:
 					var q := p + out * (14.0 + j * 26.0) * k + side * ((sd >> j) % 30 - 15)
-					ci.draw_circle(q, (22.0 - j * 3.0) * k, Color("18301a").lerp(Color("0f1f10"), j / 3.0))
-					ci.draw_circle(q + Vector2(-5, -6), (10.0 - j * 2.0) * k, Color("24452a"))
+					sb.draw_circle(q, (22.0 - j * 3.0) * k, Color("18301a").lerp(Color("0f1f10"), j / 3.0))
+					sb.draw_circle(q + Vector2(-5, -6), (10.0 - j * 2.0) * k, Color("24452a"))
 				if sd % 4 == 0:
 					var q := p + out * 50.0 * k
-					ci.draw_line(q + Vector2(0, 10), q - Vector2(0, 34), Color("2a2a30"), 5.0)
+					sb.draw_line(q + Vector2(0, 10), q - Vector2(0, 34), Color("2a2a30"), 5.0)
 					for j in 4:
 						var tip := q - Vector2(0, 30) + Vector2.from_angle(-PI / 2.0 + (j - 1.5) * 0.6) * 22.0
-						ci.draw_line(q - Vector2(0, 26), tip, [Color("c84b4b"), Color("4b8bd6"), Color("5cb85c"), Color("d9a441")][j], 2.0, true)
+						sb.draw_line(q - Vector2(0, 26), tip, [Color("c84b4b"), Color("4b8bd6"), Color("5cb85c"), Color("d9a441")][j], 2.0, true)
 			"cliff":     # acantilado: rocas cada vez más altas hacia fuera
 				for j in 3:
 					var q := p + out * (18.0 + j * 30.0) * k + side * ((sd >> (j * 2)) % 24 - 12)
@@ -1675,50 +1808,52 @@ func _draw_edge_band(ci: CanvasItem, s: Dictionary) -> void:
 					for a in 7:
 						var rr := r * (0.75 + 0.25 * sin(sd + a * 1.9 + j))
 						pts.append(q + Vector2.from_angle(TAU * a / 7.0) * Vector2(rr, rr * 0.8))
-					ci.draw_colored_polygon(pts, Color("4a4238").darkened(j * 0.12))
-					ci.draw_circle(q + Vector2(-r * 0.3, -r * 0.35), r * 0.25, Color("6a6052").darkened(j * 0.1))
+					sb.draw_colored_polygon(pts, Color("4a4238").darkened(j * 0.12))
+					sb.draw_circle(q + Vector2(-r * 0.3, -r * 0.35), r * 0.25, Color("6a6052").darkened(j * 0.1))
 			"water":     # agua turbia con juncos
-				ci.draw_circle(p + out * 40.0 * k, 46.0 * k, Color("13222c"))
+				sb.draw_circle(p + out * 40.0 * k, 46.0 * k, Color("13222c"))
 				if sd % 3 == 0:
 					for j in 3:
 						var q := p + out * 6.0 + side * (j * 7.0 - 7.0)
-						ci.draw_line(q, q + Vector2(j - 1, -22.0 - j * 4.0), Color("3a5a2a"), 2.0)
-				ci.draw_arc(p + out * 50.0 * k, 16.0 * k, PI * 1.1, PI * 1.9, 8, Color(0.5, 0.7, 0.8, 0.18), 1.5)
+						sb.draw_line(q, q + Vector2(j - 1, -22.0 - j * 4.0), Color("3a5a2a"), 2.0)
+				sb.draw_arc(p + out * 50.0 * k, 16.0 * k, PI * 1.1, PI * 1.9, 8, Color(0.5, 0.7, 0.8, 0.18), 1.5)
 			"wall":      # muro de bloques de piedra
 				for j in 3:
 					var q := p + out * (10.0 + j * 24.0)
 					var box := Rect2(q - Vector2(22, 12), Vector2(44, 24))
-					ci.draw_rect(box, Color("2a2730").darkened(j * 0.15))
-					ci.draw_rect(box, Color("17151b"), false, 2.0)
+					sb.draw_rect(box, Color("2a2730").darkened(j * 0.15))
+					sb.draw_rect(box, Color("17151b"), false, 2.0)
 				if sd % 5 == 0:
-					ci.draw_string(font, p + out * 24.0 + Vector2(-14, 4), "// RIP", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("4a4652"))
+					sb.flush(); ci.draw_string(font, p + out * 24.0 + Vector2(-14, 4), "// RIP", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("4a4652"))
 			"racks":     # pared de racks
 				var q := p + out * 30.0
 				var box := Rect2(q - Vector2(18, 26), Vector2(36, 52))
-				ci.draw_rect(box, Color("1c1f26"))
-				ci.draw_rect(box, Color("343944"), false, 2.0)
+				sb.draw_rect(box, Color("1c1f26"))
+				sb.draw_rect(box, Color("343944"), false, 2.0)
 				for j in 4:
-					ci.draw_line(box.position + Vector2(3, 8 + j * 11), box.position + Vector2(33, 8 + j * 11), Color("2a2e36"), 1.0)
-				ci.draw_rect(Rect2(q + out * 30.0 - Vector2(24, 24), Vector2(48, 48)), Color("0c0e12"))
+					sb.draw_line(box.position + Vector2(3, 8 + j * 11), box.position + Vector2(33, 8 + j * 11), Color("2a2e36"), 1.0)
+				sb.draw_rect(Rect2(q + out * 30.0 - Vector2(24, 24), Vector2(48, 48)), Color("0c0e12"))
 			"void":      # el vacío del sandbox: binario y rejilla
-				ci.draw_line(p, p + out * 120.0, Color(0.2, 0.5, 0.8, 0.12), 1.0)
+				sb.draw_line(p, p + out * 120.0, Color(0.2, 0.5, 0.8, 0.12), 1.0)
 				for j in 3:
 					var q := p + out * (22.0 + j * 30.0) + side * ((sd >> j) % 20 - 10)
-					ci.draw_string(font, q, "1" if (sd >> (j + 3)) % 2 == 0 else "0", HORIZONTAL_ALIGNMENT_CENTER, -1, 14,
+					sb.flush(); ci.draw_string(font, q, "1" if (sd >> (j + 3)) % 2 == 0 else "0", HORIZONTAL_ALIGNMENT_CENTER, -1, 14,
 						Color(0.3, 0.6, 1.0, 0.35 - j * 0.09))
 			"lava":      # datos corruptos al rojo
-				ci.draw_circle(p + out * 34.0 * k, 40.0 * k, Color("5a1010"))
-				ci.draw_circle(p + out * 40.0 * k, 24.0 * k, Color("8a2010"))
+				sb.draw_circle(p + out * 34.0 * k, 40.0 * k, Color("5a1010"))
+				sb.draw_circle(p + out * 40.0 * k, 24.0 * k, Color("8a2010"))
 				if sd % 3 == 0:
-					ci.draw_string(font, p + out * 40.0 + Vector2(-10, 4), "0x%X" % (sd % 256), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("ffb070"))
+					sb.flush(); ci.draw_string(font, p + out * 40.0 + Vector2(-10, 4), "0x%X" % (sd % 256), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("ffb070"))
 	# Línea de orilla: separa el suelo del borde.
 	if layout:
 		for seg in _boundary:
-			ci.draw_line(seg["a"], seg["b"], ground.lightened(0.18), 3.0)
+			sb.draw_line(seg["a"], seg["b"], ground.lightened(0.18), 3.0)
+		sb.flush()
 		return
 	var closed := walk_polygon.duplicate()
 	closed.append(walk_polygon[0])
-	ci.draw_polyline(closed, ground.lightened(0.18), 3.0, true)
+	sb.draw_polyline(closed, ground.lightened(0.18), 3.0, true)
+	sb.flush()
 
 
 ## Parte estática de un accidente del terreno.
@@ -1785,7 +1920,7 @@ static func _blob_points(o: Dictionary, scale: float, offset := Vector2.ZERO) ->
 
 # --- Dibujo animado (cada frame) ---
 
-func _draw() -> void:
+func _draw__body() -> void:
 	# Solo lo que cae en cámara (las zonas grandes tienen cientos de obstáculos).
 	var view := _camera_rect().grow(DRAW_MARGIN)
 	_see_through.clear()   # quién se transparenta tras lo alto (T124): tú y los élites a la vista
@@ -1796,7 +1931,6 @@ func _draw() -> void:
 		for i in em.positions.size():
 			if em.rarities[i] >= Rarity.Enemy.ELITE and view.has_point(em.positions[i]):
 				_see_through.append(em.positions[i])
-	_draw_stains(view)
 	for o in obstacles:
 		if not view.grow(float(o.get("visual", 0.0))).has_point(o["pos"]):   # accidentes: hasta 160 px de radio
 			continue
@@ -2062,36 +2196,38 @@ func add_stain(pos: Vector2, material: String) -> void:
 	stains.append({"pos": pos, "kind": STAIN_KINDS.get(material, "goo"), "seed": Sim.fx.randi() % 10007, "size": Sim.fx.randf_range(0.7, 1.3)})
 	if stains.size() > STAIN_MAX:
 		stains.pop_front()
+	if _stain_layer:
+		_stain_layer.queue_redraw()
 
 
-func _draw_stains(view: Rect2) -> void:
+func _draw_stains() -> void:
+	var sb := _ShapeBatch.new(_stain_layer)   # (T278) las manchas se acumulan con las bajas: todas en una malla
 	for st in stains:
 		var p: Vector2 = st["pos"]
-		if not view.has_point(p):
-			continue
 		var k := float(st["size"])
 		var sd := int(st["seed"])
 		match String(st["kind"]):
 			"oil":
-				draw_set_transform(p, float(sd % 6), Vector2(1.0, 0.5))
-				draw_circle(Vector2.ZERO, 22.0 * k, Color(0.04, 0.04, 0.06, 0.55))
-				draw_circle(Vector2(5, -3), 9.0 * k, Color(0.25, 0.15, 0.4, 0.25))   # irisado
-				draw_set_transform(Vector2.ZERO)
+				sb.draw_set_transform(p, float(sd % 6), Vector2(1.0, 0.5))
+				sb.draw_circle(Vector2.ZERO, 22.0 * k, Color(0.04, 0.04, 0.06, 0.55))
+				sb.draw_circle(Vector2(5, -3), 9.0 * k, Color(0.25, 0.15, 0.4, 0.25))   # irisado
+				sb.draw_set_transform(Vector2.ZERO)
 			"goo":
-				draw_set_transform(p, float(sd % 6), Vector2(1.0, 0.55))
-				draw_circle(Vector2.ZERO, 18.0 * k, Color(0.28, 0.05, 0.08, 0.45))
+				sb.draw_set_transform(p, float(sd % 6), Vector2(1.0, 0.55))
+				sb.draw_circle(Vector2.ZERO, 18.0 * k, Color(0.28, 0.05, 0.08, 0.45))
 				for j in 3:
-					draw_circle(Vector2.from_angle(sd + j * 2.1) * 20.0 * k, 5.0 * k, Color(0.3, 0.06, 0.1, 0.4))
-				draw_set_transform(Vector2.ZERO)
+					sb.draw_circle(Vector2.from_angle(sd + j * 2.1) * 20.0 * k, 5.0 * k, Color(0.3, 0.06, 0.1, 0.4))
+				sb.draw_set_transform(Vector2.ZERO)
 			"glitch":
 				for j in 5:
 					var q := p + Vector2((sd >> j) % 30 - 15, (sd >> (j + 2)) % 16 - 8) * k
-					draw_rect(Rect2(q.snapped(Vector2(4, 4)), Vector2(6, 4) * k), Color(0.2, 0.8, 1.0, 0.25) if j % 2 == 0 else Color(1.0, 0.2, 0.8, 0.2))
+					sb.draw_rect(Rect2(q.snapped(Vector2(4, 4)), Vector2(6, 4) * k), Color(0.2, 0.8, 1.0, 0.25) if j % 2 == 0 else Color(1.0, 0.2, 0.8, 0.2))
 			_:
 				for j in 4:
 					var a := float(sd + j * 1.7)
 					var q := p + Vector2.from_angle(a) * 12.0 * k
-					draw_colored_polygon(PackedVector2Array([q, q + Vector2.from_angle(a + 0.5) * 7.0, q + Vector2.from_angle(a - 0.4) * 9.0]), Color(0.7, 0.85, 1.0, 0.35))
+					sb.draw_colored_polygon(PackedVector2Array([q, q + Vector2.from_angle(a + 0.5) * 7.0, q + Vector2.from_angle(a - 0.4) * 9.0]), Color(0.7, 0.85, 1.0, 0.35))
+	sb.flush()
 
 
 ## ¿Tapa este sprite (`sprite_rect`, con su base en `base`) a alguien que está detrás?
@@ -2705,3 +2841,23 @@ func _draw_npcs(ci: CanvasItem) -> void:
 			var bounce := sin(_time * 4.0) * 3.0
 			ci.draw_string_outline(font, pos + Vector2(-10.0, NPC_MARK_Y + bounce), mark, HORIZONTAL_ALIGNMENT_CENTER, 20.0, 22, 5, Color.BLACK)
 			ci.draw_string(font, pos + Vector2(-10.0, NPC_MARK_Y + bounce), mark, HORIZONTAL_ALIGNMENT_CENTER, 20.0, 22, mark_color)
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"zone._process", prof_t)
+
+
+func _physics_process(_delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_physics_process__body(_delta)
+	Prof.add(&"zone._physics_process", prof_t)
+
+
+func _draw() -> void:
+	var prof_t := Time.get_ticks_usec()
+	_draw__body()
+	Prof.add(&"zone._draw", prof_t)

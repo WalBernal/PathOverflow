@@ -106,7 +106,7 @@ func setup(p_quests: QuestLog) -> void:
 	_refresh()
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	if _flash.is_empty():
 		return
 	for id in _flash.keys():
@@ -215,3 +215,11 @@ static func room(rect: Rect2, obstacles: Array) -> float:
 		if o.position.x < rect.end.x and o.end.x > rect.position.x and o.end.y > rect.position.y:
 			limit = minf(limit, o.position.y)
 	return maxf(0.0, limit - rect.position.y - 10.0) if limit != INF else INF
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"quest_tracker._process", prof_t)

@@ -90,3 +90,49 @@ En el banco del PC (perfil de celular), al terminar la fase 59:
 El margen es a propósito: un teléfono de gama media tiene un procesador entre tres y cinco veces más lento por hilo que
 este portátil, así que 9 ms aquí son unos 30-45 ms allí. **La meta en el teléfono del usuario se fija cuando llegue su
 primer informe**; hasta entonces estas cifras son una suposición razonable, no una medida.
+
+## Tras T278 (12-11-2026): el reparto por función y lo que se arregló
+
+La primera lectura estaba equivocada en parte: apagar piezas enteras no decía **qué función** gastaba, y el ruido tapaba
+lo demás. T278 añadió un cronómetro por función (`Prof`, `scripts/core/prof.gd`): el `_process`, el `_physics_process` y el
+`_draw` de 27 piezas del mundo y de la interfaz van envueltos, y la prueba escribe la tabla «Reparto por función» (también
+en el informe del teléfono). El monitor de «física» de Godot no es de fiar aquí (decía 13 ms donde las funciones medidas
+sumaban 2).
+
+Lo que salió y se arregló:
+
+| Causa | Coste (60 enemigos) | Arreglo |
+|---|---|---|
+| **Números de daño**: cada cifra pedía la letra a su tamaño del momento, que cambia en cada fotograma del salto; el motor rasterizaba letra y contorno para cada tamaño | 4,2 ms (6,4 con 150) | Una sola medida de letra, escalada con la transformación: 0,2 ms |
+| **`GameSettings.get_value` abría y analizaba `settings.cfg` del disco en cada llamada**, y `Touch.shown()` lo pregunta decenas de veces por fotograma | ~1,5 ms repartidos (`game_ui._process` 1,0; `hud._process` 0,36…) y tirones | El archivo se lee una vez y se guarda en memoria: `game_ui._process` 0,14 |
+| **Suelo, bordes y marcas**: un polígono, un círculo o una línea por pieza, cada uno una llamada de dibujo | 3.300 llamadas | Mallas: el suelo, las variantes de baldosa, la banda del borde, las marcas y la orilla se juntan (473 llamadas con la zona vacía) |
+| **Manchas del suelo**: se redibujaban todas en cada fotograma y se acumulan con las bajas (era la «deriva») | +4 ms tras dos minutos | Capa propia que solo se redibuja cuando cae un enemigo: deriva −0,1 ms |
+
+| Tramo | Antes (6.2.0) | Después de T278 | Meta de la fase |
+|---|---|---|---|
+| 0 enemigos | 9,5 ms · 106 fps · 3.764 llamadas | **4,4 ms · 228 fps · 532 llamadas** | ≤ 4 ms |
+| 30 enemigos | 18,6 ms · 54 fps | **7,8 ms · 128 fps** | |
+| 60 enemigos | 22,8 ms · 44 fps | **11,7 ms · 85 fps** | ≤ 9 ms |
+| 100 enemigos | 28,4 ms · 35 fps | **14,2 ms · 71 fps** | ≤ 12 ms |
+| 150 enemigos | 35,5 ms · 28 fps | **19,2 ms · 52 fps** | |
+| Peor fotograma con 60 | 65 ms | **27 ms** | < 30 ms |
+| 1 % más lento con 60 | 19 fps | **51 fps** | |
+| Fotogramas de más de 50 ms en la prueba | 60 | **0** | 0 |
+| Deriva tras dos minutos | +3,5 ms | **−0,1 ms** | < 1 ms |
+
+Reparto que queda (ms por fotograma, lo que más pesa):
+
+| Función | 0 | 30 | 60 | 100 | 150 enemigos |
+|---|---|---|---|---|---|
+| `enemy_manager._draw` (barras, estados, avisos, nombres) | 0,0 | 1,4 | 1,7 | 2,7 | 3,9 |
+| `enemy_manager._physics_process` (su simulación) | 0,0 | 0,3 | 0,7 | 1,5 | 3,0 |
+| `hud._draw` | 0,4 | 0,5 | 0,7 | 0,7 | 0,7 |
+| `zone._draw` | 0,45 | 0,5 | 0,5 | 0,6 | 0,6 |
+| `enemy_manager._process` (cuerpos al MultiMesh) | 0,0 | 0,2 | 0,3 | 0,4 | 0,6 |
+| `weather._draw`, `minimap._draw`, `impact_fx._draw`, `loot_manager._draw` | 0,4 | 0,7 | 0,9 | 1,3 | 1,5 |
+| **Suma de lo medido** | 2,0 | 4,3 | 7,2 | 9,2 | 13,4 |
+| Dibujo del motor (CPU + GPU) | 0,8 | 1,8 | 2,7 | 3,3 | 3,8 |
+| **Sin medir** (señales, botín al morir, sonido, lo que no está envuelto) | 1,6 | 1,7 | 1,8 | 1,7 | 2,0 |
+
+Lo siguiente, por orden: el dibujo de `EnemyManager` (crece con los enemigos), su simulación, y el HUD. Nada de esto se ha
+medido en un teléfono: allí el filtro de píxeles y las luces (dos pasadas a pantalla completa) siguen siendo la incógnita.

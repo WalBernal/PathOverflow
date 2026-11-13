@@ -84,7 +84,7 @@ func _on_roster_changed() -> void:
 		peers_changed.emit()
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	_clock += delta
 	if session == null or not session.active() or _local.is_empty():
 		return
@@ -336,3 +336,11 @@ static func interpolate(samples: Array, when: float) -> Dictionary:
 				out["weapon"] = b["weapon"]
 			return out
 	return (samples[-1] as Dictionary).duplicate()
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"net_presence._process", prof_t)

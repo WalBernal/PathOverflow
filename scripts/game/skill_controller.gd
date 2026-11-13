@@ -1235,7 +1235,7 @@ func _update_ascendancy_procs(delta: float) -> void:
 	_proc("static", pos, PULSE_RADIUS, Color("8ad8ff"), {"duration": 0.5})
 
 
-func _physics_process(delta: float) -> void:
+func _physics_process__body(delta: float) -> void:
 	for i in cooldowns.size():
 		cooldowns[i] = maxf(0.0, cooldowns[i] - delta)
 	_mana_warning_cooldown = maxf(0.0, _mana_warning_cooldown - delta)
@@ -3412,7 +3412,7 @@ func _update_effects(delta: float) -> void:
 	_effects = still
 
 
-func _draw() -> void:
+func _draw__body() -> void:
 	for trap in _traps:
 		var armed: bool = trap["armed_in"] <= 0.0
 		var blink := armed and (fmod(Time.get_ticks_msec() / 1000.0, 1.0) < 0.5 or not Accessibility.can_blink())
@@ -3970,3 +3970,17 @@ func _draw_clouds() -> void:
 			var phase := fmod(t * 0.8 + k / 6.0 + (int(c["seed"]) % 7) * 0.1, 1.0)
 			var q := p + Vector2.from_angle(k * 1.7 + int(c["seed"])) * r * 0.55 + Vector2(0, -phase * 14.0)
 			draw_circle(q, 3.0 + 2.0 * (1.0 - phase), Color(col.lightened(0.3), 0.6 * (1.0 - phase) * fade))
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _physics_process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_physics_process__body(delta)
+	Prof.add(&"skill_controller._physics_process", prof_t)
+
+
+func _draw() -> void:
+	var prof_t := Time.get_ticks_usec()
+	_draw__body()
+	Prof.add(&"skill_controller._draw", prof_t)

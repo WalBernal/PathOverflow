@@ -637,7 +637,7 @@ static func parse_beacon(text: String, address: String) -> Dictionary:
 		"max": MAX_PLAYERS, "address": address, "port": p}
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	if _relay != null and state == State.HOSTING and _relay.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
 		_relay_failed("relay")   # se cayó el repetidor (o no se llegó a él)
 	if _linger != null:
@@ -911,3 +911,11 @@ static func takeover_text(host_name: String) -> String:
 
 static func restored_text(same: bool, host_name: String) -> String:
 	return ("De vuelta en la partida de %s." if same else "%s sigue ahora como anfitrión: estás en su partida.") % host_name
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"net_session._process", prof_t)

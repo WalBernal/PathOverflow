@@ -24,7 +24,7 @@ func live_particles() -> int:
 	return total
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	_time += delta
 	for k in range(_live.size() - 1, -1, -1):
 		if _time >= float(_live[k]["until"]):
@@ -72,3 +72,11 @@ func spawn_burst(pos: Vector2, radius: float, color: Color) -> bool:
 	p.emitting = true
 	_live.append({"node": p, "amount": amount, "until": _time + LIFETIME + 0.2})
 	return true
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"big_fx._process", prof_t)

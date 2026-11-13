@@ -1858,7 +1858,7 @@ func _mirror_step(delta: float) -> void:
 	_flashes_fx.assign(_flashes_fx.filter(func(fx: Dictionary) -> bool: return fx["time"] < 0.25))
 
 
-func _physics_process(delta: float) -> void:
+func _physics_process__body(delta: float) -> void:
 	if frozen:
 		return
 	_clock += delta
@@ -2689,7 +2689,7 @@ static func visual_radius(radius: float) -> float:
 	return maxf(radius * SPRITE_SCALE, MIN_DRAW_SIZE * 0.5)
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	var n := positions.size()
 	if n > _multimesh.instance_count:
 		_multimesh.instance_count = maxi(n, _multimesh.instance_count * 2)
@@ -2806,7 +2806,7 @@ static func leaves_corpse(kill_type: String, material: String) -> bool:
 
 ## Telegrafiados, proyectiles enemigos, barras de vida (solo heridos o no
 ## normales), nombres de élites y únicos, aturdimientos y lanzamientos.
-func _draw() -> void:
+func _draw__body() -> void:
 	var t0 := Time.get_ticks_usec()
 	_draw_all()
 	last_draw_ms = (Time.get_ticks_usec() - t0) / 1000.0
@@ -3808,3 +3808,23 @@ func _random_name(rarity: Rarity.Enemy) -> String:
 		Rarity.Enemy.UNIQUE:
 			return Sim.pick(UNIQUE_NAMES)
 	return ""
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"enemy_manager._process", prof_t)
+
+
+func _physics_process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_physics_process__body(delta)
+	Prof.add(&"enemy_manager._physics_process", prof_t)
+
+
+func _draw() -> void:
+	var prof_t := Time.get_ticks_usec()
+	_draw__body()
+	Prof.add(&"enemy_manager._draw", prof_t)

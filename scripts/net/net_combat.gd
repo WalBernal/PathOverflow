@@ -402,7 +402,7 @@ func _on_enemy_killed(_rarity: int, _xp: int, _pos: Vector2, _type_id: String) -
 		_died.rpc_id(peer, id, source.last_kill_kind)
 
 
-func _physics_process(delta: float) -> void:
+func _physics_process__body(delta: float) -> void:
 	_clock += delta
 	_flush_outbox()
 	if source == null or not is_instance_valid(source) or session == null or not session.is_host():
@@ -934,3 +934,11 @@ static func _clean_marks(raw: Variant, what: String) -> Array[Dictionary]:
 
 static func _num(v: Variant, fallback: float, low: float, high: float) -> float:
 	return clampf(float(v), low, high) if (v is float or v is int) and is_finite(float(v)) else fallback
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _physics_process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_physics_process__body(delta)
+	Prof.add(&"net_combat._physics_process", prof_t)

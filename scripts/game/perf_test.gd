@@ -85,13 +85,38 @@ func _run() -> void:
 	_lines.append("")
 	_lines.append("Por tramos (enemigos alrededor del jugador, peleando):")
 	_lines.append(_header())
-	var secs := 8.0 if _bench else 6.0
+	var secs := (4.0 if OS.get_cmdline_user_args().has("corto") else 8.0) if _bench else 6.0
 	var base := {}
+	var stages := []
 	for n in ([0, 30, 60, 100, 150] if _bench else [0, 20, 40, 60, 100]):
 		var m := await _measure("%d enemigos" % n, n, secs)
 		if n == CROWD:
 			base = m
 		_lines.append(_row("%d enemigos" % n, m))
+		stages.append([n, m["prof"]])
+	_lines.append("")
+	_lines.append("Reparto por función (ms por fotograma; proceso, física y dibujo de cada pieza):")
+	var head := "%-34s" % ""
+	for s in stages:
+		head += "%8s" % ("%d en." % s[0])
+	_lines.append(head)
+	var keys: Array = (base.get("prof", {}) as Dictionary).keys()
+	keys.sort_custom(func(a: StringName, b: StringName) -> bool: return float(base["prof"][a]) > float(base["prof"][b]))
+	var totals := []
+	totals.resize(stages.size())
+	totals.fill(0.0)
+	for k in keys.size():
+		var line := "%-34s" % String(keys[k])
+		for si in stages.size():
+			var v := float((stages[si][1] as Dictionary).get(keys[k], 0.0))
+			totals[si] += v
+			line += "%8.2f" % v
+		if k < 18:
+			_lines.append(line)
+	var sum_line := "%-34s" % "suma de lo medido"
+	for x in totals:
+		sum_line += "%8.2f" % x
+	_lines.append(sum_line)
 	_lines.append("")
 	_lines.append("Con %d enemigos, apagando una parte cada vez (ms que se ahorran por fotograma):" % CROWD)
 	_lines.append(_header() + "   ahorro")
@@ -108,6 +133,7 @@ func _run() -> void:
 			(_world.skills as CanvasItem).visible = on
 			(_world.big_fx as CanvasItem).visible = on
 			(_world.enemies.impact as CanvasItem).visible = on],
+		["sin la capa fija del suelo", func(on: bool) -> void: (_world.zone.get("_ground_layer") as CanvasItem).visible = on],
 		["sin suelo, decorado ni clima", func(on: bool) -> void: (_world.zone as CanvasItem).visible = on],
 		["sin HUD", func(on: bool) -> void: (_world.ui as CanvasLayer).visible = on],
 		["sin simular enemigos", func(on: bool) -> void: (_world.enemies as Node).set_physics_process(on)],
@@ -177,6 +203,8 @@ func _measure(what: String, n: int, seconds: float) -> Dictionary:
 		_label.text = "Prueba de rendimiento · %s · %.0f fps" % [what, Engine.get_frames_per_second()]
 		if t < 0.0:
 			continue
+		if not Prof.on:
+			Prof.start()
 		times.append(dt * 1000.0)
 		if dt > 0.05:
 			_slow_frames += 1
@@ -188,6 +216,7 @@ func _measure(what: String, n: int, seconds: float) -> Dictionary:
 		sum["sim"] += enemies.last_simulation_ms
 		sum["draw"] += enemies.last_draw_ms
 		sum["seen"] += enemies.last_drawn_count
+	var prof := Prof.stop()
 	var frames := maxi(1, times.size())
 	times.sort()
 	var total := 0.0
@@ -200,6 +229,9 @@ func _measure(what: String, n: int, seconds: float) -> Dictionary:
 	var m := {"ms": total / frames, "fps": 1000.0 * frames / maxf(total, 0.001), "low": 1000.0 / maxf(slow_sum / slow, 0.001), "worst": times[frames - 1]}
 	for key in sum:
 		m[key] = float(sum[key]) / frames
+	for key in prof:   # ms por fotograma de cada función medida
+		prof[key] = float(prof[key]) / 1000.0 / frames
+	m["prof"] = prof
 	return m
 
 

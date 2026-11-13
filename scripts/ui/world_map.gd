@@ -107,7 +107,7 @@ func toggle() -> void:
 	queue_redraw()
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	_reveal_left -= delta
 	if _reveal_left <= 0.0:
 		_reveal_left = 0.25
@@ -223,7 +223,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _draw() -> void:
+func _draw__body() -> void:
 	if zone == null or player == null:
 		return
 	var fit := _fit()
@@ -331,3 +331,17 @@ func _draw() -> void:
 func _text(font: Font, pos: Vector2, text: String, width: float, font_size: int, color: Color) -> void:
 	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, 4, Color.BLACK)
 	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, color)
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"world_map._process", prof_t)
+
+
+func _draw() -> void:
+	var prof_t := Time.get_ticks_usec()
+	_draw__body()
+	Prof.add(&"world_map._draw", prof_t)

@@ -600,7 +600,7 @@ func _place(key: String, rect: Rect2) -> void:
 
 # --- Actualización ---
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	queue_redraw()
 	var setup := [Touch.layout, Touch.button_scale, Touch.left_handed, Touch.custom.hash()]
 	if Touch.shown() != touch_layout or setup != _touch_setup:
@@ -758,7 +758,7 @@ func _update_target(delta: float) -> void:
 
 # --- Dibujo ---
 
-func _draw() -> void:
+func _draw__body() -> void:
 	if player == null:
 		return
 	var font := get_theme_default_font()
@@ -1561,3 +1561,16 @@ func _pixel_string(_font: Font, pos: Vector2, text: String, color: Color) -> voi
 	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, 160.0, size, 5, Color(0, 0, 0, 0.9))
 	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, 160.0, size, color)
 
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"hud._process", prof_t)
+
+
+func _draw() -> void:
+	var prof_t := Time.get_ticks_usec()
+	_draw__body()
+	Prof.add(&"hud._draw", prof_t)

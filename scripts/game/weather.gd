@@ -88,7 +88,7 @@ func _view() -> Rect2:
 	return Rect2(inv * r.position, r.size / get_canvas_transform().get_scale()).grow(60.0)
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	_time += delta
 	var view := _view()
 	if _parts.is_empty() and kind != "":
@@ -169,7 +169,7 @@ func particle_count() -> int:
 	return _parts.size()
 
 
-func _draw() -> void:
+func _draw__body() -> void:
 	if kind == "data_rain":
 		var font := ThemeDB.fallback_font
 		for p in _parts:
@@ -205,3 +205,17 @@ func _draw() -> void:
 		draw_rect(Rect2((l["pos"] as Vector2) - Vector2(2, 1), Vector2(4, 3)), Color(c, 0.95 if on else 0.15))
 		if on:
 			draw_circle(l["pos"], 5.0, Color(c, 0.12))
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"weather._process", prof_t)
+
+
+func _draw() -> void:
+	var prof_t := Time.get_ticks_usec()
+	_draw__body()
+	Prof.add(&"weather._draw", prof_t)

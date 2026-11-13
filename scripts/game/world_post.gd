@@ -110,7 +110,7 @@ func set_style(style: String, extra_dark := 0.0) -> void:
 	_radius = float(g.get("radius", 500.0)) * (1.0 - extra_dark * 0.6)
 
 
-func _process(_delta: float) -> void:
+func _process__body(_delta: float) -> void:
 	if player == null or not is_instance_valid(player) or _light == null:
 		return
 	# Con stretch "canvas_items" la ventana puede ser más grande que la vista de 1600×900.
@@ -304,3 +304,11 @@ class _Pass extends Node2D:
 
 	func _process(_delta: float) -> void:
 		_cover.queue_redraw()
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(_delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(_delta)
+	Prof.add(&"world_post._process", prof_t)

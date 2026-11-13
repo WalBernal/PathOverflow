@@ -688,7 +688,7 @@ func _update_combat_music(delta: float) -> void:
 			ui.quest_tracker.in_combat = false
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	character.play_time += delta
 	_share_presence()
 	if zone:   # el NPC con el que hablas gesticula (T103)
@@ -1092,6 +1092,8 @@ func _restore_instance(saved: Dictionary) -> void:
 	loot.queue_redraw()
 	for st in saved.get("stains", []):   # las manchas del suelo (T124)
 		zone.stains.append((st as Dictionary).duplicate())
+	if zone.get("_stain_layer"):
+		(zone.get("_stain_layer") as CanvasItem).queue_redraw()   # su capa solo se redibuja al cambiar (T278)
 	if saved.has("events"):
 		zone.events.events.clear()
 		for e in saved["events"]:
@@ -2866,3 +2868,11 @@ func _give(item: Item) -> void:
 	else:
 		loot.drop_item(item, player.global_position + Vector2(0, 40))
 		ui.hud.flash("Inventario lleno: %s está en el suelo." % item.display_name())
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"world._process", prof_t)

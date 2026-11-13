@@ -184,7 +184,7 @@ func _draw_ground_icon(d: Dictionary, color: Color, filtered: bool) -> void:
 	ItemIcons.draw_item(self, Rect2(p - Vector2(ICON_SIZE, ICON_SIZE) / 2.0, Vector2(ICON_SIZE, ICON_SIZE)), item, Color(1, 1, 1, 0.55 if filtered else 1.0))
 
 
-func _draw() -> void:
+func _draw__body() -> void:
 	var font := ThemeDB.fallback_font
 	var ascent := font.get_ascent(Accessibility.world_size(FONT_SIZE))
 	for c in coins:
@@ -246,7 +246,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
-func _physics_process(delta: float) -> void:
+func _physics_process__body(delta: float) -> void:
 	_update_coins(delta)
 	var beams := false
 	for d in drops:
@@ -455,3 +455,17 @@ func _draw_coin(c: Dictionary, font: Font) -> void:
 		draw_circle(q, 4.5, Economy.COLOR)
 		draw_line(q + Vector2(-1.5, -2.5), q + Vector2(-1.5, 2.5), Economy.COLOR.darkened(0.45), 1.2)
 	draw_string(font, p + Vector2(-20, -14 - bob), "+%d" % c["amount"], HORIZONTAL_ALIGNMENT_CENTER, 40, 11, Economy.COLOR)
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _physics_process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_physics_process__body(delta)
+	Prof.add(&"loot_manager._physics_process", prof_t)
+
+
+func _draw() -> void:
+	var prof_t := Time.get_ticks_usec()
+	_draw__body()
+	Prof.add(&"loot_manager._draw", prof_t)

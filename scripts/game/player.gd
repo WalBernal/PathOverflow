@@ -625,7 +625,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				break
 
 
-func _physics_process(delta: float) -> void:
+func _physics_process__body(delta: float) -> void:
 	if not is_alive():
 		velocity = Vector2.ZERO
 		return
@@ -710,7 +710,7 @@ func _physics_process(delta: float) -> void:
 	_dust = _dust.filter(func(d: Dictionary) -> bool: return float(d["t"]) > 0.0)
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	_ensure_sprite()
 	_hurt_time = maxf(0.0, _hurt_time - delta)
 	_tick_anim(delta)
@@ -908,7 +908,7 @@ func _safe_mode_saves() -> bool:
 	return true
 
 
-func _draw() -> void:
+func _draw__body() -> void:
 	# Figura provisional con la apariencia elegida en el creador, hasta tener sprites.
 	# Esquiva: siluetas translúcidas por donde pasó y el "git stash" encima.
 	for g in _ghosts:
@@ -991,3 +991,23 @@ func _draw() -> void:
 				FxArt.drops(self, Vector2(0, -34), 22.0, tt, 0.3)
 			_:
 				FxArt.bubbles(self, Vector2(0, -44), 22.0, tt, 0.6, DOT_COLORS.get(kind, Color("6fd36b")))
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"player._process", prof_t)
+
+
+func _physics_process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_physics_process__body(delta)
+	Prof.add(&"player._physics_process", prof_t)
+
+
+func _draw() -> void:
+	var prof_t := Time.get_ticks_usec()
+	_draw__body()
+	Prof.add(&"player._draw", prof_t)

@@ -187,7 +187,7 @@ func release_all() -> void:
 	Touch.aim_dir = Vector2.ZERO
 
 
-func _process(_delta: float) -> void:
+func _process__body(_delta: float) -> void:
 	visible = Touch.shown()
 	Touch.ui_busy = blocked.call()
 	if not visible:
@@ -211,7 +211,7 @@ func _process(_delta: float) -> void:
 	_aim = aim
 
 
-func _draw() -> void:
+func _draw__body() -> void:
 	if _finger == -1 and Touch.stick_mode == "fijo" and not blocked.call():
 		# Fijo (T149): la base siempre a la vista, tenue, para saber dónde poner el pulgar.
 		var base := fixed_base()
@@ -316,3 +316,17 @@ func _world_to_local(p: Vector2) -> Vector2:
 ## De la pantalla a este control (la interfaz puede ir escalada).
 func _local(screen: Vector2) -> Vector2:
 	return get_global_transform_with_canvas().affine_inverse() * screen
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(_delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(_delta)
+	Prof.add(&"touch_controls._process", prof_t)
+
+
+func _draw() -> void:
+	var prof_t := Time.get_ticks_usec()
+	_draw__body()
+	Prof.add(&"touch_controls._draw", prof_t)

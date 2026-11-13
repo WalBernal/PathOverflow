@@ -35,7 +35,7 @@ func _ready() -> void:
 	_refresh()
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	_time += delta
 
 
@@ -107,3 +107,11 @@ static func console_line(text: String, color: Color, t: float) -> String:
 	text = text.replace("[", "\u0001").replace("]", "[rb]").replace("\u0001", "[lb]")   # corchetes literales
 	return "[color=#%s]%02d:%02d[/color] [color=#%s][lb]%s[rb][/color] [color=#%s]%s[/color]" % [
 		UiStyle.MUTED_HEX, s / 60, s % 60, lv_color, lv, color.to_html(false), text]
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"event_log._process", prof_t)

@@ -138,7 +138,7 @@ func shown() -> Dictionary:
 	return _shown
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	_hook()
 	for id in _bubbles.keys():
 		_bubbles[id]["t"] = float(_bubbles[id]["t"]) + delta
@@ -178,7 +178,7 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
-func _draw() -> void:
+func _draw__body() -> void:
 	var font := ThemeDB.fallback_font
 	for id in _shown:
 		var p: Dictionary = _shown[id]
@@ -243,3 +243,17 @@ static func label_text(player_name: String, level: int) -> String:
 ## Altura del nombre sobre los pies (por encima de la cabeza del alumno).
 static func label_height() -> float:
 	return 64.0 * HeroSprite.HERO_SCALE / 1.35 + 8.0
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"peer_avatars._process", prof_t)
+
+
+func _draw() -> void:
+	var prof_t := Time.get_ticks_usec()
+	_draw__body()
+	Prof.add(&"peer_avatars._draw", prof_t)

@@ -499,7 +499,7 @@ func open_dialogue(npc: Dictionary, dialogue: Dictionary) -> void:
 	tutorial.notify("talked:" + String(npc.get("id", "")))
 
 
-func _process(_delta: float) -> void:
+func _process__body(_delta: float) -> void:
 	hud.tutorial_point = tutorial.touch_point() if Touch.shown() and tutorial else ""   # T138
 	if event_log and tutorial:   # el registro de sucesos, debajo del tutorial si está a la vista (T147)
 		event_log.position.y = (tutorial.position.y + tutorial.size.y + 6.0) if tutorial.visible else EVENT_LOG_Y
@@ -1714,3 +1714,11 @@ func _on_ground_item_hovered(item: Item) -> void:
 		item_tooltip.hide()
 	else:
 		item_tooltip.show_item(item, _character, ItemTooltip.wants_compare(item))
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(_delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(_delta)
+	Prof.add(&"game_ui._process", prof_t)

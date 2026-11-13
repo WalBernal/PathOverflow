@@ -342,7 +342,7 @@ func clear() -> void:
 	flashes.clear()
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	if _parts.is_empty() and flashes.is_empty():
 		return
 	for p in _parts:
@@ -357,7 +357,7 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
-func _draw() -> void:
+func _draw__body() -> void:
 	for p in _parts:
 		var a: float = clampf(p["life"] / p["max"] * 1.5, 0.0, 1.0)
 		var c: Color = p["color"]
@@ -381,3 +381,17 @@ func _draw() -> void:
 				draw_rect(Rect2(at - Vector2(s, s) * 0.5, Vector2(s, s)), off)
 			_:
 				draw_rect(Rect2(at, Vector2(s, s)), c)
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"impact_fx._process", prof_t)
+
+
+func _draw() -> void:
+	var prof_t := Time.get_ticks_usec()
+	_draw__body()
+	Prof.add(&"impact_fx._draw", prof_t)

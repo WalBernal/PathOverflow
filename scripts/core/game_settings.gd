@@ -23,17 +23,32 @@ static func is_mobile() -> bool:
 	return force_mobile or OS.has_feature("mobile")
 
 
+## El archivo, ya leído (T278). Antes cada `get_value` lo abría y lo analizaba del disco, y
+## hay funciones que preguntan una opción decenas de veces por fotograma (Touch.shown()).
+static var _cfg: ConfigFile
+
+
+static func _loaded() -> ConfigFile:
+	if _cfg == null:
+		_cfg = ConfigFile.new()
+		_cfg.load(PATH)   # si no existe, queda vacío: valen los valores por defecto
+	return _cfg
+
+
+## Olvida lo leído: la próxima consulta vuelve al disco (si otro escribió el archivo).
+static func forget() -> void:
+	_cfg = null
+
+
 static func get_value(section: String, key: String, default: Variant) -> Variant:
 	if is_mobile():
 		default = MOBILE_DEFAULTS.get(section + "/" + key, default)
-	var cfg := ConfigFile.new()
-	if cfg.load(PATH) != OK:
-		return default
-	return cfg.get_value(section, key, default)
+	return _loaded().get_value(section, key, default)
 
 
 static func set_value(section: String, key: String, value: Variant) -> void:
 	var cfg := ConfigFile.new()
-	cfg.load(PATH)  # si no existe, se crea
+	cfg.load(PATH)  # del disco (MusicPlayer escribe el mismo archivo); si no existe, se crea
 	cfg.set_value(section, key, value)
 	cfg.save(PATH)
+	_cfg = cfg

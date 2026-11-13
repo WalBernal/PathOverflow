@@ -110,7 +110,7 @@ func refresh() -> void:
 		add_child(row)
 
 
-func _process(_delta: float) -> void:
+func _process__body(_delta: float) -> void:
 	if visible and Engine.get_process_frames() % 30 == 0:
 		refresh()   # la zona de un compañero cambia sin que cambie la lista
 
@@ -169,3 +169,11 @@ static func detail_line(p: Dictionary, here: String, zone_names: Dictionary, whe
 ## «Lain se ha unido (merge sin conflictos).» / «Lain se fue (rama borrada).»
 static func move_text(player_name: String, entered: bool) -> String:
 	return ("%s se ha unido (merge sin conflictos)." if entered else "%s se fue (rama borrada).") % player_name
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(_delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(_delta)
+	Prof.add(&"party_hud._process", prof_t)

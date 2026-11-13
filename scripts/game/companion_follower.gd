@@ -31,7 +31,7 @@ func setup(p_player: Player, id: String) -> void:
 	global_position = player.global_position + Vector2(-FOLLOW_DISTANCE, 20)
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	if player == null:
 		return
 	_time += delta
@@ -51,7 +51,7 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
-func _draw() -> void:
+func _draw__body() -> void:
 	draw_set_transform(Vector2(0, 14), 0.0, Vector2(1.0, 0.35))
 	draw_circle(Vector2.ZERO, 12.0, Color(0, 0, 0, 0.35))
 	draw_set_transform(Vector2.ZERO)
@@ -60,3 +60,17 @@ func _draw() -> void:
 	CharacterAppearance.draw(self, Vector2(0, 14), 1.0, _appearance, _facing, Color(0, 0, 0, 0), _walk, pose)
 	draw_string_outline(ThemeDB.fallback_font, Vector2(-80, -40), _name, HORIZONTAL_ALIGNMENT_CENTER, 160, Accessibility.world_size(12), 4, Color(0, 0, 0, 0.8))
 	draw_string(ThemeDB.fallback_font, Vector2(-80, -40), _name, HORIZONTAL_ALIGNMENT_CENTER, 160, Accessibility.world_size(12), Color("8ad8ff"))
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"companion_follower._process", prof_t)
+
+
+func _draw() -> void:
+	var prof_t := Time.get_ticks_usec()
+	_draw__body()
+	Prof.add(&"companion_follower._draw", prof_t)

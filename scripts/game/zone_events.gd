@@ -275,7 +275,7 @@ func _near(point: Vector2, mine: Vector2) -> Vector2:
 	return best
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	_time += delta
 	if events.is_empty() or zone.player == null:
 		return
@@ -673,7 +673,7 @@ func _at(pos: Vector2) -> int:
 
 # --- Dibujo (con el decorado: en pixel art) ---
 
-func _draw() -> void:
+func _draw__body() -> void:
 	for e in events:
 		match e["kind"]:
 			"cache":
@@ -1007,3 +1007,17 @@ func _draw_merchant(e: Dictionary) -> void:
 ## Precio del objeto misterioso del comerciante ambulante (sube con el nivel de la zona).
 func merchant_price(_e: Dictionary) -> int:
 	return 25 + int(zone.def.get("level", 1)) * 3
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"zone_events._process", prof_t)
+
+
+func _draw() -> void:
+	var prof_t := Time.get_ticks_usec()
+	_draw__body()
+	Prof.add(&"zone_events._draw", prof_t)

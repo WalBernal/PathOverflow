@@ -48,7 +48,7 @@ const REDRAW_INTERVAL := 1.0 / 30.0
 var _redraw_left := 0.0
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	_redraw_left -= delta
 	if _redraw_left <= 0.0:
 		_redraw_left = REDRAW_INTERVAL
@@ -67,7 +67,7 @@ func _inside(p: Vector2) -> bool:
 var last_draw_ms := 0.0
 
 
-func _draw() -> void:
+func _draw__body() -> void:
 	var t0 := Time.get_ticks_usec()
 	_draw_map()
 	last_draw_ms = (Time.get_ticks_usec() - t0) / 1000.0
@@ -410,3 +410,17 @@ func _draw_clipped_disc(c: Vector2, r: float, color: Color) -> void:
 		points.append(p)
 	draw_colored_polygon(points, color)
 	draw_polyline(points + PackedVector2Array([points[0]]), RING, 1.0, true)
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"minimap._process", prof_t)
+
+
+func _draw() -> void:
+	var prof_t := Time.get_ticks_usec()
+	_draw__body()
+	Prof.add(&"minimap._draw", prof_t)

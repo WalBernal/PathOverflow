@@ -343,7 +343,7 @@ func _on_flask_requested(id: int, index: int) -> void:
 		p.use_flask(index)
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process__body(_delta: float) -> void:
 	# Cada títere está donde dice su jugador (él manda en su movimiento).
 	for id in puppets:
 		var p: Player = puppets[id]
@@ -1454,7 +1454,7 @@ func _enter_tree() -> void:
 			GameData.net().combat.debug_loss = parts[1].to_float() / 100.0 if parts.size() > 1 else 0.0
 
 
-func _process(delta: float) -> void:
+func _process__body(delta: float) -> void:
 	if _bot_seconds <= 0.0 or world.zone == null or world.ui == null:
 		return
 	_bot_time += delta
@@ -1564,3 +1564,17 @@ func _process(delta: float) -> void:
 			out["ground"] = world.loot.drops.size()
 		print("PRUEBA_RED %s %s" % ["anfitrion" if session.is_host() else "invitado", JSON.stringify(out)])
 		get_tree().quit()
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(delta)
+	Prof.add(&"world_net._process", prof_t)
+
+
+func _physics_process(_delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_physics_process__body(_delta)
+	Prof.add(&"world_net._physics_process", prof_t)

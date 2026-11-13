@@ -11,7 +11,7 @@ const HEAD := 46.0
 var world: World
 
 
-func _process(_delta: float) -> void:
+func _process__body(_delta: float) -> void:
 	visible = world != null and (world.members.size() > 1 or world.remote_guest or not world.group_attack.is_empty())
 	if visible:
 		queue_redraw()
@@ -65,7 +65,7 @@ func _draw_attack_rings() -> void:
 		draw_arc(pos, radius * (1.0 - float(r["fraction"])), 0.0, TAU, 48, Color(1, 1, 1, 0.55), 2.0, true)
 
 
-func _draw() -> void:
+func _draw__body() -> void:
 	var font := ThemeDB.fallback_font
 	_draw_attack_rings()
 	for e in entries():
@@ -95,3 +95,17 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([at + dir * 14.0, at + dir.orthogonal() * 9.0 - dir * 6.0, at - dir.orthogonal() * 9.0 - dir * 6.0]), color)
 		draw_string_outline(font, at - dir * 22.0 + Vector2(-60, 4), String(e["name"]), HORIZONTAL_ALIGNMENT_CENTER, 120.0, 11, 4, Color(0, 0, 0, 0.85))
 		draw_string(font, at - dir * 22.0 + Vector2(-60, 4), String(e["name"]), HORIZONTAL_ALIGNMENT_CENTER, 120.0, 11, color)
+
+
+# --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---
+
+func _process(_delta: float) -> void:
+	var prof_t := Time.get_ticks_usec()
+	_process__body(_delta)
+	Prof.add(&"party_markers._process", prof_t)
+
+
+func _draw() -> void:
+	var prof_t := Time.get_ticks_usec()
+	_draw__body()
+	Prof.add(&"party_markers._draw", prof_t)
