@@ -384,7 +384,25 @@ func pack_centers(count: int, rng: RandomNumberGenerator, keep_away := 0.0) -> A
 			safe_points.append(_v(npc["pos"]))
 	var inner := rect.grow(-220.0)
 	# En el mapa ancho, más aire alrededor de las entradas y salidas: la calma al llegar.
-	var key_gap := ZoneLayout.WIDE_KEY_GAP if layout != null and layout.players >= 1 else 450.0
+	var wide := layout != null and layout.players >= 1
+	var key_gap := ZoneLayout.WIDE_KEY_GAP if wide else 450.0
+	# (T286) Ritmo: unos claros sin manadas (tramos de calma) y, a cambio de algunas manadas
+	# sueltas, dos encuentros grandes (varias manadas juntas con un élite al frente).
+	calm_spots.clear()
+	encounters.clear()
+	encounters_seen.clear()
+	if wide and count >= RHYTHM_MIN_PACKS:
+		for attempt in 80:
+			if calm_spots.size() >= clampi(roundi(rect.get_area() / CALM_AREA), 2, 6):
+				break
+			var c := Vector2(rng.randf_range(inner.position.x, inner.end.x), rng.randf_range(inner.position.y, inner.end.y))
+			var ok_c := is_walkable(c, 90.0)
+			for other in calm_spots:
+				if ok_c and c.distance_to(other) < CALM_RADIUS * 2.2:
+					ok_c = false
+			if ok_c:
+				calm_spots.append(c)
+		count = maxi(3, roundi(count * (1.0 - CALM_SHARE)) - ENCOUNTERS * ENCOUNTER_EXTRA)
 	for attempt in 1500:
 		if result.size() >= count:
 			break
@@ -396,12 +414,74 @@ func pack_centers(count: int, rng: RandomNumberGenerator, keep_away := 0.0) -> A
 		for k in keys:
 			if ok and p.distance_to(k) < key_gap:
 				ok = false
+		for c in calm_spots:
+			if ok and p.distance_to(c) < CALM_RADIUS:
+				ok = false
 		for other in result:
 			if ok and p.distance_to(other) < 380.0:
 				ok = false
 		if ok:
 			result.append(p)
+	if not calm_spots.is_empty():
+		# Los encuentros: dos manadas ya puestas, lejos de la entrada y entre sí, con otras pegadas.
+		var start := entry_point("start")
+		var bases := result.duplicate()
+		bases.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.distance_squared_to(start) > b.distance_squared_to(start))
+		for base: Vector2 in bases:
+			if encounters.size() >= ENCOUNTERS:
+				break
+			if base.distance_to(start) < ENCOUNTER_FROM_START:
+				continue
+			var far_enough := true
+			for e in encounters:
+				if base.distance_to(e) < ENCOUNTER_APART:
+					far_enough = false
+			if not far_enough:
+				continue
+			var added := 0
+			for k in 8:
+				if added >= ENCOUNTER_EXTRA:
+					break
+				var q := base + Vector2.from_angle(TAU * k / 8.0 + rng.randf()) * rng.randf_range(170.0, 240.0)
+				if is_walkable(q, 60.0):
+					result.append(q)
+					added += 1
+			if added > 0:
+				encounters.append(base)
+				encounters_seen.append(false)
 	return result
+
+
+## Ritmo de la zona (T286). Claros de calma: sin manadas a CALM_RADIUS de cada uno, uno por cada
+## CALM_AREA px² de zona (de 2 a 6). Encuentros: ENCOUNTERS por zona, cada uno una manada con
+## ENCOUNTER_EXTRA más pegadas y un élite al frente (lo pone World). Para no subir la presión,
+## hay CALM_SHARE menos de manadas sueltas y las de los encuentros salen de ese mismo cupo.
+const RHYTHM_MIN_PACKS := 10
+const CALM_AREA := 2400.0 * 2400.0
+const CALM_RADIUS := 600.0
+const CALM_SHARE := 0.12
+const ENCOUNTERS := 2
+const ENCOUNTER_EXTRA := 2
+const ENCOUNTER_FROM_START := 1400.0
+const ENCOUNTER_APART := 1300.0
+const ENCOUNTER_NOTICE := 620.0
+var calm_spots: Array[Vector2] = []
+var encounters: Array[Vector2] = []
+var encounters_seen: Array[bool] = []
+
+
+## ¿Es `center` (de pack_centers) la manada que encabeza un encuentro?
+func is_encounter(center: Vector2) -> bool:
+	return encounters.has(center)
+
+
+## El encuentro que el jugador en `pos` acaba de tener a la vista por primera vez (o -1).
+func encounter_sighted(pos: Vector2) -> int:
+	for k in encounters.size():
+		if not encounters_seen[k] and pos.distance_to(encounters[k]) < ENCOUNTER_NOTICE:
+			encounters_seen[k] = true
+			return k
+	return -1
 
 
 # --- Terreno transitable ---

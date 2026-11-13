@@ -268,6 +268,8 @@ func _play(zone_id: String, n: int, seconds: float) -> void:
 			st["longest_idle"] = maxf(st["longest_idle"], idle_run)
 		else:
 			idle_run = 0.0
+		if _awake_near(enemies, pos, 700.0) == 0:   # nadie despierto cerca: calma de verdad (T286)
+			st["calm"] = float(st.get("calm", 0.0)) + dt
 		st["max_seen"] = maxi(int(st["max_seen"]), _count_on_screen(enemies, player))
 		st["max_near"] = maxi(int(st["max_near"]), _count_near(enemies, pos, 300.0))
 		if pos.distance_to(exit_pos) < EXIT_REACH:
@@ -345,8 +347,8 @@ func _play(zone_id: String, n: int, seconds: float) -> void:
 	print("=== %s (%d j): %s · %d muertes · %d de %d bajas · vida mínima %.0f %% · %d habilidades, %d pociones, %d esquivas" % [zone_id, n,
 		("salida a los %.0f s" % st["exit_at"]) if reached else ("no llegó en %.0f s" % seconds), st["deaths"], st["kills"], start_enemies,
 		st["min_life"] * 100.0, st["skills"], st["flasks"], st["dodges"]])
-	print("    %.0f px andados · sin enemigos a 700 px: %.0f %% del tiempo (la racha más larga %.1f s) · atascos: %d · más enemigos en pantalla: %d, a 300 px: %d · %.0f fps, peor fotograma %.0f ms" % [
-		st["walk"], 100.0 * st["idle"] / played, st["longest_idle"], st["stuck"], st["max_seen"], st["max_near"], fps, st["worst_ms"]])
+	print("    %.0f px andados · sin enemigos a 700 px: %.0f %% del tiempo (la racha más larga %.1f s) · sin nadie despierto a 700 px: %.0f %% · atascos: %d · más enemigos en pantalla: %d, a 300 px: %d · %.0f fps, peor fotograma %.0f ms" % [
+		st["walk"], 100.0 * st["idle"] / played, st["longest_idle"], 100.0 * float(st.get("calm", 0.0)) / played, st["stuck"], st["max_seen"], st["max_near"], fps, st["worst_ms"]])
 	var total_dmg := 0.0
 	for key in enemies.damage_tally:
 		total_dmg += float(enemies.damage_tally[key])
@@ -368,7 +370,15 @@ func _play(zone_id: String, n: int, seconds: float) -> void:
 		_problems.append("%s (%d j.): %.0f fps de media (mínimo %.0f)" % [zone_id, n, fps, MIN_FPS])
 
 
-## El enemigo más cercano a menos de  que no esté descartado (o -1).
+## El enemigo más cercano a menos de r que no esté descartado (o -1).
+func _awake_near(enemies: EnemyManager, pos: Vector2, radius: float) -> int:
+	var n := 0
+	for i in enemies.positions.size():
+		if pos.distance_squared_to(enemies.positions[i]) <= radius * radius and not (enemies.traits[i] as Dictionary).has("asleep"):
+			n += 1
+	return n
+
+
 func _nearest(enemies: EnemyManager, pos: Vector2, r: float, ignored: Dictionary) -> int:
 	var best := -1
 	var best_d := r * r

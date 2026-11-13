@@ -99,3 +99,30 @@ Comparación limpia: zona2 y zona3 con mapa de 1 jugador, los mismos mapas, 150 
 - Son seis pasadas por caso: la dirección es clara en las tres medidas, las cifras exactas no.
 - Sigue sin cumplirse la meta de «15 enemigos encima como mucho» en la plaza (máximos de 10 a 17) ni la de llegar siempre
   a la salida: es lo que queda para T286.
+## Tras T286 (12-11-2026): claros de calma y encuentros grandes
+
+En los mapas anchos con 10 manadas o más:
+
+- **Claros de calma**: de 2 a 6 por zona (uno por cada 2.400 × 2.400 px), sin manadas a 600 px de su centro.
+- **Encuentros**: 2 por zona, lejos de la entrada (más de 1.400 px) y entre sí: una manada con dos más pegadas y un élite al
+  frente siempre. Al tenerlo a 620 px sale el aviso «Un nido: varias manadas juntas, con su élite».
+- Para no subir la presión, hay un 12 % menos de manadas sueltas y las de los encuentros salen de ese cupo: en total, de 731
+  a 641 manadas en las 39 zonas (×0,77 por celda respecto a antes de los mapas anchos).
+
+Mismos mapas (zona2 y zona3, 150 s), antes y después de T286, las dos ya con T284:
+
+| | Antes de T286 (6 pasadas) | Después (6 pasadas) |
+|---|---|---|
+| Tiempo sin ningún enemigo a 700 px | 2 % de media (0 a 4) | 5 % de media (0 a 12) |
+| Racha más larga sin enemigos | 0,2 a 2,5 s | 0 a 9,2 s |
+| Enemigos a 300 px a la vez (media del máximo) | 18 | 15 |
+| Muertes | 3 | 3 |
+| Enemigos por zona | 216 a 264 | 189 a 227 |
+
+- **La meta del 15-35 % «sin pelea» no se cumple con la medida original** (ningún enemigo a 700 px): un 5 %.
+- Con la medida que añadí después, **tiempo sin nadie despierto a 700 px** (los dormidos de T284 se ven pero no presionan):
+  59, 18, 16 y 13 % en cuatro pasadas. Eso sí cae en la franja, pero **no tengo esa medida de antes de T286**, así que no sé
+  cuánto es de esta tarea y cuánto de T284.
+- El efecto de los claros en el piloto es pequeño porque va en línea recta a la salida y los claros caen donde caen. Lo que
+  no mide el piloto: si con la mano se nota el respiro y si el encuentro grande se siente como un momento.
+- El piloto sigue sin llegar siempre a la salida en 150 s (2 de 6 antes, 1 de 6 después, 2 de 4 en la última tanda).

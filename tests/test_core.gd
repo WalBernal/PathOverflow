@@ -193,6 +193,7 @@ func _initialize() -> void:
 	_test_cheap_crowd()
 	_test_adaptive_quality()
 	_test_crowd_rules()
+	_test_zone_rhythm()
 	_test_generated_zones()
 	_test_zone_shapes()
 	_test_zone_content()
@@ -6632,6 +6633,61 @@ func _test_crowd_rules() -> void:
 	em.crowd_rules = false
 	em.queue_free()
 	player.queue_free()
+
+
+## Ritmo de la zona (T286): en los mapas anchos hay claros sin manadas y dos encuentros grandes,
+## sin que el total de manadas suba; con la misma semilla sale lo mismo.
+func _test_zone_rhythm() -> void:
+	var defs := []
+	for path in ["res://data/act1.json", "res://data/act2.json"]:
+		for z in DataLoader.load_json(path).get("zones", []):
+			var def: Dictionary = z.duplicate(true)
+			Zone.scale_def(def)
+			if ZoneLayout.applies_to(def) and def.get("enemies") is Dictionary and int(def["enemies"].get("packs", 0)) > 0:
+				defs.append(def)
+	var problems := []
+	var with_rhythm := 0
+	var calm_total := 0
+	var encounter_total := 0
+	for def in defs:
+		var zone := Zone.new()
+		zone.setup(def, null, null, null, 28600, 1)
+		var want := zone.scaled_packs(int(def["enemies"].get("packs", 0)))
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
+		var centers := zone.pack_centers(want, rng, float(def["enemies"].get("keep_away", 0.0)))
+		if zone.calm_spots.is_empty():
+			zone.free()
+			continue
+		with_rhythm += 1
+		calm_total += zone.calm_spots.size()
+		encounter_total += zone.encounters.size()
+		if centers.size() > want:
+			problems.append("%s: más manadas que sin ritmo (%d > %d)" % [def["id"], centers.size(), want])
+		for c in zone.calm_spots:
+			for p in centers:
+				if p.distance_to(c) < Zone.CALM_RADIUS - 250.0:   # (las pegadas a un encuentro pueden asomar al borde)
+					problems.append("%s: una manada dentro de un claro de calma" % def["id"])
+		for e in zone.encounters:
+			var close := 0
+			for p in centers:
+				if p.distance_to(e) < 260.0:
+					close += 1
+			if close < 2:
+				problems.append("%s: un encuentro con una sola manada" % def["id"])
+			if e.distance_to(zone.entry_point("start")) < Zone.ENCOUNTER_FROM_START:
+				problems.append("%s: un encuentro pegado a la entrada" % def["id"])
+		var rng2 := RandomNumberGenerator.new()
+		rng2.seed = 7
+		if zone.pack_centers(want, rng2, float(def["enemies"].get("keep_away", 0.0))) != centers:
+			problems.append("%s: con la misma semilla salen otras manadas" % def["id"])
+		var seen := zone.encounter_sighted(zone.encounters[0]) if not zone.encounters.is_empty() else 0
+		if seen != 0 or (not zone.encounters.is_empty() and zone.encounter_sighted(zone.encounters[0]) != -1):
+			problems.append("%s: el encuentro no se anuncia una sola vez" % def["id"])
+		zone.free()
+	_check(with_rhythm >= 8 and problems.is_empty(), "ritmo en %d zonas anchas: %d claros de calma sin manadas y %d encuentros de varias manadas, lejos de la entrada %s" % [
+		with_rhythm, calm_total, encounter_total, problems.slice(0, 5)])
+	_check(encounter_total >= with_rhythm, "al menos un encuentro grande por zona de media (%d en %d zonas)" % [encounter_total, with_rhythm])
 
 
 ## Zonas generadas en el juego (T115): 50 semillas por zona conectadas (la rejilla) y,

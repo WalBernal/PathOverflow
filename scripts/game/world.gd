@@ -705,6 +705,8 @@ func _process__body(delta: float) -> void:
 		_update_event_fights()
 	_immune_warning = maxf(0.0, _immune_warning - delta)
 	_measure_fps(delta)
+	if zone != null and not zone.encounters.is_empty() and player.is_alive() and zone.encounter_sighted(player.global_position) != -1:
+		ui.hud.flash("Un nido: varias manadas juntas, con su élite.", Color("ffb347"), 2.5)   # (T286) el encuentro grande se anuncia
 	_update_streak()
 	_update_downed(delta)
 	_update_boss_group(delta)
@@ -1340,7 +1342,7 @@ func _spawn_zone_enemies() -> void:
 			var pack_ids: Array[int] = []
 			for k in pack:
 				var rarity := Rarity.Enemy.NORMAL
-				if k == 0 and rng.randf() < elite_chance:
+				if k == 0 and (rng.randf() < elite_chance or zone.is_encounter(center)):   # el encuentro (T286), siempre con un élite al frente
 					rarity = Rarity.Enemy.ELITE
 				elif rng.randf() < float(cfg.get("special_chance", 0.0)):
 					rarity = Rarity.Enemy.SPECIAL

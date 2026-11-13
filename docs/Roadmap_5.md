@@ -481,12 +481,12 @@ Origen: partida de prueba del 12-11-2026
 - **Nombres y frases**: como mucho 6 nombres de élite a la vez (los más cercanos; los únicos, siempre), el que pisaría a otro sube un renglón, y solo habla un enemigo a la vez.
 - Capturas del perfil de celular con 30 y 60 enemigos, antes y después: `docs/capturas/interfaz/285_multitud_*.png`.
 - **No se hizo**: el contorno del personaje cuando lo tapan (hay flecha y aro en su lugar) ni las capturas en PC. Con 60 enemigos encima los números de daño siguen tapando el cuerpo del personaje, y los nombres todavía pueden pisar el bocadillo.
-### [ ] T286 · El ritmo de la zona · M
+### [x] T286 · El ritmo de la zona · M
 Origen: usuario
-- Que lo ancho tenga altibajos: tramos de calma, un par de encuentros grandes por zona en los claros (con su aviso) y el resto manadas sueltas, en vez de densidad uniforme.
-- Motivos para moverse: la salida y los rincones (tesoro, sala temática, evento) se anuncian desde lejos, y despejar un claro da un respiro (los cercanos no llegan en cinco segundos).
-- Meta con el piloto: llega a la salida en el tiempo previsto por zona y pasa entre un 15 y un 35 % del tiempo sin pelea.
-
+- **Claros de calma** (de 2 a 6 por zona, sin manadas a 600 px) y **dos encuentros grandes** por zona (una manada con dos más pegadas y un élite al frente siempre, lejos de la entrada), con su aviso al acercarse. Para no subir la presión, un 12 % menos de manadas sueltas: de 731 a 641 en total.
+- **La meta no se cumple como estaba escrita**: el tiempo sin ningún enemigo a 700 px pasa del 2 al 5 % (la meta era 15-35 %). Contando solo a los despiertos (los dormidos de T284 no presionan) sale un 13-59 %, pero esa medida no existe de antes de la tarea.
+- **No se hizo**: anunciar desde lejos la salida y los rincones (va con T289) ni que despejar un claro dé un respiro propio (los claros de calma hacen ese papel). El piloto no llega siempre a la salida.
+- Sin jugar a mano: no se sabe si el respiro y el encuentro grande se notan.
 ### [ ] T287 · Versión 6.4.0 · S 🛑
 Origen: usuario
 - `docs/prueba_celular_6.4.md`: una zona de cada plantilla en solitario y una en grupo; si agobia, si aburre, y si se entiende qué te está pegando.
@@ -728,3 +728,4 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 2026-11-12 · T283 · Piloto táctil rehecho (a la salida, reaparece en el campamento, equipo de su nivel, semilla fija, deja al enemigo que no cae) y dentro de `run_checks` como `piloto`. Tabla de partida en `docs/jugabilidad.md`: en el acto I, de 1 a 5 muertes en 4 minutos, de 13 a 56 enemigos a 300 px a la vez, menos del 12 % del tiempo sin pelea y llega a la salida 5 de 8 veces; la plaza abierta es la peor plantilla. Las cifras bailan de una pasada a otra.
 - 2026-11-12 · T284 · Manadas que duermen hasta verte a 320 px (o heridas, o avisadas por su manada) y ataques por turnos de los enemigos normales (3 cuerpo a cuerpo por intervalo, 3 disparos cada 0,8 s, 2 embestidas o áreas por segundo), solo en las zonas generadas de la historia. Con los mismos mapas y tres pasadas por caso: de 7 a 2 muertes del piloto, −19 % de daño y −28 % de enemigos a 300 px; un primer ajuste más suave no daba nada medible. Cuesta un 26 % menos de bajas por minuto. Nadie lo ha jugado a mano.
 - 2026-11-12 · T285 · Multitudes que se leen: flecha y aro del jugador cuando lo rodean (por encima de números y nombres), botín atenuado sobre él, avisos inminentes más fuertes y los demás apagados con multitud, tope de 6 nombres de élite que no se pisan y una sola frase a la vez. Capturas con 30 y 60 enemigos (perfil de celular). Con 60 encima los números de daño aún tapan el cuerpo.
+- 2026-11-12 · T286 · Ritmo de la zona: de 2 a 6 claros de calma sin manadas y dos encuentros grandes por zona (tres manadas juntas con un élite, con aviso), con un 12 % menos de manadas sueltas (731 → 641). Con el piloto y los mismos mapas, el tiempo sin ningún enemigo a 700 px sube del 2 al 5 %: **la meta del 15-35 % no se cumple**; sin nadie despierto cerca, 13-59 % (medida nueva, sin dato previo). Pruebas `_test_zone_rhythm`.
