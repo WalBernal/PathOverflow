@@ -301,11 +301,13 @@ func set_held(kind: String, index: int, on: bool) -> void:
 		_held[key] = true
 	else:
 		_held.erase(key)
+	queue_redraw()   # se hunde ya, sin esperar al siguiente redibujo
 
 
 ## Se tocó una habilidad sin maná: tiembla (T148).
 func deny(index: int) -> void:
 	_deny_shake[index] = DENY_SHAKE
+	queue_redraw()
 
 
 ## Hunde (y hace temblar) el dibujo que viene a continuación alrededor de `r` (T148).
@@ -600,8 +602,18 @@ func _place(key: String, rect: Rect2) -> void:
 
 # --- Actualización ---
 
+## (T279) El HUD se redibuja como mucho REDRAW_HZ veces por segundo: sus medidores no cambian
+## más deprisa y dibujarlo entero costaba 2-3 ms de cada fotograma. Lo que debe verse al
+## instante (un botón que se hunde o tiembla) pide su redibujo aparte.
+const REDRAW_HZ := 30.0
+var _redraw_in := 0.0
+
+
 func _process__body(delta: float) -> void:
-	queue_redraw()
+	_redraw_in -= delta
+	if _redraw_in <= 0.0:
+		_redraw_in = 1.0 / REDRAW_HZ
+		queue_redraw()
 	var setup := [Touch.layout, Touch.button_scale, Touch.left_handed, Touch.custom.hash()]
 	if Touch.shown() != touch_layout or setup != _touch_setup:
 		touch_layout = Touch.shown()
@@ -726,6 +738,7 @@ func _skill_tooltip(i: int) -> String:
 func notify_skill_used(index: int) -> void:
 	if index >= 0 and index < _slot_flash.size():
 		_slot_flash[index] = 0.25
+		queue_redraw()
 
 
 ## Estados del jugador a partir de sus daños degenerativos: [{id, time}].

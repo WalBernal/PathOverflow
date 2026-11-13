@@ -190,6 +190,7 @@ func _initialize() -> void:
 	_test_zone_width()
 	_test_wide_content()
 	_test_flanking()
+	_test_cheap_crowd()
 	_test_generated_zones()
 	_test_zone_shapes()
 	_test_zone_content()
@@ -6466,6 +6467,76 @@ func _test_flanking() -> void:
 	_check(eight >= 0 and eight <= 300, "y ocho de los doce lo tienen a mano en menos de 5 s (%d fotogramas)" % eight)
 	em.queue_free()
 	player.queue_free()
+
+## Rendimiento (T278-T279): los ajustes se leen una vez, los obstáculos por celdas dan los
+## mismos que mirarlos todos, y los enemigos lejanos duermen pero despiertan al acercarse.
+func _test_cheap_crowd() -> void:
+	GameSettings.set_value("prueba", "t278", 7)
+	_check(int(GameSettings.get_value("prueba", "t278", 0)) == 7, "un ajuste escrito se lee de la copia en memoria")
+	var direct := ConfigFile.new()
+	direct.load(GameSettings.PATH)
+	direct.set_value("prueba", "t278", 9)
+	direct.save(GameSettings.PATH)
+	_check(int(GameSettings.get_value("prueba", "t278", 0)) == 7, "y no vuelve al disco en cada consulta")
+	GameSettings.forget()
+	_check(int(GameSettings.get_value("prueba", "t278", 0)) == 9, "hasta que se le pide olvidar lo leído")
+	direct.erase_section("prueba")
+	direct.save(GameSettings.PATH)
+	GameSettings.forget()
+
+	var c := _new_character()
+	c.set_level(10)
+	var em := EnemyManager.new()
+	root.add_child(em)
+	var player: Player = load("res://scenes/game/player.tscn").instantiate()
+	root.add_child(player)
+	player.setup(c, em)
+	player.global_position = Vector2(30000, 30000)
+	player.invulnerable = true
+	em.player = player
+	em.area_level = 10
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 279
+	for k in 150:
+		em.obstacles.append(Vector3(rng.randf_range(28000, 34000), rng.randf_range(28000, 34000), rng.randf_range(14, 160)))
+	var missed := 0
+	for k in 400:
+		var p := Vector2(rng.randf_range(27900, 34100), rng.randf_range(27900, 34100))
+		var r := rng.randf_range(8.0, 60.0)
+		var near := em._obstacles_near(p, r)
+		for o in em.obstacles:
+			if p.distance_to(Vector2(o.x, o.y)) < o.z + r and not near.has(o):
+				missed += 1
+	_check(missed == 0, "la rejilla de obstáculos no se deja ninguno de los que tocan al enemigo (400 puntos, %d perdidos)" % missed)
+	_check(em._obstacles_near(Vector2(30000, 30000), 200.0).size() == 150, "un enemigo enorme los mira todos")
+	em.obstacles.clear()
+
+	var bug := em.type_index_of("bug")
+	var far := player.global_position + Vector2(em.aggro_range * 3.0, 0)
+	for k in 40:
+		em.spawn(far + Vector2((k % 8) * 60.0, (k / 8) * 60.0), Rarity.Enemy.NORMAL, bug)
+	em._physics_process(1.0 / 60.0)
+	_check(em.dormant_last >= 30 and em.dormant_last < 40, "los enemigos lejanos duermen, salvo los que les toca el paso entero (%d de 40)" % em.dormant_last)
+	var before := em.positions.duplicate()
+	for f in 30:
+		em._physics_process(1.0 / 60.0)
+	var moved := 0.0
+	for k in before.size():
+		moved = maxf(moved, (before[k] as Vector2).distance_to(em.positions[k]))
+	_check(moved < 1.0, "dormidos no se mueven (%.1f px)" % moved)
+	player.global_position = far + Vector2(-200, 100)
+	em._physics_process(1.0 / 60.0)
+	_check(em.dormant_last == 0, "al acercarse el jugador despiertan todos (%d dormidos)" % em.dormant_last)
+	for f in 60:
+		em._physics_process(1.0 / 60.0)
+	var closer := 0
+	for k in before.size():
+		if em.positions[k].distance_to(player.global_position) < (before[k] as Vector2).distance_to(player.global_position) - 20.0:
+			closer += 1
+	_check(closer >= 30, "y van a por él (%d de 40 se acercaron)" % closer)
+	em.queue_free()
+	player.queue_free()
+
 
 ## Zonas generadas en el juego (T115): 50 semillas por zona conectadas (la rejilla) y,
 ## con la zona entera (obstáculos, colisión), 3 por zona: todo punto clave sobre suelo,

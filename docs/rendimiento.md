@@ -136,3 +136,27 @@ Reparto que queda (ms por fotograma, lo que más pesa):
 
 Lo siguiente, por orden: el dibujo de `EnemyManager` (crece con los enemigos), su simulación, y el HUD. Nada de esto se ha
 medido en un teléfono: allí el filtro de píxeles y las luces (dos pasadas a pantalla completa) siguen siendo la incógnita.
+## Tras T279 (12-11-2026): enemigos y HUD
+
+| Causa | Arreglo | Efecto |
+|---|---|---|
+| Cada enemigo miraba los ~150 obstáculos de la zona en cada paso y se separaba de sus vecinos aunque estuviera a tres pantallas | Obstáculos por celdas y **enemigos dormidos**: a más de 1,6 veces el alcance de alerta de su objetivo solo corre su reloj (un paso entero de cada 8) | Simulación de una zona entera sin pelear: de 2,5 a 0,43 ms (226 enemigos) y de 3,8 a 0,8 ms (336, mapa de 4 jugadores). Con 150 peleando: de 3,0 a 1,5 ms |
+| Avisos de ataque: con treinta a la vez, cada uno con su borde animado y sus flechas | Con más de 10 avisos a la vista, sin adornos y con menos lados (el relleno rojo es el mismo) | `avisos` de 2,9 a 1,8 ms con 150 |
+| Proyectiles enemigos: cuatro llamadas de dibujo cada uno | Al lote de formas | menos llamadas de dibujo |
+| El HUD se redibujaba entero en cada fotograma | Como mucho 30 veces por segundo; un botón pulsado se redibuja al instante | `hud._draw` de 0,7 a 0,15 ms a más de 100 fps (**a 30 fps no ahorra nada**) |
+
+| Tramo | 6.2.0 | Tras T278 | **Tras T279** | Meta de la fase |
+|---|---|---|---|---|
+| 0 enemigos | 9,5 ms · 106 fps | 4,4 ms · 228 fps | **2,8 ms · 361 fps** | ≤ 4 ms ✔ |
+| 30 enemigos | 18,6 ms · 54 fps | 7,8 ms · 128 fps | **6,0 ms · 167 fps** | |
+| 60 enemigos | 22,8 ms · 44 fps | 11,7 ms · 85 fps | **7,6 ms · 132 fps** | ≤ 9 ms ✔ |
+| 100 enemigos | 28,4 ms · 35 fps | 14,2 ms · 71 fps | **9,3 ms · 108 fps** | ≤ 12 ms ✔ |
+| 150 enemigos | 35,5 ms · 28 fps | 19,2 ms · 52 fps | **12,6 ms · 79 fps** | |
+| Peor fotograma con 60 | 65 ms | 27 ms | **25 ms** | < 30 ms ✔ |
+| 1 % más lento con 60 | 19 fps | 51 fps | **65 fps** | |
+
+El piloto táctil (`tools/play_mobile.tscn`), que juega zonas enteras: de 52 a 256 fps de media en zona2 y de 28 a 162 en
+zona3 con el mapa de 4 jugadores. **Al entrar en la zona sigue habiendo un fotograma de 70-90 ms** (T280).
+
+Lo que queda por orden: `enemy_manager._draw` (1,9 ms con 60: avisos 1,1 y el bucle por enemigo 0,7), su simulación
+(0,4), `enemy_manager._process` (0,25: los cuerpos al MultiMesh) y unos 2 ms sin medir. Todo son medidas de un portátil.

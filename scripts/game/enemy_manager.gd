@@ -1866,6 +1866,7 @@ func _physics_process__body(delta: float) -> void:
 		_mirror_step(delta)
 		return
 	tick_combat_time(delta)
+	var prof_pre := Time.get_ticks_usec()
 	var n := positions.size()
 	_update_projectiles(delta)
 	_update_hazards(delta)
@@ -1880,7 +1881,9 @@ func _physics_process__body(delta: float) -> void:
 	if n == 0 or player == null:
 		last_simulation_ms = 0.0
 		return
+	Prof.add(&"enemy_manager.física · proyectiles y estados", prof_pre)
 	var started := Time.get_ticks_usec()
+	dormant_last = 0
 	_rebuild_grid()
 	_tank_spots.clear()
 	for k in positions.size():
@@ -1903,6 +1906,16 @@ func _physics_process__body(delta: float) -> void:
 			hunting = _huntable(foe)
 		var to_player := player_pos - pos
 		var dist := to_player.length()
+		# (T279) Lejos de su objetivo y sin nada pendiente, solo corre su reloj: no se separa de
+		# los vecinos ni mira obstáculos. Uno de cada DORMANT_EVERY pasos lo hace entero (por si
+		# una invocación se le acerca o quedó encima de otro al aparecer).
+		if dist > aggro_range * DORMANT_RANGE and (i + Engine.get_physics_frames()) % DORMANT_EVERY != 0 and stuns[i] <= 0.0 \
+				and dashes[i] <= 0.0 and windups[i] <= 0.0 and knocks[i] == Vector2.ZERO and (casting.is_empty() or not casting.has(ids[i])):
+			cooldowns[i] -= delta
+			flashes[i] = maxf(0.0, flashes[i] - delta)
+			dormant_last += 1
+			i += 1
+			continue
 		var reach := r + Player.RADIUS + 2.0
 		# Objetivo: el jugador, salvo que un aliado (invocación) esté más a mano o provoque.
 		var ally := _pick_ally(pos, dist, _hunts_allies(i)) if hunting and not allies.is_empty() else -1
@@ -2030,7 +2043,7 @@ func _physics_process__body(delta: float) -> void:
 			var from_safe := new_pos - safe_center
 			if from_safe.length() < safe_radius + r:
 				new_pos = safe_center + from_safe.normalized() * (safe_radius + r)
-		for o in obstacles:
+		for o: Vector3 in _obstacles_near(new_pos, r):
 			var away := new_pos - Vector2(o.x, o.y)
 			var min_d := o.z + r
 			if away.length_squared() < min_d * min_d:
@@ -2817,8 +2830,11 @@ func _draw_all() -> void:
 	# Solo lo que se ve en cámara (con margen); con muchos enemigos en pantalla, los
 	# efectos de estados y afijos pasan a una versión simple (un halo por estado).
 	var view := (get_canvas_transform().affine_inverse() * get_viewport_rect()).grow(CULL_MARGIN)
+	var pt := Time.get_ticks_usec()
 	if not bench_off.has("avisos"):
 		_draw_attacks(font, view)
+	Prof.add(&"enemy_manager._draw · avisos", pt)
+	pt = Time.get_ticks_usec()
 	if bench_off.has("barras"):
 		_flush_batch()
 		_flush_shapes()
@@ -2887,11 +2903,15 @@ func _draw_all() -> void:
 		_shape_rect(Rect2(top, Vector2(w * frac, 1.0)), Color(1, 1, 1, 0.25))
 		if rarity >= Rarity.Enemy.ELITE:
 			labels.append(i)
+	Prof.add(&"enemy_manager._draw · por enemigo", pt)
+	pt = Time.get_ticks_usec()
 	# Barras, cuadritos y halos de todos los enemigos: una sola llamada de dibujo
 	# (y las barras, los cuadritos y los halos simples, en sus MultiMesh).
 	_flush_batch()
 	_flush_shapes()
 	_draw_role_marks()
+	Prof.add(&"enemy_manager._draw · volcar lotes", pt)
+	pt = Time.get_ticks_usec()
 	for i in labels:
 		var r := radii[i]
 		var w := maxf(r * 2.0, 30.0)
@@ -2973,6 +2993,23 @@ func _batch_circle(p: Vector2, radius: float, c: Color, segments := 12) -> void:
 		_batch_points.append(p + dirs[k] * radius)
 		_batch_colors.append(c)
 		_batch_indices.append_array([b, b + 1 + k, b + 1 + (k + 1) % segments])
+
+
+## Disco aplastado en vertical (sombras en el suelo).
+func _batch_oval(p: Vector2, radius: float, squash: float, c: Color, segments := 12) -> void:
+	var b := _batch_points.size()
+	var dirs := _unit_circle(segments)
+	_batch_points.append(p)
+	_batch_colors.append(c)
+	for k in segments:
+		_batch_points.append(p + Vector2(dirs[k].x, dirs[k].y * squash) * radius)
+		_batch_colors.append(c)
+		_batch_indices.append_array([b, b + 1 + k, b + 1 + (k + 1) % segments])
+
+
+## Con más avisos de ataque a la vista que estos, se dibujan sin adornos (T279).
+const TELEGRAPH_DETAIL := 10
+var _telegraphs_seen := 0
 
 
 func _batch_ring(p: Vector2, radius: float, width: float, c: Color, segments := 12) -> void:
@@ -3229,9 +3266,15 @@ func _draw_attacks(font: Font, view: Rect2) -> void:
 	var marks: Array = []   # "!" de los golpes pesados: encima de los círculos (que van por lotes)
 	var tele_t := Time.get_ticks_msec() / 1000.0   # animación de los avisos (T99)
 	var post_fx: Array[Callable] = []
+	# (T279) Con muchos avisos a la vez, sin los adornos animados del borde y con menos lados:
+	# el relleno rojo que avisa del golpe se ve igual y cuesta la mitad.
+	var crowded := _telegraphs_seen > TELEGRAPH_DETAIL
+	var seg := 16 if crowded else 32
+	_telegraphs_seen = 0
 	for i in positions.size():
 		if not far_view.has_point(positions[i]) or (windups[i] <= 0.0 and not casting.has(ids[i])):
 			continue
+		_telegraphs_seen += 1
 		var atk: Dictionary = all_types[types[i]].get("attack", {}) if types[i] < all_types.size() else {}
 		var pos := positions[i]
 		var dir := attack_dirs[i]
@@ -3239,10 +3282,10 @@ func _draw_attacks(font: Font, view: Rect2) -> void:
 			# Golpe pesado: círculo rojo que se llena y un "!" encima.
 			var ht := clampf(1.0 - windups[i] / HEAVY_WINDUP, 0.0, 1.0)
 			var hr := _heavy_radius(i)
-			_batch_circle(pos, hr, Color(TELEGRAPH, 0.12), 32)
-			_batch_circle(pos, hr * ht, Color(TELEGRAPH, 0.26), 32)
-			post_fx.append(FxArt.marching_ring.bind(self, pos, hr, tele_t, Color(TELEGRAPH, 0.6 + 0.4 * ht)))   # borde de trazos que gira (T99)
-			post_fx.append(FxArt.closing_ripples.bind(self, pos, hr, tele_t, Color(TELEGRAPH.lightened(0.3), 0.7)))
+			_batch_circle(pos, hr, Color(TELEGRAPH, 0.12), seg)
+			_batch_circle(pos, hr * ht, Color(TELEGRAPH, 0.26), seg)
+			if not crowded: post_fx.append(FxArt.marching_ring.bind(self, pos, hr, tele_t, Color(TELEGRAPH, 0.6 + 0.4 * ht)))   # borde de trazos que gira (T99)
+			if not crowded: post_fx.append(FxArt.closing_ripples.bind(self, pos, hr, tele_t, Color(TELEGRAPH.lightened(0.3), 0.7)))
 			_hatch_circle(pos, hr, Color.WHITE)
 			marks.append([pos + Vector2(-20.0, -visual_radius(radii[i]) * 1.1 - 30.0), TELEGRAPH.lerp(Color.WHITE, ht * 0.5)])
 		elif windups[i] > 0.0 and (traits[i] as Dictionary).get("snipe_on", false):
@@ -3258,10 +3301,10 @@ func _draw_attacks(font: Font, view: Rect2) -> void:
 			match String(atk.get("kind", "")):
 				"slam":
 					var radius := float(atk.get("radius", 100.0))
-					_batch_circle(pos, radius, Color(TELEGRAPH, 0.10), 32)
-					_batch_circle(pos, radius * t, Color(TELEGRAPH, 0.22), 32)
-					post_fx.append(FxArt.marching_ring.bind(self, pos, radius, tele_t, Color(TELEGRAPH, 0.7), 2.5))
-					post_fx.append(FxArt.closing_ripples.bind(self, pos, radius, tele_t, Color(TELEGRAPH.lightened(0.3), 0.6)))
+					_batch_circle(pos, radius, Color(TELEGRAPH, 0.10), seg)
+					_batch_circle(pos, radius * t, Color(TELEGRAPH, 0.22), seg)
+					if not crowded: post_fx.append(FxArt.marching_ring.bind(self, pos, radius, tele_t, Color(TELEGRAPH, 0.7), 2.5))
+					if not crowded: post_fx.append(FxArt.closing_ripples.bind(self, pos, radius, tele_t, Color(TELEGRAPH.lightened(0.3), 0.6)))
 					_hatch_circle(pos, radius, Color.WHITE)
 				"cone":
 					var radius := float(atk.get("range", 160.0)) + 20.0
@@ -3272,7 +3315,7 @@ func _draw_attacks(font: Font, view: Rect2) -> void:
 					var outline := _cone_points(pos, dir, radius, half)
 					outline.append(outline[0])
 					draw_polyline(outline, Color(TELEGRAPH, 0.7), 2.0, true)
-					post_fx.append(FxArt.chevrons.bind(self, pos, dir, radius, radius * sin(half) * 0.35, tele_t, Color(TELEGRAPH.lightened(0.3), 0.75)))   # flechas hacia fuera (T99)
+					if not crowded: post_fx.append(FxArt.chevrons.bind(self, pos, dir, radius, radius * sin(half) * 0.35, tele_t, Color(TELEGRAPH.lightened(0.3), 0.75)))   # flechas hacia fuera (T99)
 				"charge":
 					var length := float(atk.get("dash_speed", 600.0)) * float(atk.get("dash_time", 0.5))
 					var w := float(atk.get("width", 30.0)) + radii[i]
@@ -3282,7 +3325,7 @@ func _draw_attacks(font: Font, view: Rect2) -> void:
 						_batch_convex(PackedVector2Array([pos + side, pos + side + dir * length * t, pos - side + dir * length * t, pos - side]), Color(TELEGRAPH, 0.22))
 					draw_polyline(PackedVector2Array([pos + side, pos + side + dir * length]), Color(TELEGRAPH, 0.6), 2.0, true)
 					draw_polyline(PackedVector2Array([pos - side, pos - side + dir * length]), Color(TELEGRAPH, 0.6), 2.0, true)
-					post_fx.append(FxArt.chevrons.bind(self, pos, dir, length, w * 0.35, tele_t, Color(TELEGRAPH.lightened(0.3), 0.8)))   # hacia dónde embiste (T99)
+					if not crowded: post_fx.append(FxArt.chevrons.bind(self, pos, dir, length, w * 0.35, tele_t, Color(TELEGRAPH.lightened(0.3), 0.8)))   # hacia dónde embiste (T99)
 				"blink":
 					var dest := attack_dirs[i]
 					draw_arc(dest, radii[i] + 6.0, 0.0, TAU, 24, Color(Color(atk.get("color", "c08aff")), 0.4 + 0.5 * t), 2.0, true)
@@ -3381,24 +3424,25 @@ func _draw_attacks(font: Font, view: Rect2) -> void:
 			draw_colored_polygon(_cone_points(fx["pos"], fx["dir"], fx["radius"], fx["half"]), Color(c, 0.45 * a))
 		else:
 			draw_circle(fx["pos"], fx["radius"], Color(c, 0.45 * a))
+	# (T279) Proyectiles: sombras, estelas y cuerpos en el lote (antes, cuatro llamadas de dibujo cada uno).
 	for pr in projectiles:   # sombras en el suelo, debajo de todos los proyectiles
-		draw_set_transform(pr["pos"] + Vector2(0, SkillController.PROJECTILE_SHADOW_DROP), 0.0, Vector2(1.0, 0.45))
-		draw_circle(Vector2.ZERO, maxf(4.0, float(pr["radius"])), Color(0, 0, 0, 0.22))
-	draw_set_transform(Vector2.ZERO)
+		_batch_oval(pr["pos"] + Vector2(0, SkillController.PROJECTILE_SHADOW_DROP), maxf(4.0, float(pr["radius"])), 0.45, Color(0, 0, 0, 0.22))
 	for pr in projectiles:
 		var c: Color = pr["color"]
 		if pr.has("orb"):
 			# Orbe perseguidor: halo que pulsa y se apaga al final de su vida.
 			var life_fade: float = clampf(pr["life"] / 1.0, 0.25, 1.0)
 			var pulse := 0.5 + 0.5 * sin(now * 8.0 + pr["pos"].x * 0.05)
-			draw_circle(pr["pos"], pr["radius"] * (1.6 + 0.3 * pulse), Color(c, 0.18 * life_fade))
-			draw_circle(pr["pos"], pr["radius"], Color(c, 0.85 * life_fade))
-			draw_circle(pr["pos"], pr["radius"] * 0.4, Color(1, 1, 1, 0.9 * life_fade))
+			_batch_circle(pr["pos"], pr["radius"] * (1.6 + 0.3 * pulse), Color(c, 0.18 * life_fade))
+			_batch_circle(pr["pos"], pr["radius"], Color(c, 0.85 * life_fade))
+			_batch_circle(pr["pos"], pr["radius"] * 0.4, Color(1, 1, 1, 0.9 * life_fade))
 			continue
 		var dir: Vector2 = pr["vel"].normalized()
-		draw_line(pr["pos"] - dir * 16.0, pr["pos"], Color(c, 0.45), pr["radius"], true)
-		draw_circle(pr["pos"], pr["radius"], c)
-		draw_circle(pr["pos"], pr["radius"] * 0.45, Color.WHITE)
+		var side := dir.orthogonal() * float(pr["radius"]) * 0.5
+		_batch_convex(PackedVector2Array([pr["pos"] - dir * 16.0 + side, pr["pos"] + side, pr["pos"] - side, pr["pos"] - dir * 16.0 - side]), Color(c, 0.45))
+		_batch_circle(pr["pos"], pr["radius"], c)
+		_batch_circle(pr["pos"], pr["radius"] * 0.45, Color.WHITE)
+	_flush_batch()
 
 
 ## Losa a punto de romperse: grietas que crecen desde el centro y un relleno rojo
@@ -3776,6 +3820,42 @@ func _resize_all(n: int) -> void:
 	bleed_time.resize(n)
 	knocks.resize(n)
 	traits.resize(n)
+
+
+## Enemigos dormidos (T279): a más de DORMANT_RANGE veces el alcance de alerta de su objetivo.
+const DORMANT_RANGE := 1.6
+const DORMANT_EVERY := 8
+## Cuántos se saltaron el paso entero en la última simulación (para medir y para las pruebas).
+var dormant_last := 0
+
+## Obstáculos por celdas (T279): cada enemigo miraba los 150 de la zona en cada paso.
+const OBSTACLE_CELL := 160.0
+const OBSTACLE_REACH := 70.0   # radio de enemigo hasta el que vale la rejilla; los mayores miran todos
+var _obstacle_grid := {}
+var _obstacle_sig := Vector3(-1, 0, 0)
+const _NO_OBSTACLES: Array[Vector3] = []
+
+
+func _obstacles_near(p: Vector2, r: float) -> Array[Vector3]:
+	if obstacles.is_empty():
+		return _NO_OBSTACLES
+	if r > OBSTACLE_REACH:
+		return obstacles
+	var sig := Vector3(obstacles.size(), obstacles[0].x + obstacles[obstacles.size() - 1].x, obstacles[0].y + obstacles[obstacles.size() - 1].y)
+	if sig != _obstacle_sig:   # cambió la zona
+		_obstacle_sig = sig
+		_obstacle_grid.clear()
+		for o in obstacles:
+			var reach := o.z + OBSTACLE_REACH
+			for cx in range(floori((o.x - reach) / OBSTACLE_CELL), floori((o.x + reach) / OBSTACLE_CELL) + 1):
+				for cy in range(floori((o.y - reach) / OBSTACLE_CELL), floori((o.y + reach) / OBSTACLE_CELL) + 1):
+					var key := Vector2i(cx, cy)
+					if not _obstacle_grid.has(key):
+						var fresh: Array[Vector3] = []
+						_obstacle_grid[key] = fresh
+					(_obstacle_grid[key] as Array[Vector3]).append(o)
+	var bucket: Variant = _obstacle_grid.get(Vector2i(floori(p.x / OBSTACLE_CELL), floori(p.y / OBSTACLE_CELL)))
+	return bucket if bucket != null else _NO_OBSTACLES
 
 
 func _rebuild_grid() -> void:

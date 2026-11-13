@@ -144,6 +144,20 @@ func _run() -> void:
 		var m := await _measure(part[0], CROWD, secs * 0.7)
 		(part[1] as Callable).call(true)
 		_lines.append(_row(part[0], m) + "   %+.1f ms" % (float(base.get("ms", 0.0)) - float(m["ms"])))
+	if OS.get_cmdline_user_args().has("interfaz"):   # qué pieza de la interfaz cuesta: una a una
+		_lines.append("")
+		_lines.append("Interfaz, pieza a pieza (con %d enemigos):" % CROWD)
+		var holders: Array = [_world.ui]
+		if _world.ui.get("_root") != null:
+			holders.append(_world.ui.get("_root"))
+		for holder: Node in holders:
+			for child in holder.get_children():
+				if not (child is CanvasItem) or not (child as CanvasItem).visible or child == _world.ui.get("_root"):
+					continue
+				(child as CanvasItem).visible = false
+				var mi := await _measure(String(child.name), CROWD, 2.5)
+				(child as CanvasItem).visible = true
+				_lines.append(_row("sin " + String(child.name).left(24), mi) + "   %+.1f ms" % (float(base.get("ms", 0.0)) - float(mi["ms"])))
 	var again := await _measure("%d enemigos (otra vez)" % CROWD, CROWD, secs)
 	_lines.append(_row("%d enemigos (otra vez)" % CROWD, again) + "   %+.1f ms  <- el ruido de la medida" % (float(base.get("ms", 0.0)) - float(again["ms"])))
 	_lines.append("")
