@@ -48,7 +48,7 @@ var still := false:
 var expression := ""
 const EXPRESSIONS := {
 	"happy": {"smile": 0.7, "brow": 0.0}, "angry": {"smile": -0.4, "brow": -0.25}, "sad": {"smile": -0.6, "brow": 0.2},
-	"surprised": {"smile": 0.0, "brow": 0.28}, "worried": {"smile": -0.3, "brow": 0.18},
+	"surprised": {"smile": 0.0, "brow": 0.0, "lift": 0.12}, "worried": {"smile": -0.3, "brow": 0.18},
 }
 var _time := 0.0
 var _blink := 0.0
@@ -150,6 +150,7 @@ func _draw() -> void:
 	if EXPRESSIONS.has(expression):   # la cara que pide la escena manda sobre los gestos sueltos
 		opts["smile"] = EXPRESSIONS[expression]["smile"]
 		opts["brow"] = EXPRESSIONS[expression]["brow"]
+		opts["brow_lift"] = float(EXPRESSIONS[expression].get("lift", 0.0))
 	CharacterAppearance.draw_head(self, head, r, a, opts)
 
 	match _action:

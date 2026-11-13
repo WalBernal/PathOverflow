@@ -810,10 +810,13 @@ static func _draw_face(ci: CanvasItem, head: Vector2, r: float, a: Dictionary, o
 			ci.draw_circle(eye + Vector2(-0.03, -0.04) * r + shift * 0.6, 0.022 * r, Color(1, 1, 1, 0.9))
 	if not detail:
 		return
+	# Cejas: `brow` las inclina (positivo: la punta de dentro sube, cara de pena o apuro; negativo: baja, ceño
+	# de enfado) y `brow_lift` las sube enteras (sorpresa). Antes el signo iba al revés: la sorpresa salía como enfado.
 	var brow: float = opts.get("brow", 0.0)
+	var brow_lift: float = opts.get("brow_lift", 0.0)
 	for side in [-1.0, 1.0]:
-		var b := head + Vector2(side * 0.37, -0.2) * r + Vector2(shift.x * 0.5, 0)
-		ci.draw_line(b + Vector2(-0.16 * r, side * brow * r), b + Vector2(0.16 * r, -side * brow * r), hair.darkened(0.25), lw * 1.2)
+		var b := head + Vector2(side * 0.37, -0.2 - brow_lift) * r + Vector2(shift.x * 0.5, 0)
+		ci.draw_line(b + Vector2(-0.16 * r, -side * brow * r), b + Vector2(0.16 * r, side * brow * r), hair.darkened(0.25), lw * 1.2)
 	# Nariz y mejillas.
 	ci.draw_line(head + Vector2(0.02, 0.18) * r + Vector2(shift.x * 0.4, 0), head + Vector2(0.07, 0.3) * r + Vector2(shift.x * 0.4, 0), Color(0, 0, 0, 0.18), lw)
 	for side in [-1.0, 1.0]:

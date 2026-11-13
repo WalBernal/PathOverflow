@@ -499,7 +499,17 @@ func open_dialogue(npc: Dictionary, dialogue: Dictionary) -> void:
 	tutorial.notify("talked:" + String(npc.get("id", "")))
 
 
+var _cine_was := 0.0
+
+
 func _process__body(_delta: float) -> void:
+	# En una escena con bandas de cine el HUD se aparta: en el celular las bandas lo cortaban por la mitad.
+	var cine := cutscene.bars() if cutscene != null else 0.0
+	if cine > 0.0 or _cine_was > 0.0:
+		_cine_was = cine
+		for node: CanvasItem in [hud, minimap, quest_tracker, event_log, touch_buttons]:
+			if node != null:
+				node.modulate.a = 1.0 - cine
 	hud.tutorial_point = tutorial.touch_point() if Touch.shown() and tutorial else ""   # T138
 	if event_log and tutorial:   # el registro de sucesos, debajo del tutorial si está a la vista (T147)
 		event_log.position.y = (tutorial.position.y + tutorial.size.y + 6.0) if tutorial.visible else EVENT_LOG_Y
@@ -1551,7 +1561,7 @@ func toggle_loot_filter() -> void:
 ## cada fotograma, porque el tamaño de las ventanas cambia con su contenido).
 ## (Y el tutorial comparte esquina con la hoja de personaje.)
 func _update_minimap() -> void:
-	tutorial.suppressed = character_sheet.visible or tree_screen.visible
+	tutorial.suppressed = character_sheet.visible or tree_screen.visible or cutscene.is_playing()   # ni el tutorial detrás de una escena
 	var windows: Array[Rect2] = []
 	for w: Control in [character_sheet, skills_panel, stash_panel, shop_panel, _waypoint_panel]:
 		if w.visible:

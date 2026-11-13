@@ -83,7 +83,8 @@ if (-not $ok) { Get-Content (Join-Path $out "dos_reconectar.txt") -Encoding utf8
 # celular (con ventana: mide FPS). Topes de muertes, atascos, FPS y avance; la tabla de partida, en docs/jugabilidad.md.
 $pilot = if ($Rapida) { @("zonas=zona1", "jugadores=1", "segundos=75") } else { @("zonas=zona1,zona2", "jugadores=1,4", "segundos=240") }
 $log = Join-Path $out "piloto.txt"
-$p = Start-Process $godot -ArgumentList (@("--rendering-method", "mobile", "--path", $root, "res://tools/play_mobile.tscn", "--") + $pilot + @("topes", "sin_capturas")) -NoNewWindow -Wait -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+# (En segundo plano: la ventana oculta y fuera de la pantalla, para no robar el foco ni tapar nada.)
+$p = Start-Process $godot -ArgumentList (@("--position", "9000,9000", "--rendering-method", "mobile", "--path", "`"$root`"", "res://tools/play_mobile.tscn", "--") + $pilot + @("topes", "sin_capturas")) -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
 $ok = $p.ExitCode -eq 0
 if (-not $ok) { $failed = $true }
 Write-Host ("[{0}] piloto" -f $(if ($ok) { "OK" } else { "FALLA" }))

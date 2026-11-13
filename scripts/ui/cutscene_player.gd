@@ -360,7 +360,7 @@ func _end_input() -> void:
 	if _input_edit:
 		_input_edit.visible = false
 		_input_edit.release_focus()
-		_hint.text = HINT_TEXT
+		_hint.text = _hint_text()
 
 
 ## Al saltar la escena: los pasos de escribir que falten se quedan con su valor por defecto.
@@ -375,7 +375,7 @@ func _default_inputs(from: int) -> void:
 
 func _finish() -> void:
 	skip_gate = Callable()
-	_skip_button.text = SKIP_TEXT
+	_skip_button.text = _skip_text()
 	_default_inputs(_index)
 	_stop_voice()
 	for m in _movers:   # quien estaba caminando llega a su sitio
@@ -512,9 +512,18 @@ var skip_gate := Callable()
 const SKIP_TEXT := "Saltar escena (Esc)"
 
 
+## Con el dedo no hay Esc ni Espacio: los textos de ayuda hablan de tocar.
+func _hint_text() -> String:
+	return "Avanza sola  ·  Toca: siguiente" if Touch.shown() else HINT_TEXT
+
+
+func _skip_text() -> String:
+	return "Saltar escena" if Touch.shown() else SKIP_TEXT
+
+
 ## Lo que dice el botón de saltar («Saltar escena · 1/2» mientras se vota).
 func set_skip_text(text: String) -> void:
-	_skip_button.text = text if text != "" else SKIP_TEXT
+	_skip_button.text = text if text != "" else _skip_text()
 
 
 func force_skip() -> void:
@@ -569,6 +578,11 @@ func _advance() -> void:
 		return
 	_stop_voice()
 	_next()
+
+
+## Cuánto están puestas las bandas de cine (0-1), para que el HUD se aparte mientras duren.
+func bars() -> float:
+	return _ease(_bars) if _bars > 0.0 else 0.0
 
 
 # --- Dibujo de efectos ---
