@@ -710,7 +710,48 @@ func _physics_process__body(delta: float) -> void:
 	_dust = _dust.filter(func(d: Dictionary) -> bool: return float(d["t"]) > 0.0)
 
 
+## Marca entre la multitud (T285): con CROWD_MIN enemigos o más a CROWD_RADIUS px.
+const CROWD_RADIUS := 150.0
+const CROWD_MIN := 6
+var _crowd_mark := 0.0
+var _crowd_check := 0.0
+var _crowded := false
+var _crowd_arrow: Node2D
+
+
+func _update_crowd_mark(delta: float) -> void:
+	_crowd_check -= delta
+	if _crowd_check <= 0.0:
+		_crowd_check = 0.15
+		var n := 0
+		if enemies != null and not puppet:
+			for p in enemies.positions:
+				if global_position.distance_squared_to(p) < CROWD_RADIUS * CROWD_RADIUS:
+					n += 1
+					if n >= CROWD_MIN:
+						break
+		_crowded = n >= CROWD_MIN
+	_crowd_mark = move_toward(_crowd_mark, 1.0 if _crowded else 0.0, delta * 4.0)
+	# La flecha, en su propia capa por encima de los números de daño y los nombres.
+	if _crowd_mark > 0.02 and _crowd_arrow == null:
+		_crowd_arrow = Node2D.new()
+		_crowd_arrow.z_index = 60
+		_crowd_arrow.draw.connect(_draw_crowd_arrow)
+		add_child(_crowd_arrow)
+	if _crowd_arrow != null:
+		_crowd_arrow.visible = _crowd_mark > 0.02 and is_alive()
+		_crowd_arrow.queue_redraw()
+
+
+func _draw_crowd_arrow() -> void:
+	var ay := -96.0 * PLAYER_SPRITE_SCALE + 4.0 * sin(Time.get_ticks_msec() / 1000.0 * 6.0)
+	var arrow := PackedVector2Array([Vector2(-11.0, ay), Vector2(11.0, ay), Vector2(0.0, ay + 14.0)])
+	_crowd_arrow.draw_colored_polygon(arrow, Color(0.75, 0.97, 1.0, 0.95 * _crowd_mark))
+	_crowd_arrow.draw_polyline(arrow + PackedVector2Array([arrow[0]]), Color(0, 0, 0, 0.85 * _crowd_mark), 2.5, true)
+
+
 func _process__body(delta: float) -> void:
+	_update_crowd_mark(delta)
 	_ensure_sprite()
 	_hurt_time = maxf(0.0, _hurt_time - delta)
 	_tick_anim(delta)
@@ -916,6 +957,13 @@ func _draw__body() -> void:
 		var ga: float = g["t"] / 0.25 * 0.4
 		draw_rect(Rect2(gp + Vector2(-8.0, -30.0), Vector2(16.0, 30.0)), Color(0.55, 0.85, 1.0, ga))
 		draw_circle(gp + Vector2(0.0, -38.0), 8.0, Color(0.55, 0.85, 1.0, ga))
+	# (T285) Entre la multitud: un aro claro a sus pies y una flecha sobre la cabeza, para no perderse.
+	if _crowd_mark > 0.02 and is_alive():
+		var mark_t := Time.get_ticks_msec() / 1000.0
+		draw_set_transform(Vector2(0.0, RADIUS * 0.6), 0.0, Vector2(1.0, 0.5))
+		draw_arc(Vector2.ZERO, 34.0 + 2.0 * sin(mark_t * 5.0), 0.0, TAU, 40, Color(0, 0, 0, 0.55 * _crowd_mark), 6.0, true)
+		draw_arc(Vector2.ZERO, 34.0 + 2.0 * sin(mark_t * 5.0), 0.0, TAU, 40, Color(0.75, 0.97, 1.0, 0.95 * _crowd_mark), 3.0, true)
+		draw_set_transform(Vector2.ZERO)
 	if _stash_label > 0.0:
 		var font := ThemeDB.fallback_font
 		var fy := -64.0 - (0.6 - _stash_label) * 30.0

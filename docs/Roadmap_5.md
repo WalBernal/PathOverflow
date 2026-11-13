@@ -474,12 +474,13 @@ Origen: partida de prueba del 12-11-2026
 - **Turnos de ataque** de los enemigos normales: 3 golpes cuerpo a cuerpo por intervalo a cada jugador, 3 disparos cada 0,8 s y 2 embestidas o golpes de área por segundo. Los élites no esperan. Vida y daño de cada enemigo, sin tocar.
 - Comparación con los mismos mapas (zona2 y zona3, tres pasadas de cada caso): **de 7 a 2 muertes, un 19 % menos de daño y un 28 % menos de enemigos encima a la vez**. El primer ajuste (ver a 430 px, 4 golpes) no hacía nada medible y se cambió. Cuesta un 26 % menos de bajas por minuto.
 - **No se hizo**: el contagio entre manadas con retraso (subía la presión, que es lo contrario de lo que se busca) ni que los que esperan turno rodeen o amaguen (esperan pegados, como antes). Sin jugar a mano: no se sabe cómo se siente que una manada cercana no reaccione.
-### [ ] T285 · Multitudes que se leen · M
+### [x] T285 · Multitudes que se leen · M
 Origen: partida de prueba del 12-11-2026
-- El personaje siempre a la vista: contorno cuando lo tapan enemigos o avisos, y los avisos se dibujan por debajo de él.
-- Lo peligroso destaca y lo demás se apaga: el aviso que te va a dar en medio segundo, más fuerte; los nombres de élite no se pisan (se apilan o se abrevian) y los bocadillos de los enemigos, uno a la vez.
-- Capturas antes y después con 30 y 60 enemigos encima, PC y celular.
-
+- **El personaje, a la vista**: con 6 enemigos o más a 150 px, un aro claro a sus pies y una flecha sobre la cabeza, dibujada por encima de los números de daño y los nombres; y las etiquetas del botín que caen sobre él se atenúan.
+- **Lo que va a pegar ya destaca**: al aviso de ataque al que le quedan menos de 0,3 s se le sube la intensidad y cambia a naranja; con multitud, los demás se apagan un 40 %.
+- **Nombres y frases**: como mucho 6 nombres de élite a la vez (los más cercanos; los únicos, siempre), el que pisaría a otro sube un renglón, y solo habla un enemigo a la vez.
+- Capturas del perfil de celular con 30 y 60 enemigos, antes y después: `docs/capturas/interfaz/285_multitud_*.png`.
+- **No se hizo**: el contorno del personaje cuando lo tapan (hay flecha y aro en su lugar) ni las capturas en PC. Con 60 enemigos encima los números de daño siguen tapando el cuerpo del personaje, y los nombres todavía pueden pisar el bocadillo.
 ### [ ] T286 · El ritmo de la zona · M
 Origen: usuario
 - Que lo ancho tenga altibajos: tramos de calma, un par de encuentros grandes por zona en los claros (con su aviso) y el resto manadas sueltas, en vez de densidad uniforme.
@@ -726,3 +727,4 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 2026-11-12 · T282 · Versión 6.3.0 publicada con el visto bueno del usuario (APK código 48, release v6.3.0, `latest.json` comprobado; Windows e instalador rehechos). `docs/prueba_celular_6.3.md`: lo primero, la prueba de rendimiento en el teléfono. Nada medido en un teléfono ni jugado a mano.
 - 2026-11-12 · T283 · Piloto táctil rehecho (a la salida, reaparece en el campamento, equipo de su nivel, semilla fija, deja al enemigo que no cae) y dentro de `run_checks` como `piloto`. Tabla de partida en `docs/jugabilidad.md`: en el acto I, de 1 a 5 muertes en 4 minutos, de 13 a 56 enemigos a 300 px a la vez, menos del 12 % del tiempo sin pelea y llega a la salida 5 de 8 veces; la plaza abierta es la peor plantilla. Las cifras bailan de una pasada a otra.
 - 2026-11-12 · T284 · Manadas que duermen hasta verte a 320 px (o heridas, o avisadas por su manada) y ataques por turnos de los enemigos normales (3 cuerpo a cuerpo por intervalo, 3 disparos cada 0,8 s, 2 embestidas o áreas por segundo), solo en las zonas generadas de la historia. Con los mismos mapas y tres pasadas por caso: de 7 a 2 muertes del piloto, −19 % de daño y −28 % de enemigos a 300 px; un primer ajuste más suave no daba nada medible. Cuesta un 26 % menos de bajas por minuto. Nadie lo ha jugado a mano.
+- 2026-11-12 · T285 · Multitudes que se leen: flecha y aro del jugador cuando lo rodean (por encima de números y nombres), botín atenuado sobre él, avisos inminentes más fuertes y los demás apagados con multitud, tope de 6 nombres de élite que no se pisan y una sola frase a la vez. Capturas con 30 y 60 enemigos (perfil de celular). Con 60 encima los números de daño aún tapan el cuerpo.

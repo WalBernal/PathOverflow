@@ -184,11 +184,18 @@ func _draw_ground_icon(d: Dictionary, color: Color, filtered: bool) -> void:
 	ItemIcons.draw_item(self, Rect2(p - Vector2(ICON_SIZE, ICON_SIZE) / 2.0, Vector2(ICON_SIZE, ICON_SIZE)), item, Color(1, 1, 1, 0.55 if filtered else 1.0))
 
 
+const CROWD_LABEL_ALPHA := 0.28
+
+
 func _draw__body() -> void:
 	var font := ThemeDB.fallback_font
 	var ascent := font.get_ascent(Accessibility.world_size(FONT_SIZE))
 	for c in coins:
 		_draw_coin(c, font)
+	# (T285) Rodeado de enemigos, las etiquetas que caen sobre el personaje se atenúan para no taparlo.
+	var body := Rect2()
+	if player != null and player.is_alive() and bool(player.get("_crowded")):
+		body = Rect2(player.global_position + Vector2(-34.0, -92.0), Vector2(68.0, 112.0))
 	for i in drops.size():
 		var d := drops[i]
 		if not _visible(d):
@@ -203,6 +210,10 @@ func _draw__body() -> void:
 		var alpha := label_alpha(float(d.get("age", 9.0)))
 		if alpha <= 0.0:
 			continue
+		var back := 1.0
+		if body.has_area() and rect.intersects(body) and i != _hovered:
+			alpha *= CROWD_LABEL_ALPHA
+			back = CROWD_LABEL_ALPHA
 		color.a *= alpha
 		if not filtered and (LootFilter.beams(item) or item.rarity == Rarity.Item.UNIQUE or item.rarity == Rarity.Item.SET):
 			# Haz de luz: fuerte los primeros segundos, luego queda tenue (se ve de lejos).
@@ -211,7 +222,7 @@ func _draw__body() -> void:
 			for k in 6:
 				var w := 10.0 - k * 1.4
 				draw_rect(Rect2(bx - w / 2.0, rect.position.y - 260.0 + k * 40.0, w, 40.0), Color(color, strength * (0.15 + 0.12 * k)))
-		draw_rect(rect, Color(0.18, 0.16, 0.22, 0.95) if i == _hovered else Color(0, 0, 0, 0.8))
+		draw_rect(rect, Color(0.18, 0.16, 0.22, 0.95) if i == _hovered else Color(0, 0, 0, 0.8 * back))
 		if item.rarity >= Rarity.Item.UNIQUE or not item.is_equipment() or i == _hovered:
 			draw_rect(rect, color, false, 1.5)
 		if not filtered and LootFilter.highlighted(item):

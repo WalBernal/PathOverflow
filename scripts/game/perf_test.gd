@@ -108,6 +108,16 @@ func _run() -> void:
 		if n == CROWD:
 			base = m
 		_lines.append(_row("%d enemigos" % n, m))
+		if OS.get_cmdline_user_args().has("fotos") and n in [30, 60]:   # cómo se lee la multitud (T285)
+			_label.visible = false
+			for k in 3:
+				for f in 20:
+					await get_tree().process_frame
+					_tick()
+				await RenderingServer.frame_post_draw
+				DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://capturas/"))
+				get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("user://capturas/multitud_%d_%d.png" % [n, k]))
+			_label.visible = true
 		stages.append([n, m["prof"]])
 	_lines.append("")
 	_lines.append("Reparto por función (ms por fotograma; proceso, física y dibujo de cada pieza):")

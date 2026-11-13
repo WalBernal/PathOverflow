@@ -2930,19 +2930,45 @@ func _draw_all() -> void:
 	_draw_role_marks()
 	Prof.add(&"enemy_manager._draw · volcar lotes", pt)
 	pt = Time.get_ticks_usec()
+	# (T285) Nombres de élites y únicos: primero los más cercanos al jugador, como mucho
+	# MAX_LABELS; el que pisaría a otro sube un renglón, y solo habla uno a la vez (el más cercano).
+	var focus := player.global_position if player != null else view.get_center()
+	labels.sort_custom(func(a: int, b: int) -> bool: return positions[a].distance_squared_to(focus) < positions[b].distance_squared_to(focus))
+	var placed: Array[Rect2] = []
+	var name_size := Accessibility.world_size(14)
+	var quoted := false
 	for i in labels:
+		if placed.size() >= MAX_LABELS and rarities[i] < Rarity.Enemy.UNIQUE:
+			continue
 		var r := radii[i]
 		var w := maxf(r * 2.0, 30.0)
 		var top := positions[i] + Vector2(-w / 2.0, -visual_radius(r) * 1.1 - 8.0)
 		var name_y := -6.0 - (14.0 if not _state_ids(i).is_empty() else 0.0)
-		var name_size := Accessibility.world_size(14)
+		var text_w := minf(font.get_string_size(names[i], HORIZONTAL_ALIGNMENT_LEFT, -1, name_size).x, w + 160.0)
+		var box := Rect2(positions[i].x - text_w / 2.0, top.y + name_y - name_size, text_w, name_size + 3.0)
+		for attempt in LABEL_STACK:
+			var clash := false
+			for other in placed:
+				if box.intersects(other):
+					clash = true
+					break
+			if not clash:
+				break
+			box.position.y -= name_size + 3.0
+			name_y -= name_size + 3.0
+		placed.append(box)
 		draw_string_outline(font, top + Vector2(-80.0, name_y), names[i], HORIZONTAL_ALIGNMENT_CENTER, w + 160.0, name_size, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, top + Vector2(-80.0, name_y), names[i], HORIZONTAL_ALIGNMENT_CENTER,
 			w + 160.0, name_size, Rarity.enemy_color(rarities[i]))
 		var quote_t := float((traits[i] as Dictionary).get("quote_t", 0.0))
-		if quote_t > 0.0:
+		if quote_t > 0.0 and not quoted:
+			quoted = true
 			_draw_quote(font, positions[i].x, top.y + name_y - 18.0, String(traits[i]["quote"]), clampf(quote_t / 0.4, 0.0, 1.0))
 
+
+## Nombres de élite a la vez en pantalla y renglones que puede subir uno para no pisar a otro (T285).
+const MAX_LABELS := 6
+const LABEL_STACK := 4
 
 # --- Dibujo por lotes: rectángulos, círculos y aros como triángulos de un solo arreglo ---
 
@@ -3025,6 +3051,9 @@ func _batch_oval(p: Vector2, radius: float, squash: float, c: Color, segments :=
 		_batch_indices.append_array([b, b + 1 + k, b + 1 + (k + 1) % segments])
 
 
+## Un aviso «caliente»: le queda menos de esto para pegar (T285). Se pinta más fuerte y más claro.
+const TELEGRAPH_HOT := 0.3
+const TELEGRAPH_NOW := Color(1.0, 0.55, 0.3)
 ## Con más avisos de ataque a la vista que estos, se dibujan sin adornos (T279).
 const TELEGRAPH_DETAIL := 10
 var _telegraphs_seen := 0
@@ -3288,11 +3317,16 @@ func _draw_attacks(font: Font, view: Rect2) -> void:
 	# el relleno rojo que avisa del golpe se ve igual y cuesta la mitad.
 	var crowded := _telegraphs_seen > TELEGRAPH_DETAIL or GraphicsQuality.lean()
 	var seg := 16 if crowded else 32
+	var dim := 0.6 if crowded else 1.0
 	_telegraphs_seen = 0
 	for i in positions.size():
 		if not far_view.has_point(positions[i]) or (windups[i] <= 0.0 and not casting.has(ids[i])):
 			continue
 		_telegraphs_seen += 1
+		# (T285) Lo que va a pegar ya (le quedan menos de TELEGRAPH_HOT s) destaca; con multitud, lo demás se apaga.
+		var hot := windups[i] > 0.0 and windups[i] < TELEGRAPH_HOT
+		var base_a := dim * (1.5 if hot else 1.0)
+		var fill_a := 2.1 if hot else dim
 		var atk: Dictionary = all_types[types[i]].get("attack", {}) if types[i] < all_types.size() else {}
 		var pos := positions[i]
 		var dir := attack_dirs[i]
@@ -3300,8 +3334,8 @@ func _draw_attacks(font: Font, view: Rect2) -> void:
 			# Golpe pesado: círculo rojo que se llena y un "!" encima.
 			var ht := clampf(1.0 - windups[i] / HEAVY_WINDUP, 0.0, 1.0)
 			var hr := _heavy_radius(i)
-			_batch_circle(pos, hr, Color(TELEGRAPH, 0.12), seg)
-			_batch_circle(pos, hr * ht, Color(TELEGRAPH, 0.26), seg)
+			_batch_circle(pos, hr, Color(TELEGRAPH, 0.12 * base_a), seg)
+			_batch_circle(pos, hr * ht, Color(TELEGRAPH_NOW if hot else TELEGRAPH, 0.26 * fill_a), seg)
 			if not crowded: post_fx.append(FxArt.marching_ring.bind(self, pos, hr, tele_t, Color(TELEGRAPH, 0.6 + 0.4 * ht)))   # borde de trazos que gira (T99)
 			if not crowded: post_fx.append(FxArt.closing_ripples.bind(self, pos, hr, tele_t, Color(TELEGRAPH.lightened(0.3), 0.7)))
 			_hatch_circle(pos, hr, Color.WHITE)
@@ -3319,17 +3353,17 @@ func _draw_attacks(font: Font, view: Rect2) -> void:
 			match String(atk.get("kind", "")):
 				"slam":
 					var radius := float(atk.get("radius", 100.0))
-					_batch_circle(pos, radius, Color(TELEGRAPH, 0.10), seg)
-					_batch_circle(pos, radius * t, Color(TELEGRAPH, 0.22), seg)
+					_batch_circle(pos, radius, Color(TELEGRAPH, 0.10 * base_a), seg)
+					_batch_circle(pos, radius * t, Color(TELEGRAPH_NOW if hot else TELEGRAPH, 0.22 * fill_a), seg)
 					if not crowded: post_fx.append(FxArt.marching_ring.bind(self, pos, radius, tele_t, Color(TELEGRAPH, 0.7), 2.5))
 					if not crowded: post_fx.append(FxArt.closing_ripples.bind(self, pos, radius, tele_t, Color(TELEGRAPH.lightened(0.3), 0.6)))
 					_hatch_circle(pos, radius, Color.WHITE)
 				"cone":
 					var radius := float(atk.get("range", 160.0)) + 20.0
 					var half := deg_to_rad(float(atk.get("angle", 60.0))) / 2.0
-					_batch_convex(_cone_points(pos, dir, radius, half), Color(TELEGRAPH, 0.10))
+					_batch_convex(_cone_points(pos, dir, radius, half), Color(TELEGRAPH, 0.10 * base_a))
 					if t > 0.03:
-						_batch_convex(_cone_points(pos, dir, radius * t, half), Color(TELEGRAPH, 0.22))
+						_batch_convex(_cone_points(pos, dir, radius * t, half), Color(TELEGRAPH_NOW if hot else TELEGRAPH, 0.22 * fill_a))
 					var outline := _cone_points(pos, dir, radius, half)
 					outline.append(outline[0])
 					draw_polyline(outline, Color(TELEGRAPH, 0.7), 2.0, true)
@@ -3338,9 +3372,9 @@ func _draw_attacks(font: Font, view: Rect2) -> void:
 					var length := float(atk.get("dash_speed", 600.0)) * float(atk.get("dash_time", 0.5))
 					var w := float(atk.get("width", 30.0)) + radii[i]
 					var side := dir.orthogonal() * w * 0.5
-					_batch_convex(PackedVector2Array([pos + side, pos + side + dir * length, pos - side + dir * length, pos - side]), Color(TELEGRAPH, 0.10))
+					_batch_convex(PackedVector2Array([pos + side, pos + side + dir * length, pos - side + dir * length, pos - side]), Color(TELEGRAPH, 0.10 * base_a))
 					if t > 0.03:   # con t = 0 el polígono no tiene área y no se puede triangular
-						_batch_convex(PackedVector2Array([pos + side, pos + side + dir * length * t, pos - side + dir * length * t, pos - side]), Color(TELEGRAPH, 0.22))
+						_batch_convex(PackedVector2Array([pos + side, pos + side + dir * length * t, pos - side + dir * length * t, pos - side]), Color(TELEGRAPH_NOW if hot else TELEGRAPH, 0.22 * fill_a))
 					draw_polyline(PackedVector2Array([pos + side, pos + side + dir * length]), Color(TELEGRAPH, 0.6), 2.0, true)
 					draw_polyline(PackedVector2Array([pos - side, pos - side + dir * length]), Color(TELEGRAPH, 0.6), 2.0, true)
 					if not crowded: post_fx.append(FxArt.chevrons.bind(self, pos, dir, length, w * 0.35, tele_t, Color(TELEGRAPH.lightened(0.3), 0.8)))   # hacia dónde embiste (T99)
