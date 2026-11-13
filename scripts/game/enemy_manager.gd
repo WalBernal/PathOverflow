@@ -461,6 +461,9 @@ var last_simulation_ms := 0.0
 var last_drawn_count := 0
 ## Tiempo de CPU del último _draw (ms), para la prueba de rendimiento.
 var last_draw_ms := 0.0
+## Solo para la prueba de rendimiento (PerfTest, T277): partes del dibujo apagadas
+## («avisos», «barras», «cuerpos»), para medir qué cuesta cada una.
+static var bench_off := {}
 
 var _next_id := 1
 var _multimesh: MultiMesh
@@ -2690,7 +2693,7 @@ func _process(delta: float) -> void:
 	var n := positions.size()
 	if n > _multimesh.instance_count:
 		_multimesh.instance_count = maxi(n, _multimesh.instance_count * 2)
-	_multimesh.visible_instance_count = n
+	_multimesh.visible_instance_count = 0 if bench_off.has("cuerpos") else n
 	var all_types := enemy_types()
 	var now := Time.get_ticks_msec() / 1000.0
 	# Embestidas: van y vuelven (seno) y caducan.
@@ -2814,7 +2817,12 @@ func _draw_all() -> void:
 	# Solo lo que se ve en cámara (con margen); con muchos enemigos en pantalla, los
 	# efectos de estados y afijos pasan a una versión simple (un halo por estado).
 	var view := (get_canvas_transform().affine_inverse() * get_viewport_rect()).grow(CULL_MARGIN)
-	_draw_attacks(font, view)
+	if not bench_off.has("avisos"):
+		_draw_attacks(font, view)
+	if bench_off.has("barras"):
+		_flush_batch()
+		_flush_shapes()
+		return
 	var tt := Time.get_ticks_msec() / 1000.0
 	var labels: Array[int] = []   # élites y únicos: nombre (y frase) encima de las barras
 	var on_screen: Array[int] = []

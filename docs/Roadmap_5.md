@@ -421,26 +421,26 @@ Orden: primero que vaya fluido (59), luego que la multitud se pueda jugar y leer
 
 ## Fase 59 — Fluido con multitud (versión 6.3.0)
 
-### [ ] T277 · Saber dónde se va el fotograma · M
+### [x] T277 · Saber dónde se va el fotograma · M
 Origen: usuario
-- Banco de multitud (`tools/bench_crowd.tscn`): 30, 60, 100 y 150 enemigos en pantalla peleando, con el perfil de celular. Por cada tramo: FPS medios, percentil 1 %, peor fotograma, y el coste **por partes** apagando una cada vez (cuerpos de enemigos, avisos de ataque, nombres y barras de vida, números de daño, efectos de habilidades, sombras y luces, filtro de píxeles, HUD, simulación).
-- **Medir en el teléfono de verdad**: «Prueba de rendimiento» en Pausa → Ajustes (60 s de multitud fija) que deja un informe de texto para compartir, con el modelo del teléfono y los mismos números. Sin esto todo lo demás se ajusta a ciegas.
-- Presupuesto escrito en `docs/rendimiento.md`: qué FPS se exigen con 60 enemigos en pantalla en PC con perfil de celular y cuál se espera en el teléfono del usuario; la lista de lo más caro, ordenada. Las tareas siguientes atacan esa lista en orden (si la medida contradice lo que se supone aquí, se reescriben).
+- Banco de multitud (`scenes/game/perf_test.tscn -- banco movil`): 0, 30, 60, 100 y 150 enemigos en pantalla peleando, con el perfil de celular. Por cada tramo: FPS medios, percentil 1 %, peor fotograma, y el coste **por partes** apagando una cada vez (cuerpos de enemigos, avisos de ataque, nombres y barras de vida, números de daño, efectos de habilidades, luces, filtro de píxeles, suelo y decorado, HUD, simulación, habilidades).
+- **Medir en el teléfono de verdad**: «Prueba de rendimiento» en Pausa → Ajustes (minuto y medio) que deja un informe de texto para copiar, con el modelo del teléfono y los mismos números. Sin esto todo lo demás se ajusta a ciegas.
+- Presupuesto escrito en `docs/rendimiento.md`: qué se exige con 60 enemigos en pantalla en PC con perfil de celular; la lista de lo más caro, ordenada. Las tareas siguientes atacan esa lista en orden.
+- **Resultado: la medida contradijo lo supuesto y T278-T279 se reescribieron.** Lo caro no son los enemigos (ni sus cuerpos, ni sus avisos, ni su inteligencia), sino el suelo y el decorado (3.700 llamadas de dibujo con la zona vacía) y resolver el combate en la física.
 
-### [ ] T278 · Dibujar la multitud barato · M
-Origen: usuario
-- Lo que T277 señale primero. Lo previsible: los enemigos en un solo lote de dibujo (`MultiMesh` o un `_draw` único por hoja de sprites), nada fuera de la pantalla, y sus sombras y contornos sin pases extra.
-- Avisos de ataque: los de la misma manada se funden en una sola forma; tope de avisos dibujados a la vez (los más cercanos al jugador primero).
-- Nombres, barras de vida y números de daño: tope por pantalla, agrupar números del mismo golpe en área («×12 · 340») y sin crear nodos por número.
-- Meta: con 60 enemigos en pantalla, los FPS del banco no bajan de los que da con 20. Capturas antes y después: no debe verse peor.
+### [ ] T278 · El suelo y el decorado, baratos · M
+Origen: T277 (`docs/rendimiento.md`, punto 1)
+- La zona vacía gasta 9,5 ms y 3.700 llamadas de dibujo por fotograma: el suelo, los bordes, las manchas, los obstáculos y el decorado se redibujan pieza a pieza. Lo que no cambia se dibuja **una vez** (por trozos de mapa, a textura o a malla) y se reutiliza; lo animado (antorchas, agua, clima), aparte y solo lo que está en pantalla.
+- Después, lo siguiente de la lista: el HUD (2-5 ms: que no se redibuje entero cada fotograma) y el dibujo propio de `EnemyManager` (2-5 ms con 60-150 enemigos).
+- Meta en el banco: 0 enemigos ≤ 4 ms y menos de 400 llamadas de dibujo. Capturas antes y después de las cuatro plantillas: no debe verse distinto.
 
-### [ ] T279 · Simular la multitud barato · M
-Origen: usuario
-- Los enemigos lejos del jugador (fuera de pantalla y medio más) piensan cada varios fotogramas y no buscan camino; los que no han visto a nadie, dormidos hasta que alguien se acerque.
-- Los empujones entre vecinos y los golpes en área, por la rejilla que ya existe, con tope de vecinos mirados.
-- En grupo: el anfitrión no manda por la red a quien no ve a ese enemigo (o lo manda menos veces). `dos_historia` y `dos_jefe` en `[OK]` y el espejo del invitado sin saltos.
-- Meta: la simulación con 400 enemigos en la zona de 4 jugadores, por debajo de 2 ms (hoy 3,8-4,9).
-
+### [ ] T279 · Pelear, barato · M
+Origen: T277 (`docs/rendimiento.md`, punto 2)
+- Con 60 enemigos la física cuesta 10-15 ms por fotograma y la inteligencia de los enemigos solo 0,7: el coste aparece al resolver golpes, muertes y botín. **Primero perfilar** (tiempos por función de `SkillController`, `EnemyManager.damage`/muertes, `LootManager`, `ImpactFx`, números, sonidos) y escribir el reparto en `docs/rendimiento.md`; después abaratar lo que salga, de mayor a menor.
+- Que la física no dé dos pasos en un fotograma cuando va justo (tope de pasos por fotograma, o el combate con paso variable): hoy ir lento hace ir más lento.
+- La deriva: tras dos minutos de pelea el fotograma cuesta 3,5-4 ms más con los mismos enemigos; encontrar qué se acumula (cadáveres, manchas, botín, efectos, listas que no se vacían) y ponerle tope.
+- En grupo nada cambia a la vista: `dos_historia` y `dos_jefe` en `[OK]`.
+- Meta en el banco: 60 enemigos ≤ 9 ms y 100 ≤ 12 ms; deriva < 1 ms.
 ### [ ] T280 · Que responda al dedo · M
 Origen: usuario
 - Los tirones: fuera los fotogramas de más de 50 ms. Precargar al entrar en la zona lo que hoy se compila o se carga en el primer uso (sombreadores, partículas, sonidos, hojas de sprites de los enemigos de esa zona) y reutilizar proyectiles, efectos y números en vez de crearlos y borrarlos.
@@ -715,3 +715,4 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 2026-11-12 · T275b · Pelear en lo ancho. **Los enemigos ya rodeaban**: la premisa de la tarea («no se apartan») era falsa; se separan por empujones y doce que llegan en fila ocupan 5 de 8 sectores alrededor del jugador en 200 fotogramas (3,3 s). Se probó un paso lateral para flanquear en cuatro variantes: entre un 7 % antes y un 15 % después, sin mejora clara, así que **el movimiento de los enemigos no se tocó**; queda la prueba `_test_flanking` que lo documenta. Medidor nuevo `tools/bench_zone.tscn` (FPS, ms por fotograma y ms de simulación de enemigos dentro de la zona generada más grande, con el generador de antes, para 1 y para 4 jugadores; `ZoneLayout.force_players` solo para medir). En este PC con el renderizador y el perfil de celular, zona3: antes 78 fps (173 enemigos, 1,73 ms de enemigos), 1 jugador 100 fps (232 enemigos, 2,11 ms), 4 jugadores 70 fps (389 enemigos, 3,81 ms). **Con 4 jugadores baja un 10 % y la simulación de enemigos cuesta el doble; en un teléfono de verdad no está medido.** Cámara, minimapa y mapa grande se leen con la zona de 8720 × 4240 px (docs/capturas/estetica/275b_*.png).
 - 12-11-2026 · Partida de prueba con interfaz de celular antes de la 6.2.0 (`tools/play_mobile.tscn`): sin atascos en los mapas anchos, pero llegan 20-50 enemigos a la vez y el piloto muere mucho más que con el generador de antes; 28 fps con multitud. Ideas de móvil y portátil al banco.
 - 2026-11-12 · T276 · Versión 6.2.0 publicada (APK código 47, release v6.2.0, `latest.json` comprobado; Windows e instalador rehechos). Antes, con el visto bueno del usuario («bájala un poco y luego publícalo»): `ZoneLayout.PACK_EASE` 0,8 (manadas ×0,88 por celda respecto a antes de T274: 489 → 731 con 1 jugador, 926 con 4) y `WIDE_KEY_GAP` 650 px de las manadas a entradas y salidas. El piloto táctil pasó de 6/24/36 muertes por zona a 0/8/2 (una sola pasada, otras semillas y plantillas: indicio, no medida). `run_checks -Rapida` 10 de 10. Nadie lo ha jugado a mano. Cola nueva: fases 59-61 (T277-T293), fluidez con multitud, pelear en lo abierto y comodidad en la mano.
+- 2026-11-12 · T277 · Prueba de rendimiento con multitud (`scripts/game/perf_test.gd`): banco en el PC y botón en Pausa → Ajustes que deja un informe para copiar. Medido en este PC con perfil de celular: zona vacía 9,5 ms y 3.764 llamadas de dibujo; 60 enemigos 22,8 ms (44 fps); 150, 35,5 ms (28 fps); GPU 2-3 ms. **Lo caro es el suelo y el decorado (−6 a −9 ms al apagarlo) y la física del combate (10-15 ms; la IA de los enemigos, 0,7)**; cuerpos, avisos, barras y números, dentro del ruido (±4 ms). T278 y T279 reescritas con eso. `docs/rendimiento.md` con la tabla, la lista y las metas. Sin medida en un teléfono; el botón del juego no se pulsó a mano (sí se ejecutó la escena y se capturó el informe: docs/capturas/interfaz/277_informe.png).

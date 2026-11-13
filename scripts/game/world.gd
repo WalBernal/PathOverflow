@@ -504,6 +504,7 @@ func _ready() -> void:
 	skills.not_enough_mana.connect(func() -> void: _player_line("no_mana"))
 	ui.return_to_menu_requested.connect(_return_to_menu)
 	ui.quit_requested.connect(_quit_game)
+	ui.perf_test_requested.connect(_run_perf_test)
 	ui.dialogue_action.connect(_on_dialogue_action)
 	ui.shop_refresh_requested.connect(_refresh_shop)
 	ui.waypoint_selected.connect(func(zone_id: String) -> void: travel_to(zone_id, "waypoint"))
@@ -780,6 +781,17 @@ func save_now() -> void:
 
 func _mark_dirty() -> void:
 	_dirty = true
+
+
+## Prueba de rendimiento (T277): como volver al menú, pero a PerfTest.
+func _run_perf_test() -> void:
+	_close_visit()
+	save_now()
+	GameData.net().presence.leave_world()
+	Sfx.ambient("")
+	get_tree().paused = false
+	GameData.current_character = null
+	get_tree().change_scene_to_file("res://scenes/game/perf_test.tscn")
 
 
 func _return_to_menu() -> void:

@@ -7,6 +7,8 @@ extends CanvasLayer
 
 signal return_to_menu_requested
 signal quit_requested
+## Pausa → Ajustes → «Prueba de rendimiento» (T277): guardar e ir a PerfTest.
+signal perf_test_requested
 signal dialogue_action(action: Dictionary)
 signal waypoint_selected(zone_id: String)
 signal shop_refresh_requested
@@ -732,6 +734,9 @@ func _build_pause_menu() -> Control:
 		GameSettings.set_value("interface", "show_fps", Hud.show_fps)
 		counter.text = "Contador de FPS: " + ("sí" if Hud.show_fps else "no"))
 	extra.add_child(counter)
+	var perf := UiStyle.button("Prueba de rendimiento", func() -> void: perf_test_requested.emit(), PAUSE_BUTTON_W)
+	perf.tooltip_text = "Guarda la partida y mide un minuto y medio de pelea con muchos enemigos (un personaje de prueba, no el tuyo).\nAl acabar enseña un informe para copiar y compartir."
+	extra.add_child(perf)
 	var tips_button := UiStyle.button("", func() -> void: pass, PAUSE_BUTTON_W)
 	tips_button.text = "Consejos de mecánicas: " + ("sí" if TipPanel.enabled() else "no")
 	tips_button.tooltip_text = "Un aviso corto la primera vez que aparece la esquiva, las cargas, los golpes pesados,\nlos terrenos o una mecánica de arena de jefe."
