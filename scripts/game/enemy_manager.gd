@@ -2845,7 +2845,7 @@ func _draw_all() -> void:
 	for i in positions.size():
 		if view.has_point(positions[i]):
 			on_screen.append(i)
-	var simple := on_screen.size() > FX_DETAIL_LIMIT
+	var simple := on_screen.size() > FX_DETAIL_LIMIT or GraphicsQuality.lean()
 	last_drawn_count = on_screen.size()
 	for c in _commanders:   # el radio de sus órdenes, en dorado
 		if view.has_point(c["pos"]):
@@ -3268,7 +3268,7 @@ func _draw_attacks(font: Font, view: Rect2) -> void:
 	var post_fx: Array[Callable] = []
 	# (T279) Con muchos avisos a la vez, sin los adornos animados del borde y con menos lados:
 	# el relleno rojo que avisa del golpe se ve igual y cuesta la mitad.
-	var crowded := _telegraphs_seen > TELEGRAPH_DETAIL
+	var crowded := _telegraphs_seen > TELEGRAPH_DETAIL or GraphicsQuality.lean()
 	var seg := 16 if crowded else 32
 	_telegraphs_seen = 0
 	for i in positions.size():

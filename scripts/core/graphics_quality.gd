@@ -41,6 +41,8 @@ static func set_fps_choice(v: int) -> void:
 
 ## El límite que se usa ahora (0 = sin límite).
 static func effective_fps() -> int:
+	if saver_on:
+		return SAVER_FPS
 	var v := fps_choice()
 	if v >= 0:
 		return v
@@ -111,7 +113,7 @@ static func set_level(value: int) -> void:
 
 
 static func preset(at := -1) -> Dictionary:
-	var p: Dictionary = PRESETS[level if at < 0 else clampi(at, 0, 2)]
+	var p: Dictionary = PRESETS[effective_level() if at < 0 else clampi(at, 0, 2)]
 	if GameSettings.is_mobile() and int(p["lights"]) > MOBILE_LIGHTS:
 		p = p.duplicate()
 		p["lights"] = MOBILE_LIGHTS
@@ -125,3 +127,110 @@ static func name_of(at := -1) -> String:
 ## ¿Cabe un efecto de `amount` partículas con `live` ya vivas?
 static func fits_particles(live: int, amount: int, at := -1) -> bool:
 	return amount > 0 and live + amount <= int(preset(at)["particles"])
+
+
+# --- Calidad que se adapta sola y ahorro de batería (T281) ---
+
+## «Calidad automática» (Pausa → Gráficos; encendida de entrada en el celular): si la partida
+## va por debajo de LOW_FRACTION del objetivo de FPS durante WATCH_WINDOW segundos, baja un
+## paso; cuando lleva un rato yendo bien, lo devuelve. Los pasos: primero la calidad gráfica
+## (alta → media → baja: luces, partículas, bloom) y, ya en baja, el modo «ligero» (avisos de
+## ataque sin adornos, estados simplificados y números de daño agrupados). Lo elegido por el
+## jugador no se toca ni se guarda cambiado: `drop` es solo de esta partida.
+const WATCH_WINDOW := 2.0
+const LOW_FRACTION := 0.75
+const GOOD_FRACTION := 0.95
+const RESTORE_AFTER := 20.0
+const RESTORE_MAX := 300.0
+## Si vuelve a bajar antes de esto tras subir, la siguiente subida tarda el doble.
+const RELAPSE := 12.0
+const SAVER_FPS := 30
+
+static var adaptive_on := bool(GameSettings.get_value("graphics", "adaptive", false))
+## «Ahorro de batería»: 30 FPS, calidad baja y modo ligero, pase lo que pase.
+static var saver_on := bool(GameSettings.get_value("graphics", "battery_saver", false))
+static var drop := 0
+static var _watch_time := 0.0
+static var _watch_frames := 0
+static var _good_time := 0.0
+static var _restore_after := RESTORE_AFTER
+static var _since_restore := 999.0
+
+
+static func set_adaptive(on: bool) -> void:
+	adaptive_on = on
+	GameSettings.set_value("graphics", "adaptive", on)
+	reset_watch()
+
+
+static func set_saver(on: bool) -> void:
+	saver_on = on
+	GameSettings.set_value("graphics", "battery_saver", on)
+	apply_fps()
+
+
+static func reset_watch() -> void:
+	drop = 0
+	_watch_time = 0.0
+	_watch_frames = 0
+	_good_time = 0.0
+	_restore_after = RESTORE_AFTER
+	_since_restore = 999.0
+
+
+## La calidad que se usa ahora: la elegida, menos lo que haya bajado sola.
+static func effective_level() -> int:
+	if saver_on:
+		return Level.LOW
+	return maxi(0, level - drop) if adaptive_on else level
+
+
+## Pasos que puede bajar como mucho: hasta calidad baja y uno más, el modo ligero.
+static func max_drop() -> int:
+	return level + 1
+
+
+## Modo ligero: ya no queda calidad que bajar (o el ahorro de batería lo pide).
+static func lean() -> bool:
+	return saver_on or (adaptive_on and drop > level)
+
+
+## El objetivo de FPS con el que se compara: el tope en uso o 60 si no hay.
+static func target_fps() -> float:
+	var cap := effective_fps()
+	return float(cap) if cap > 0 else 60.0
+
+
+## Llamar cada fotograma de juego. Devuelve 1 si acaba de bajar un paso, -1 si lo devolvió,
+## 2 si además pasó a 30 FPS (en automático y en el celular, ya sin nada más que quitar), 0 si nada.
+static func watch(delta: float) -> int:
+	if not adaptive_on or saver_on or delta <= 0.0:
+		return 0
+	_watch_time += delta
+	_watch_frames += 1
+	_since_restore += delta
+	if _watch_time < WATCH_WINDOW:
+		return 0
+	var fps := _watch_frames / _watch_time
+	_watch_time = 0.0
+	_watch_frames = 0
+	var target := target_fps()
+	if fps < target * LOW_FRACTION:
+		_good_time = 0.0
+		if drop < max_drop():
+			if _since_restore < RELAPSE:
+				_restore_after = minf(_restore_after * 2.0, RESTORE_MAX)
+			drop += 1
+			return 1
+		if auto_measured(fps):
+			return 2
+	elif fps >= target * GOOD_FRACTION:
+		_good_time += WATCH_WINDOW
+		if drop > 0 and _good_time >= _restore_after:
+			drop -= 1
+			_good_time = 0.0
+			_since_restore = 0.0
+			return -1
+	else:
+		_good_time = 0.0
+	return 0

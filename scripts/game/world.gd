@@ -725,7 +725,23 @@ var _fps_frames := 0
 var _fps_done := false
 
 
+## Calidad automática (T281): avisa la primera vez que baja y si acaba pasando a 30 FPS.
+var _adaptive_told := false
+
+
+func _watch_quality(delta: float) -> void:
+	var change := GraphicsQuality.watch(delta)
+	if change == 2:
+		ui.hud.flash("Esto va justo: 30 FPS para cuidar la batería (Pausa → Gráficos → FPS).", UiStyle.ACCENT)
+	elif change == 1 and not _adaptive_told:
+		_adaptive_told = true
+		ui.hud.flash("Bajo un poco los efectos para ir fluido (Pausa → Gráficos → Calidad automática).", UiStyle.ACCENT, 3.0)
+
+
 func _measure_fps(delta: float) -> void:
+	if GraphicsQuality.adaptive_on:   # con la calidad automática, primero se quitan efectos (T281)
+		_watch_quality(delta)
+		return
 	if _fps_done or not GameSettings.is_mobile() or GraphicsQuality.fps_choice() != -1 or enemies.count() < 10 or delta <= 0.0:
 		return
 	_fps_time += delta

@@ -705,6 +705,21 @@ func _build_pause_menu() -> Control:
 		GraphicsQuality.set_level((GraphicsQuality.level + 1) % 3)
 		quality.text = "Calidad gráfica: " + GraphicsQuality.name_of())
 	extra.add_child(quality)
+	# Calidad automática y ahorro de batería (T281).
+	var adaptive := UiStyle.button("", func() -> void: pass, PAUSE_BUTTON_W)
+	adaptive.text = "Calidad automática: " + ("sí" if GraphicsQuality.adaptive_on else "no")
+	adaptive.tooltip_text = "Si la partida va a tirones, quita efectos por pasos (luces, partículas, adornos de los avisos)\ny los devuelve cuando hay margen. Tu calidad elegida no cambia."
+	adaptive.pressed.connect(func() -> void:
+		GraphicsQuality.set_adaptive(not GraphicsQuality.adaptive_on)
+		adaptive.text = "Calidad automática: " + ("sí" if GraphicsQuality.adaptive_on else "no"))
+	extra.add_child(adaptive)
+	var saver := UiStyle.button("", func() -> void: pass, PAUSE_BUTTON_W)
+	saver.text = "Ahorro de batería: " + ("sí (30 FPS, efectos mínimos)" if GraphicsQuality.saver_on else "no")
+	saver.tooltip_text = "30 FPS, calidad baja y efectos simplificados, pase lo que pase: menos calor y más batería.\nLo que más carga un celular: el filtro de píxeles y las luces (Pausa → Gráficos)."
+	saver.pressed.connect(func() -> void:
+		GraphicsQuality.set_saver(not GraphicsQuality.saver_on)
+		saver.text = "Ahorro de batería: " + ("sí (30 FPS, efectos mínimos)" if GraphicsQuality.saver_on else "no"))
+	extra.add_child(saver)
 	# Tamaño del mundo (T156).
 	var zoom := UiStyle.button("", func() -> void: pass, PAUSE_BUTTON_W)
 	var view := get_viewport().get_visible_rect().size

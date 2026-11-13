@@ -447,12 +447,13 @@ Origen: usuario
 - La prueba de rendimiento lleva ahora las dos medidas (lista de tirones con la función culpable y respuesta al toque a 60, a 30 y sin tope), para que el informe del teléfono las traiga.
 - Con FPS bajos el juego no va a cámara lenta: el movimiento va en la física a paso fijo.
 - **No se hizo** la precarga de sombreadores, partículas y sonidos ni la reutilización de proyectiles y efectos: sin un tirón que medir en el PC habría sido trabajo a ciegas. Se retoma si el informe del teléfono enseña tirones (queda como T280b en el banco, «Técnica»).
-### [ ] T281 · Calidad que se adapta sola · S
+### [x] T281 · Calidad que se adapta sola · S
 Origen: usuario
-- Si los FPS bajan de 45 durante 2 s, el juego recorta por pasos (partículas, sombras, números agrupados, tope de avisos) y lo devuelve cuando hay margen; un aviso discreto la primera vez. Se puede apagar en Ajustes.
-- «Ahorro de batería»: tope de 30 fps y efectos reducidos, con una línea que dice cuánto carga cada ajuste gráfico.
-- Ajustes recomendados según el teléfono al primer arranque (con la prueba de T277 en corto).
-
+- **Calidad automática** (Pausa → Gráficos; encendida de entrada en el celular): si la partida va por debajo del 75 % del objetivo de FPS durante 2 s, baja un paso (calidad alta → media → baja y, ya en baja, el modo ligero: avisos sin adornos, estados simplificados y números de daño agrupados). Tras 20 s yendo bien devuelve un paso; si recae enseguida, tarda el doble en volver a probar. Un aviso la primera vez. La calidad elegida por el jugador no se toca.
+- Solo cuando ya no queda nada que quitar pasa a 30 FPS (lo que antes hacía a la primera el «FPS: auto»).
+- **Ahorro de batería**: 30 FPS, calidad baja y modo ligero fijos.
+- **No se hizo**: «cuánto carga cada ajuste» con cifras (sin medida en un teléfono serían inventadas; el botón dice qué carga más) ni los ajustes recomendados al primer arranque (necesitan el primer informe del teléfono para calibrarse; al banco, «Comodidad», donde ya estaba).
+- Probado con pruebas de lógica (`_test_adaptive_quality`); **en una partida real no se ha visto bajar ni subir**, porque en este PC nunca va lento.
 ### [ ] T282 · Versión 6.3.0 · S 🛑
 Origen: usuario
 - `docs/prueba_celular_6.3.md`: pasar la «Prueba de rendimiento» en el teléfono y mandar el informe; jugar una zona de plaza con multitud y decir si se siente lento y dónde.
@@ -720,3 +721,4 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 2026-11-12 · T278 · Cronómetro por función (`Prof`: 47 envoltorios en 27 archivos; la prueba de rendimiento escribe el reparto) y cuatro arreglos: números de daño con una sola medida de letra escalada (4,2 → 0,2 ms), `GameSettings` lee `settings.cfg` una vez en vez de en cada consulta, suelo/bordes/marcas en mallas (3.764 → 532 llamadas de dibujo) y manchas en una capa que solo se redibuja al cambiar (adiós a la deriva). Banco en este PC con perfil de celular: 0 enemigos 9,5 → 4,4 ms; 60, 22,8 → 11,7 ms (44 → 85 fps); 150, 35,5 → 19,2 ms; peor fotograma 65 → 27 ms; ningún fotograma de más de 50 ms. No se llegó a las 400 llamadas ni a los 4 ms de la meta. T279 reescrita (enemigos y HUD). Sin medida en un teléfono.
 - 2026-11-12 · T279 · Enemigos dormidos lejos de su objetivo y obstáculos por celdas (simulación de una zona sin pelear: 2,5 → 0,43 ms), avisos de ataque sin adornos con más de 10 a la vista, proyectiles enemigos en el lote y HUD a 30 redibujos por segundo. Banco en este PC con perfil de celular: 0 enemigos 2,8 ms; 60, 7,6 ms (132 fps; en la 6.2.0, 22,8 ms y 44 fps); 100, 9,3 ms; 150, 12,6 ms. El piloto táctil pasa de 52 a 256 fps de media en zona2 y de 28 a 162 en zona3 (mapa de 4). Pruebas nuevas (`_test_cheap_crowd`). Los avisos sin adornos no se miraron en captura con multitud. Sin medida en un teléfono.
 - 2026-11-12 · T280 · Medidos los tirones y la respuesta al toque (la prueba de rendimiento los lleva ahora en el informe): joystick y habilidad responden en 1 fotograma a 60 y a 30 fps, sin toques perdidos; ningún fotograma de más de 30 ms en combate; la carga de zona bloquea 65 ms. **El juego no se tocó**: en el PC ya cumplía. La precarga queda en el banco (T280b) hasta que un informe del teléfono enseñe tirones.
+- 2026-11-12 · T281 · Calidad automática (baja por pasos si va por debajo del 75 % del objetivo de FPS durante 2 s, devuelve un paso tras 20 s bien, tarda el doble si recae; al final, 30 FPS) y ahorro de batería (30 FPS, calidad baja y modo ligero), los dos en Pausa → Gráficos; encendida de entrada en el celular. `GraphicsQuality.watch` con sus pruebas. No visto en una partida real (este PC no va lento). Sin cifras de coste por ajuste ni ajustes recomendados al primer arranque: faltan medidas de un teléfono.

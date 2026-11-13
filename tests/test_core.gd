@@ -191,6 +191,7 @@ func _initialize() -> void:
 	_test_wide_content()
 	_test_flanking()
 	_test_cheap_crowd()
+	_test_adaptive_quality()
 	_test_generated_zones()
 	_test_zone_shapes()
 	_test_zone_content()
@@ -6536,6 +6537,42 @@ func _test_cheap_crowd() -> void:
 	_check(closer >= 30, "y van a por él (%d de 40 se acercaron)" % closer)
 	em.queue_free()
 	player.queue_free()
+
+
+## Calidad que se adapta sola (T281): baja por pasos si va lento, vuelve cuando lleva un rato
+## bien, tarda más en volver si recae, y el ahorro de batería lo fija todo en lo mínimo.
+func _test_adaptive_quality() -> void:
+	var was := [GraphicsQuality.level, GraphicsQuality.adaptive_on, GraphicsQuality.saver_on]
+	GraphicsQuality.level = GraphicsQuality.Level.HIGH
+	GraphicsQuality.adaptive_on = true
+	GraphicsQuality.saver_on = false
+	GraphicsQuality.reset_watch()
+	var feed := func(fps: float, seconds: float) -> Array:
+		var out := []
+		for k in int(fps * seconds):
+			var r := GraphicsQuality.watch(1.0 / fps)
+			if r != 0:
+				out.append(r)
+		return out
+	_check(feed.call(60.0, 10.0) == [] and GraphicsQuality.effective_level() == GraphicsQuality.Level.HIGH, "yendo a 60 no toca nada")
+	_check(feed.call(30.0, 2.2) == [1] and GraphicsQuality.effective_level() == GraphicsQuality.Level.MEDIUM, "dos segundos a 30 FPS: baja un paso (alta → media)")
+	_check(feed.call(30.0, 4.4) == [1, 1] and GraphicsQuality.effective_level() == GraphicsQuality.Level.LOW and GraphicsQuality.lean(),
+		"si sigue lento, baja a calidad baja y después al modo ligero")
+	_check(feed.call(30.0, 6.0) == [] and GraphicsQuality.drop == GraphicsQuality.max_drop(), "y ahí se queda: no hay más que quitar (en el PC no toca los FPS)")
+	_check(feed.call(50.0, 30.0) == [], "a 50 FPS ni baja ni sube (no llega al 95 % del objetivo)")
+	_check(feed.call(60.0, 16.0) == [] and feed.call(60.0, 8.0) == [-1] and not GraphicsQuality.lean(), "tras 20 s yendo bien, devuelve un paso")
+	_check(feed.call(30.0, 2.2) == [1], "recae nada más subir")
+	_check(feed.call(60.0, 30.0) == [] and feed.call(60.0, 14.0) == [-1], "y entonces tarda el doble en volver a probar (40 s)")
+	_check(GraphicsQuality.level == GraphicsQuality.Level.HIGH, "la calidad elegida por el jugador no cambia")
+	GraphicsQuality.adaptive_on = false
+	_check(GraphicsQuality.watch(1.0) == 0 and GraphicsQuality.effective_level() == GraphicsQuality.Level.HIGH and not GraphicsQuality.lean(), "apagada, se usa la calidad elegida tal cual")
+	GraphicsQuality.saver_on = true
+	_check(GraphicsQuality.effective_level() == GraphicsQuality.Level.LOW and GraphicsQuality.lean() and GraphicsQuality.effective_fps() == 30,
+		"ahorro de batería: 30 FPS, calidad baja y modo ligero")
+	GraphicsQuality.level = was[0]
+	GraphicsQuality.adaptive_on = was[1]
+	GraphicsQuality.saver_on = was[2]
+	GraphicsQuality.reset_watch()
 
 
 ## Zonas generadas en el juego (T115): 50 semillas por zona conectadas (la rejilla) y,

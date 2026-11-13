@@ -97,7 +97,7 @@ func _process__body(delta: float) -> void:
 	_time += delta
 	if enemies != null and not enemies.number_events.is_empty():
 		if enabled:
-			var window := STACK_WINDOW_TOUCH if Touch.shown() else STACK_WINDOW
+			var window := STACK_WINDOW_TOUCH if Touch.shown() or GraphicsQuality.lean() else STACK_WINDOW
 			for e in enemies.number_events:
 				if mode == "criticos" and not e[2]:
 					continue
