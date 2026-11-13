@@ -67,3 +67,35 @@ Cuatro minutos por zona como mucho. «Sin pelea»: parte del tiempo sin ningún 
 | Enemigos a 300 px a la vez (máximo) | 13 a 56 | ≤ 15 |
 | Tiempo sin pelea | 1 a 12 % (28 % en una) | 15 a 35 % |
 | Llega a la salida en 4 min | 5 de 8 | 8 de 8 |
+
+## Tras T284 (12-11-2026): manadas que despiertan y ataques por turnos
+
+En las zonas generadas de la historia (no en oleadas, incidentes ni arenas de jefe):
+
+- **Las manadas duermen**: la población de la zona no te persigue hasta que te ve a 320 px, la hieren o la avisa un vecino
+  de su manada (a 230 px, con 0,35 s de retraso; el aviso no se encadena). Antes, todo lo que estuviera a 850 px iba a por
+  ti. Los únicos, y lo que aparece después (emboscadas, invocados, pruebas de estrés), nacen despiertos.
+- **Turnos**: de los enemigos normales, como mucho 3 golpes cuerpo a cuerpo por intervalo de ataque (1,2 s) a cada jugador,
+  3 disparos empezando a prepararse cada 0,8 s y 2 embestidas, golpes de área o conos cada segundo. Los élites y los únicos
+  no esperan turno. La vida y el daño de cada enemigo no cambian.
+
+Comparación limpia: zona2 y zona3 con mapa de 1 jugador, los mismos mapas, 150 s, tres pasadas de cada caso
+(`sin_reglas` en el piloto apaga las dos cosas).
+
+| En 6 pasadas | Sin las reglas | Primer ajuste (ver a 430 px, 4 golpes) | **Ajuste final** |
+|---|---|---|---|
+| Muertes | 7 | 5 | **2** |
+| Daño lanzado al jugador | 10.847 | 10.186 (−6 %) | **8.743 (−19 %)** |
+| Enemigos a 300 px a la vez (media del máximo) | 18,8 | 19,0 | **13,5 (−28 %)** |
+| Llega a la salida | 1 de 6 | 1 de 6 | 2 de 6 |
+| Bajas | 588 | 484 | 438 (−26 %) |
+
+- **El primer ajuste no hacía nada medible** (estaba dentro del ruido): con la densidad actual, ver a 430 px despierta a
+  las mismas manadas que antes te llegaban. Se dejó escrito para no repetirlo.
+- De dónde viene el daño (sin contar charcos ni peligros del suelo): cuerpo a cuerpo y embestidas se reparten casi todo;
+  los proyectiles, un 2-11 %. El piloto no esquiva los avisos: a una persona las embestidas le pesan menos.
+- **Lo que cuesta**: se mata un 26 % menos en el mismo tiempo (hay que ir a por las manadas en vez de esperarlas), así que
+  la experiencia por minuto baja algo.
+- Son seis pasadas por caso: la dirección es clara en las tres medidas, las cifras exactas no.
+- Sigue sin cumplirse la meta de «15 enemigos encima como mucho» en la plaza (máximos de 10 a 17) ni la de llegar siempre
+  a la salida: es lo que queda para T286.

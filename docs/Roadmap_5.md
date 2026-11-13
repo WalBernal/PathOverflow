@@ -468,12 +468,12 @@ Origen: partida de prueba del 12-11-2026
 - `tools/play_mobile.tscn` va a la salida peleando lo que se le cruza, reaparece en el campamento al morir y vuelve a entrar (como el juego), con equipo mágico de su nivel y semilla fija por zona. Entra en `run_checks` como `piloto`, con topes de muertes, atascos, FPS y avance.
 - Tabla de partida en `docs/jugabilidad.md`: cuatro zonas (tres del acto I y una del II), con mapa de 1 y de 4 jugadores, y las metas para T284-T286.
 - **No se hizo**: «una zona por plantilla y por acto» (son 8 pasadas, no 32: cada tabla tarda media hora) ni exigir la salida en las comprobaciones (hoy llega 5 de 8 veces). El piloto va sin pasivas y con tres habilidades: en el acto II sus 12-19 muertes no son de fiar.
-### [ ] T284 · Cuántos te persiguen a la vez · M
+### [x] T284 · Cuántos te persiguen a la vez · M
 Origen: partida de prueba del 12-11-2026
-- Las manadas despiertan por cercanía y por ruido, no media zona a la vez: radio de alerta revisado y contagio entre manadas con retraso.
-- Turnos de ataque cuerpo a cuerpo: alrededor de un jugador pegan a la vez unos pocos (según su nivel y el número de jugadores); los demás rodean, amagan y esperan su hueco. Los que disparan, repartidos, no todos al mismo.
-- Sin cambiar la vida ni el daño de cada enemigo. Meta con el piloto de T283: menos de la mitad de las muertes de hoy por zona con las mismas manadas, y el invitado viéndolo igual.
-
+- **Manadas dormidas** en las zonas generadas de la historia: no te persiguen hasta verte a 320 px (antes, todo lo que estuviera a 850), herirlas o avisarlas un vecino de su manada. Lo que aparece después (emboscadas, invocados) y los únicos nacen despiertos.
+- **Turnos de ataque** de los enemigos normales: 3 golpes cuerpo a cuerpo por intervalo a cada jugador, 3 disparos cada 0,8 s y 2 embestidas o golpes de área por segundo. Los élites no esperan. Vida y daño de cada enemigo, sin tocar.
+- Comparación con los mismos mapas (zona2 y zona3, tres pasadas de cada caso): **de 7 a 2 muertes, un 19 % menos de daño y un 28 % menos de enemigos encima a la vez**. El primer ajuste (ver a 430 px, 4 golpes) no hacía nada medible y se cambió. Cuesta un 26 % menos de bajas por minuto.
+- **No se hizo**: el contagio entre manadas con retraso (subía la presión, que es lo contrario de lo que se busca) ni que los que esperan turno rodeen o amaguen (esperan pegados, como antes). Sin jugar a mano: no se sabe cómo se siente que una manada cercana no reaccione.
 ### [ ] T285 · Multitudes que se leen · M
 Origen: partida de prueba del 12-11-2026
 - El personaje siempre a la vista: contorno cuando lo tapan enemigos o avisos, y los avisos se dibujan por debajo de él.
@@ -725,3 +725,4 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 2026-11-12 · T281 · Calidad automática (baja por pasos si va por debajo del 75 % del objetivo de FPS durante 2 s, devuelve un paso tras 20 s bien, tarda el doble si recae; al final, 30 FPS) y ahorro de batería (30 FPS, calidad baja y modo ligero), los dos en Pausa → Gráficos; encendida de entrada en el celular. `GraphicsQuality.watch` con sus pruebas. No visto en una partida real (este PC no va lento). Sin cifras de coste por ajuste ni ajustes recomendados al primer arranque: faltan medidas de un teléfono.
 - 2026-11-12 · T282 · Versión 6.3.0 publicada con el visto bueno del usuario (APK código 48, release v6.3.0, `latest.json` comprobado; Windows e instalador rehechos). `docs/prueba_celular_6.3.md`: lo primero, la prueba de rendimiento en el teléfono. Nada medido en un teléfono ni jugado a mano.
 - 2026-11-12 · T283 · Piloto táctil rehecho (a la salida, reaparece en el campamento, equipo de su nivel, semilla fija, deja al enemigo que no cae) y dentro de `run_checks` como `piloto`. Tabla de partida en `docs/jugabilidad.md`: en el acto I, de 1 a 5 muertes en 4 minutos, de 13 a 56 enemigos a 300 px a la vez, menos del 12 % del tiempo sin pelea y llega a la salida 5 de 8 veces; la plaza abierta es la peor plantilla. Las cifras bailan de una pasada a otra.
+- 2026-11-12 · T284 · Manadas que duermen hasta verte a 320 px (o heridas, o avisadas por su manada) y ataques por turnos de los enemigos normales (3 cuerpo a cuerpo por intervalo, 3 disparos cada 0,8 s, 2 embestidas o áreas por segundo), solo en las zonas generadas de la historia. Con los mismos mapas y tres pasadas por caso: de 7 a 2 muertes del piloto, −19 % de daño y −28 % de enemigos a 300 px; un primer ajuste más suave no daba nada medible. Cuesta un 26 % menos de bajas por minuto. Nadie lo ha jugado a mano.

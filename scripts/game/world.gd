@@ -976,6 +976,8 @@ func travel_to(zone_id: String, entry := "") -> void:
 	enemies.obstacles.clear()
 	for o in zone.obstacles:
 		enemies.obstacles.append(Vector3(o["pos"].x, o["pos"].y, o["radius"]))
+	# (T284) En las zonas generadas de la historia las manadas duermen hasta que te ven y pegan por turnos.
+	enemies.crowd_rules = zone.layout != null and not zone.safe and not zone.def.has("boss") and not zone.def.has("incident") and not zone.def.has("waves_mode")
 	if remote_guest:
 		pass   # los enemigos llegan del anfitrión (NetCombat → espejo)
 	elif zone.layout and saved.has("enemies"):
@@ -984,7 +986,9 @@ func travel_to(zone_id: String, entry := "") -> void:
 		_spawn_race_condition()
 		_boss_alive = false
 	else:
+		enemies.spawn_asleep = enemies.crowd_rules
 		_spawn_zone_enemies()   # en la arena del jefe, siempre: vuelve a la fase 1 con toda la vida
+		enemies.spawn_asleep = false
 	_place_training_dummy()
 	_visit = Telemetry.begin(character, enemies, zone.id, enemies.area_level)
 	ZoneReport.begin(_visit, character)   # y lo que necesita el informe al salir (T214)

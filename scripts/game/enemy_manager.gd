@@ -604,6 +604,8 @@ func spawn(pos: Vector2, rarity: Rarity.Enemy, type_index := -1, custom_name := 
 	knocks.append(Vector2.ZERO)
 	traits.append(_make_traits(t, rarity, with_combos(affix_ids) if not affix_ids.is_empty() or not roll_affixes else _roll_affixes(rarity), special_abilities.is_empty()))
 	var tr: Dictionary = traits[traits.size() - 1]
+	if spawn_asleep and rarity != Rarity.Enemy.UNIQUE:
+		tr["asleep"] = true   # (T284) no persigue hasta que te ve de cerca, lo hieren o lo avisa su manada
 	if tr.has("affixes"):
 		var i_new := traits.size() - 1
 		for aid in tr["affixes"]:
@@ -1014,7 +1016,7 @@ func _update_affixes(delta: float) -> void:
 				for j in positions.size():
 					if j != i and lives[j] < max_lives[j] and positions[j].distance_to(positions[i]) <= float(heal_def.get("radius", 220.0)):
 						lives[j] = minf(max_lives[j], lives[j] + max_lives[j] * float(heal_def.get("pct", 3.0)) / 100.0 * delta)
-			if def.has("teleporter") and stuns[i] <= 0.0 and foe != null and foe.is_alive() and positions[i].distance_to(foe.global_position) < aggro_range:
+			if def.has("teleporter") and stuns[i] <= 0.0 and foe != null and foe.is_alive() and positions[i].distance_to(foe.global_position) < aggro_range and not (traits[i] as Dictionary).has("asleep"):
 				var tp: Dictionary = def["teleporter"]
 				var tkey := "%d:%s" % [ids[i], aid]
 				_affix_timers[tkey] = float(_affix_timers.get(tkey, float(tp.get("cooldown", 6.0)))) - delta
@@ -1028,7 +1030,7 @@ func _update_affixes(delta: float) -> void:
 					_flashes_fx.append({"type": "circle", "pos": dest, "radius": radii[i] + 16.0, "time": 0.0, "color": Color(def.get("color", "c08aff"))})
 			if def.has("regen") and lives[i] < max_lives[i]:
 				lives[i] = minf(max_lives[i], lives[i] + max_lives[i] * float(def["regen"]) / 100.0 * delta)
-			if def.has("summoner") and stuns[i] <= 0.0 and foe != null and positions[i].distance_to(foe.global_position) < aggro_range:
+			if def.has("summoner") and stuns[i] <= 0.0 and foe != null and positions[i].distance_to(foe.global_position) < aggro_range and not (traits[i] as Dictionary).has("asleep"):
 				var sm: Dictionary = def["summoner"]
 				var key := "%d:%s" % [ids[i], aid]
 				_affix_timers[key] = float(_affix_timers.get(key, float(sm.get("cooldown", 9.0)) * 0.5)) - delta
@@ -1158,6 +1160,11 @@ func _hit_player(i: int, amount: float, victim: Player = null) -> void:
 	_note_hitter(i, victim)   # (el «qué me mató»: `last_hitter` es del local, `last_hitter_by` de cada uno)
 	if not _commanders.is_empty():
 		amount *= 1.0 + float(command_bonus(i)["damage"])
+	if tally_on:
+		var kind_t := String((enemy_types()[types[i]] as Dictionary).get("attack", {}).get("kind", "melee")) if types[i] < enemy_types().size() else "melee"
+		if (traits[i] as Dictionary).get("heavy_on", false) or windups[i] > 0.0:
+			kind_t += " (con aviso)"
+		_tally(kind_t + (" de élite" if rarities[i] >= Rarity.Enemy.ELITE else ""), amount)
 	victim.take_damage(amount)
 	for aid in traits[i].get("affixes", []):
 		var dot: Dictionary = affix_defs().get(aid, {}).get("on_hit", {}).get("dot", {})
@@ -1885,6 +1892,8 @@ func _physics_process__body(delta: float) -> void:
 	var started := Time.get_ticks_usec()
 	dormant_last = 0
 	_rebuild_grid()
+	if not _alerts.is_empty():
+		_spread_alerts(delta)
 	_tank_spots.clear()
 	for k in positions.size():
 		if (traits[k] as Dictionary).get("role", "") == "tank":
@@ -1974,7 +1983,7 @@ func _physics_process__body(delta: float) -> void:
 				casting.erase(ids[i])
 				if hunting:
 					_resolve_ability(i, cast["def"], cast["target"], float(cast.get("offset", Sim.randf() * TAU)))
-		elif hunting and tdist < aggro_range:
+		elif hunting and tdist < aggro_range and (not tr_i.has("asleep") or _wakes(i, tr_i, tdist)):
 			facings[i] = 1.0 if to_target.x < 0.0 else 0.0
 			if tr_i.has("quote_t") and float(tr_i["quote_t"]) < 0.0 and dist < aggro_range * 0.7:
 				tr_i["quote_t"] = QUOTE_TIME   # te ha visto: suelta su frase
@@ -2060,9 +2069,14 @@ func _physics_process__body(delta: float) -> void:
 				_lunge_to(i, target_pos)
 				_damage_ally(ally, damages[i])
 			elif dist <= reach + 6.0:
-				cooldowns[i] = ATTACK_INTERVAL
-				_lunge_to(i, player_pos)
-				_hit_player(i, damages[i])
+				# (T284) Con multitud, pegan por turnos: como mucho MELEE_SLOTS golpes por intervalo a cada jugador.
+				if not crowd_rules or rarities[i] >= Rarity.Enemy.ELITE or _turn(foe, MELEE_SLOTS, ATTACK_INTERVAL):
+					cooldowns[i] = ATTACK_INTERVAL
+					_lunge_to(i, player_pos)
+					_hit_player(i, damages[i])
+					melee_hits_total += 1
+				else:
+					cooldowns[i] = Sim.randf_range(0.15, 0.45)   # espera su hueco
 		i += 1
 	last_simulation_ms = (Time.get_ticks_usec() - started) / 1000.0
 
@@ -2137,7 +2151,8 @@ func _decide(i: int, atk: Dictionary, kind: String, to_player: Vector2, dist: fl
 	match kind:
 		"ranged":
 			var keep := float(atk.get("keep_distance", 280.0))
-			if dist <= float(atk.get("range", 420.0)) and cooldowns[i] <= 0.0:
+			if dist <= float(atk.get("range", 420.0)) and cooldowns[i] <= 0.0 \
+					and (not crowd_rules or rarities[i] >= Rarity.Enemy.ELITE or _turn(&"ranged", RANGED_SLOTS, RANGED_WINDOW)):
 				_start_windup(i, atk, dir)
 				return Vector2.ZERO
 			if dist > keep + 40.0:
@@ -2176,7 +2191,8 @@ func _decide(i: int, atk: Dictionary, kind: String, to_player: Vector2, dist: fl
 			return dir * speed if dist > reach else Vector2.ZERO
 		"charge", "slam", "cone":
 			var trigger := float(atk.get("range", 120.0))
-			if dist <= trigger and cooldowns[i] <= 0.0:
+			if dist <= trigger and cooldowns[i] <= 0.0 \
+					and (not crowd_rules or rarities[i] >= Rarity.Enemy.ELITE or _turn(&"special", SPECIAL_SLOTS, SPECIAL_WINDOW)):
 				_start_windup(i, atk, dir)
 				return Vector2.ZERO
 			if dist > reach:
@@ -2519,6 +2535,8 @@ func _update_projectiles(delta: float) -> void:
 				var src := index_of(int(pr.get("src", -1)))
 				if src != -1:
 					_note_hitter(src, victim)
+				if tally_on:
+					_tally("proyectil", float(pr["damage"]))
 				victim.take_damage(pr["damage"])
 				if pr.has("status"):
 					apply_status_to_player(pr["status"], victim)
@@ -3820,6 +3838,88 @@ func _resize_all(n: int) -> void:
 	bleed_time.resize(n)
 	knocks.resize(n)
 	traits.resize(n)
+
+
+# --- Presión con multitud (T284): manadas que despiertan y turnos de ataque ---
+
+## Reglas de multitud: las pone World en las zonas generadas de la historia. Fuera de ellas
+## (oleadas, incidentes, arenas de jefe, pruebas) todo va como siempre.
+var crowd_rules := false
+## Los que aparecen mientras esto vale true nacen dormidos: la población de la zona al entrar.
+## Lo que aparece después (emboscadas, invocados, pruebas de estrés) nace despierto.
+var spawn_asleep := false
+## Un enemigo sin despertar te ve desde aquí (antes, cualquiera a menos de `aggro_range`,
+## 850 px, iba a por ti: en una plaza abierta, diez manadas a la vez).
+const NOTICE_RANGE := 320.0
+## Al despertar avisa a los suyos: los dormidos a esta distancia despiertan tras PACK_ALERT_DELAY.
+const PACK_ALERT := 230.0
+const PACK_ALERT_DELAY := 0.35
+## Golpes cuerpo a cuerpo de enemigos normales por ATTACK_INTERVAL a un mismo jugador, y
+## disparos que empiezan a prepararse por RANGED_WINDOW. Los élites y los únicos no esperan turno.
+const MELEE_SLOTS := 3
+## Embestidas, golpes de área y conos de enemigos normales que empiezan a prepararse por SPECIAL_WINDOW
+## (eran la mitad del daño y, apilados, no hay quien los lea ni los esquive).
+const SPECIAL_SLOTS := 2
+const SPECIAL_WINDOW := 1.0
+const RANGED_SLOTS := 3
+const RANGED_WINDOW := 0.8
+var melee_hits_total := 0
+var _alerts: Array = []   # [posición, segundos que faltan]
+var _turns := {}          # quién recibe (o &"ranged") -> momentos (`_clock`) de los últimos turnos dados
+
+
+## Para medir (piloto táctil, T284): daño lanzado al jugador por tipo de ataque, antes de sus defensas.
+var tally_on := false
+var damage_tally := {}
+
+
+func _tally(key: String, amount: float) -> void:
+	damage_tally[key] = float(damage_tally.get(key, 0.0)) + amount
+
+
+## ¿Despierta el dormido `i`? Te ve de cerca o ya lo han herido. Si despierta, avisa a su manada.
+func _wakes(i: int, tr_i: Dictionary, dist: float) -> bool:
+	if dist >= NOTICE_RANGE and lives[i] >= max_lives[i]:
+		return false
+	tr_i.erase("asleep")
+	_alerts.append([positions[i], PACK_ALERT_DELAY])
+	return true
+
+
+## Los avisos cumplidos despiertan a los dormidos cercanos (un solo salto: no se encadenan).
+func _spread_alerts(delta: float) -> void:
+	for k in range(_alerts.size() - 1, -1, -1):
+		var a: Array = _alerts[k]
+		a[1] = float(a[1]) - delta
+		if float(a[1]) > 0.0:
+			continue
+		_alerts.remove_at(k)
+		var at: Vector2 = a[0]
+		for j in positions.size():
+			if (traits[j] as Dictionary).has("asleep") and positions[j].distance_squared_to(at) < PACK_ALERT * PACK_ALERT:
+				(traits[j] as Dictionary).erase("asleep")
+
+
+## Pide turno: true si en los últimos `window` segundos se dieron menos de `slots` a `key`.
+func _turn(key: Variant, slots: int, window: float) -> bool:
+	var given: Array = _turns.get(key, [])
+	while not given.is_empty() and _clock - float(given[0]) > window:
+		given.pop_front()
+	if given.size() >= slots:
+		_turns[key] = given
+		return false
+	given.append(_clock)
+	_turns[key] = given
+	return true
+
+
+## Cuántos siguen sin despertar (para las pruebas y el piloto).
+func asleep_count() -> int:
+	var n := 0
+	for tr in traits:
+		if (tr as Dictionary).has("asleep"):
+			n += 1
+	return n
 
 
 ## Enemigos dormidos (T279): a más de DORMANT_RANGE veces el alcance de alerta de su objetivo.

@@ -98,6 +98,7 @@ func _run() -> void:
 		_world.instances.store(zone_id, {"seed": seed_base + k * 101, "players": n}, _world._now())
 		_world.travel_to(zone_id, "")
 		await get_tree().create_timer(1.0).timeout
+		_rules()
 		await _play(zone_id, n, seconds)
 	TipPanel.set_enabled(tips_were)
 	print("")
@@ -115,6 +116,16 @@ func _run() -> void:
 		get_tree().quit(1 if not _problems.is_empty() else 0)
 		return
 	get_tree().quit()
+
+
+## Con `sin_reglas` (para comparar, T284): sin manadas dormidas ni turnos de ataque, como antes.
+func _rules() -> void:
+	if not OS.get_cmdline_user_args().has("sin_reglas"):
+		return
+	var em: EnemyManager = _world.enemies
+	em.crowd_rules = false
+	for tr in em.traits:
+		(tr as Dictionary).erase("asleep")
 
 
 ## Equipo de su nivel (T283): arma de su clase y una pieza mágica en cada ranura libre, y las
@@ -143,6 +154,8 @@ func _play(zone_id: String, n: int, seconds: float) -> void:
 	var zone: Zone = _world.zone
 	var tag := "%s_%dj" % [zone_id, n]
 	var start_enemies := enemies.count()
+	enemies.tally_on = true
+	enemies.damage_tally.clear()
 	var template := zone.layout.template if zone.layout else "fija"
 	# La salida: la más lejana de donde se entra.
 	var exit_pos := player.global_position
@@ -224,6 +237,7 @@ func _play(zone_id: String, n: int, seconds: float) -> void:
 			await get_tree().create_timer(0.8).timeout
 			_world.travel_to(zone_id, "")
 			await get_tree().create_timer(0.8).timeout
+			_rules()
 			zone = _world.zone
 			t += 2.8
 			last_usec = Time.get_ticks_usec()
@@ -333,6 +347,15 @@ func _play(zone_id: String, n: int, seconds: float) -> void:
 		st["min_life"] * 100.0, st["skills"], st["flasks"], st["dodges"]])
 	print("    %.0f px andados · sin enemigos a 700 px: %.0f %% del tiempo (la racha más larga %.1f s) · atascos: %d · más enemigos en pantalla: %d, a 300 px: %d · %.0f fps, peor fotograma %.0f ms" % [
 		st["walk"], 100.0 * st["idle"] / played, st["longest_idle"], st["stuck"], st["max_seen"], st["max_near"], fps, st["worst_ms"]])
+	var total_dmg := 0.0
+	for key in enemies.damage_tally:
+		total_dmg += float(enemies.damage_tally[key])
+	var parts := PackedStringArray()
+	var keys: Array = enemies.damage_tally.keys()
+	keys.sort_custom(func(a: String, b: String) -> bool: return float(enemies.damage_tally[a]) > float(enemies.damage_tally[b]))
+	for key in keys:
+		parts.append("%s %.0f %%" % [key, 100.0 * float(enemies.damage_tally[key]) / maxf(1.0, total_dmg)])
+	print("    daño recibido (%.0f en total, sin contar charcos ni peligros del suelo): %s" % [total_dmg, " · ".join(parts)])
 	_table.append("| %s | %d j. | %s | %d | %s | %d | %d | %.0f %% | %d | %d | %.0f |" % [zone_id, n, template, start_enemies,
 		("%.0f s" % st["exit_at"]) if reached else "no llegó", st["deaths"], st["kills"], 100.0 * st["idle"] / played, st["stuck"], st["max_seen"], fps])
 	if not reached and (float(st["walk"]) < MIN_WALK or int(st["kills"]) < MIN_KILLS):

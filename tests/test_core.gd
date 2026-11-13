@@ -192,6 +192,7 @@ func _initialize() -> void:
 	_test_flanking()
 	_test_cheap_crowd()
 	_test_adaptive_quality()
+	_test_crowd_rules()
 	_test_generated_zones()
 	_test_zone_shapes()
 	_test_zone_content()
@@ -6573,6 +6574,64 @@ func _test_adaptive_quality() -> void:
 	GraphicsQuality.adaptive_on = was[1]
 	GraphicsQuality.saver_on = was[2]
 	GraphicsQuality.reset_watch()
+
+
+## Presión con multitud (T284): las manadas duermen hasta que te ven de cerca, las hieren o las
+## avisa un vecino, y con las reglas de multitud los normales pegan por turnos.
+func _test_crowd_rules() -> void:
+	var c := _new_character()
+	c.set_level(10)
+	var em := EnemyManager.new()
+	root.add_child(em)
+	var player: Player = load("res://scenes/game/player.tscn").instantiate()
+	root.add_child(player)
+	player.setup(c, em)
+	player.global_position = Vector2(40000, 40000)
+	player.invulnerable = true
+	em.player = player
+	em.area_level = 10
+	var bug := em.type_index_of("bug")
+	var at := player.global_position
+	em.crowd_rules = true
+	em.spawn_asleep = true
+	var near := em.spawn(at + Vector2(300, 0), Rarity.Enemy.NORMAL, bug)        # te ve
+	var mate := em.spawn(at + Vector2(480, 0), Rarity.Enemy.NORMAL, bug)        # de su manada (a 180 px de él)
+	var other := em.spawn(at + Vector2(0, 700), Rarity.Enemy.NORMAL, bug)       # otra manada, a 700 px: sigue dormida
+	var hurt := em.spawn(at + Vector2(-700, 0), Rarity.Enemy.NORMAL, bug)       # lejos, pero lo hieren
+	var boss := em.spawn(at + Vector2(0, -800), Rarity.Enemy.UNIQUE)            # los únicos no duermen
+	em.spawn_asleep = false
+	var late := em.spawn(at + Vector2(-500, -500), Rarity.Enemy.NORMAL, bug)    # aparece después (emboscada): despierto
+	_check(em.asleep_count() == 4, "la población de la zona nace dormida; el único y los que aparecen después, no (%d dormidos)" % em.asleep_count())
+	em.lives[em.index_of(hurt)] -= 1.0
+	var start := {}
+	for id in [near, mate, other, hurt, boss, late]:
+		start[id] = em.positions[em.index_of(id)]
+	for f in 60:
+		em._physics_process(1.0 / 60.0)
+	var moved := func(id: int) -> float: return (start[id] as Vector2).distance_to(em.positions[em.index_of(id)])
+	_check(moved.call(near) > 30.0, "el que te ve a 300 px despierta y viene (%.0f px)" % moved.call(near))
+	_check(moved.call(mate) > 20.0, "y avisa al de su manada, que estaba fuera de vista (%.0f px)" % moved.call(mate))
+	_check(moved.call(other) < 1.0 and (em.traits[em.index_of(other)] as Dictionary).has("asleep"), "la manada de al lado, a 700 px, sigue dormida (%.0f px)" % moved.call(other))
+	_check(moved.call(hurt) > 30.0, "al que hieren de lejos, despierta (%.0f px)" % moved.call(hurt))
+	_check(moved.call(late) > 30.0, "el que apareció después persigue desde el principio (%.0f px)" % moved.call(late))
+	em.clear_all()
+	# Turnos: doce normales pegados al jugador durante 6 s.
+	var hits := {}
+	for rules in [false, true]:
+		em.crowd_rules = rules
+		em.melee_hits_total = 0
+		for k in 12:
+			em.spawn(at + Vector2.from_angle(TAU * k / 12.0) * 40.0, Rarity.Enemy.NORMAL, bug)
+		for f in 360:
+			em._physics_process(1.0 / 60.0)
+		hits[rules] = em.melee_hits_total
+		em.clear_all()
+	_check(int(hits[true]) <= ceili(6.0 / EnemyManager.ATTACK_INTERVAL + 1.0) * EnemyManager.MELEE_SLOTS and int(hits[true]) >= 12,
+		"con multitud, los normales pegan por turnos: %d golpes en 6 s (tope %d por intervalo)" % [hits[true], EnemyManager.MELEE_SLOTS])
+	_check(int(hits[false]) == 0 or int(hits[true]) < int(hits[false]), "y son menos que sin las reglas (%d frente a %d)" % [hits[true], hits[false]])
+	em.crowd_rules = false
+	em.queue_free()
+	player.queue_free()
 
 
 ## Zonas generadas en el juego (T115): 50 semillas por zona conectadas (la rejilla) y,
