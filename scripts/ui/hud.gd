@@ -198,6 +198,20 @@ var use_target: Callable
 var use_now: Dictionary = {}
 
 
+## (T288) En táctil, las casillas sin habilidad o sin poción no se dibujan ni se pueden tocar:
+## ocupaban media esquina de la pantalla. Vuelven a verse con el inventario o las habilidades
+## abiertos (`show_empty_slots`, lo pone GameUI), para saber dónde cae lo que equipas.
+var show_empty_slots := false
+
+
+func skill_shown(i: int) -> bool:
+	return not touch_layout or show_empty_slots or character == null or character.inventory.boards[i] != null
+
+
+func flask_shown(i: int) -> bool:
+	return not touch_layout or show_empty_slots or player == null or player.flask_at(i) != null
+
+
 ## ¿Qué botón táctil hay en `pos`? {kind: "skill"|"dodge"|"flask"|"use", index} o vacío.
 ## Zona generosa (T148): vale un dedo un poco fuera del dibujo (hasta Touch.TOUCH_REACH veces
 ## medio lado desde el centro) y, si dos se disputan el toque, gana el más cercano en
@@ -207,13 +221,15 @@ func touch_button_at(pos: Vector2) -> Dictionary:
 		return {}
 	var cands: Array = []   # [kind, index, rect]
 	for i in SkillController.ACTIONS.size():
-		cands.append(["skill", i, _slot_rect(i)])
+		if skill_shown(i):
+			cands.append(["skill", i, _slot_rect(i)])
 	cands.append(["dodge", 0, _dodge_rect()])
 	cands.append(["auto", 0, auto_rect()])
 	if not use_now.is_empty():
 		cands.append(["use", 0, use_rect()])
 	for i in Inventory.FLASK_SLOTS:
-		cands.append(["flask", i, _flask_rect(i)])
+		if flask_shown(i):
+			cands.append(["flask", i, _flask_rect(i)])
 	var k := Touch.nearest_button(pos, cands.map(func(c: Array) -> Rect2: return c[2]))
 	return {} if k == -1 else {"kind": cands[k][0], "index": cands[k][1]}
 
@@ -1457,10 +1473,14 @@ func _draw_buttons_layer() -> void:
 	var font := get_theme_default_font()
 	_ci = _buttons_layer
 	for i in Inventory.FLASK_SLOTS:
+		if not flask_shown(i):
+			continue
 		if touch_layout:
 			_press_transform(_flask_rect(i), _held.has("flask_%d" % i), 0.0)
 		_draw_flask(i, font)
 	for i in SkillController.ACTIONS.size():
+		if not skill_shown(i):
+			continue
 		if touch_layout:
 			_press_transform(_slot_rect(i), _held.has("skill_%d" % i), _deny_shake[i])
 		_draw_skill_slot(i, font)

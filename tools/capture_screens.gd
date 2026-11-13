@@ -283,6 +283,8 @@ func _run() -> void:
 		await _capture_touch()
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("mapa_tactil"):
+		await _capture_touch_map()
 	if OS.get_cmdline_user_args().has("llegadas"):
 		await _capture_arrivals()
 		get_tree().quit()
@@ -5724,6 +5726,73 @@ func _drag(index: int, p: Vector2) -> void:
 	e.index = index
 	e.position = get_viewport().get_final_transform() * p
 	Input.parse_input_event(e)
+
+
+## HUD táctil sin casillas vacías y mapa grande para el dedo (T288): se abre tocando el
+## minimapa, y sus botones (cerrar, + y −, Marca) responden a toques simulados.
+func _capture_touch_map() -> void:
+	var gd: Node = get_node("/root/GameData")
+	var c: CharacterData = gd.create_character("Pulgar", &"guerrero", CharacterAppearance.default(), false)
+	c.flags["zone"] = "campamento"
+	c.flags["tutorial_step"] = 99
+	c.flags["tutorial_seen_done"] = true
+	c.flags["llegada_campamento_vista"] = true
+	c.level = 6
+	var tips_were := TipPanel.enabled()
+	TipPanel.set_enabled(false)
+	Touch.force = true
+	gd.current_character = c
+	var world: Node = load("res://scenes/game/world.tscn").instantiate()
+	_swap(world)
+	world.set("_since_save", -9999.0)
+	await _wait(1.0)
+	var ui: GameUI = world.get("ui")
+	if ui.cutscene.visible:
+		ui.cutscene.call("_finish")
+	world.call("travel_to", "zona2", "")
+	await _wait(1.5)
+	(world.get("player") as Player).set("invulnerable", true)
+	var hud: Hud = ui.hud
+	var shown := 0
+	for i in SkillController.ACTIONS.size():
+		if hud.skill_shown(i):
+			shown += 1
+	var flasks := 0
+	for i in Inventory.FLASK_SLOTS:
+		if hud.flask_shown(i):
+			flasks += 1
+	print("288: en táctil se dibujan %d de 6 habilidades y %d de %d pociones (las vacías, fuera)" % [shown, flasks, Inventory.FLASK_SLOTS])
+	_save("288_hud_tactil")
+	ui.inventory_panel.visible = true
+	await _wait(0.4)
+	print("288: con el inventario abierto vuelven las vacías: %s" % hud.skill_shown(5))
+	ui.inventory_panel.visible = false
+	await _wait(0.3)
+	var map: WorldMap = ui.world_map
+	var mini: Control = ui.minimap
+	var tap := func(p: Vector2) -> void:
+		_touch(5, p, true)
+		await get_tree().process_frame
+		_touch(5, p, false)
+		await _wait(0.25)
+	await tap.call(mini.get_global_transform_with_canvas() * (mini.size / 2.0))
+	print("288: tocar el minimapa abre el mapa: %s" % map.visible)
+	_save("288_mapa_tactil")
+	var at := func(id: String) -> Vector2: return map.get_global_transform_with_canvas() * map.button_rect(id).get_center()
+	await tap.call(at.call("plus"))
+	print("288: «+» acerca: zoom ×%s" % str(WorldMap.ZOOMS[map.zoom_index]))
+	await tap.call(at.call("minus"))
+	var before := map.marks().size()
+	await tap.call(at.call("mark"))
+	print("288: «Marca» deja el mapa esperando un toque: %s" % map.marking())
+	_save("288_mapa_tactil_marcando")
+	await tap.call(map.get_global_transform_with_canvas() * (map.size * Vector2(0.62, 0.45)))
+	print("288: el toque pone una marca (%d → %d) y sale del modo: %s" % [before, map.marks().size(), not map.marking()])
+	_save("288_mapa_tactil_marca")
+	await tap.call(at.call("close"))
+	print("288: «X» lo cierra: %s" % (not map.visible))
+	Touch.force = false
+	TipPanel.set_enabled(tips_were)
 
 
 ## Escenas que faltaban (T130): la llegada al campamento del Acto I y al Socket Seguro.

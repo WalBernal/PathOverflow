@@ -496,12 +496,13 @@ Origen: usuario
 
 Lo que la partida de prueba dejó a la vista y lo que hacen otros ARPG de móvil, consola y Steam Deck (la lista entera, en el banco: «Móvil y portátil»).
 
-### [ ] T288 · HUD táctil despejado y mapa para el dedo · S
+### [x] T288 · HUD táctil despejado y mapa para el dedo · S
 Origen: partida de prueba del 12-11-2026
-- Fuera las casillas vacías de habilidades y pociones en táctil; lo que queda se recoloca.
-- Mapa grande: leyenda de toques (no «Tab», «rueda» ni «clic derecho»), pellizcar para acercar, arrastrar para mover, tocar para marcar y un botón de cerrar grande.
-- Tocar el minimapa abre el mapa superpuesto y translúcido sobre el juego, sin dejar de moverte.
-
+- **Casillas vacías fuera** en táctil: las habilidades y pociones sin equipar no se dibujan ni se pueden tocar; vuelven con el inventario o las habilidades abiertos, para ver dónde cae lo que equipas.
+- **Mapa grande**: cuatro botones para el dedo sobre el mapa (cerrar, acercar, alejar y «Marca», que deja el siguiente toque para poner o quitar una marca) y la leyenda sin «Tab», «rueda» ni «clic derecho».
+- **Tocar el minimapa** abre y cierra el mapa superpuesto sobre el juego.
+- Comprobado con toques simulados (`capture_screens -- mapa_tactil`): capturas en `docs/capturas/interfaz/288_*.png`.
+- **No se hizo**: pellizcar para acercar ni arrastrar para mover (hay botones «+» y «−», y el zoom sigue centrado en el jugador), ni recolocar los botones que quedan (se quedan en su sitio: moverlos al equipar despista al pulgar). El mapa sigue tapando el centro con la niebla de lo no explorado.
 ### [ ] T289 · La salida y la misión, a la vista · S
 Origen: partida de prueba del 12-11-2026
 - Icono de la salida en el minimapa y en el mapa desde que entras en la zona (aunque no esté explorada).
@@ -732,3 +733,4 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 2026-11-12 · T286 · Ritmo de la zona: de 2 a 6 claros de calma sin manadas y dos encuentros grandes por zona (tres manadas juntas con un élite, con aviso), con un 12 % menos de manadas sueltas (731 → 641). Con el piloto y los mismos mapas, el tiempo sin ningún enemigo a 700 px sube del 2 al 5 %: **la meta del 15-35 % no se cumple**; sin nadie despierto cerca, 13-59 % (medida nueva, sin dato previo). Pruebas `_test_zone_rhythm`.
 - 2026-11-13 · T287 · Versión 6.4.0 publicada con el visto bueno del usuario (APK código 49, release v6.4.0, `latest.json` comprobado; Windows e instalador rehechos). `docs/prueba_celular_6.4.md`. Nadie la ha jugado a mano.
 - 2026-11-13 · Arreglos tras la prueba del usuario en el celular (6.4.0): en las escenas con bandas de cine el HUD se aparta (las bandas lo cortaban por la mitad y parecía un marco negro; pasaba en la llegada al campamento), el tutorial no se queda detrás de la escena, y las cejas de los retratos tenían el signo al revés (la sorpresa de Aída salía como enfado; ahora «sorprendida» las sube). En táctil la escena dice «Toca: siguiente» y «Saltar escena». Las pruebas con ventana corren en segundo plano (`tools/fondo.ps1` y el piloto de `run_checks`): ventana oculta y fuera de pantalla, sin robar el foco. Captura: docs/capturas/interfaz/287b_llegada_campamento.png. Sale en la próxima versión.
+- 2026-11-13 · T288 · En táctil no se dibujan las casillas de habilidad y poción vacías (vuelven con el inventario o las habilidades abiertos); el mapa grande tiene botones para el dedo (cerrar, + y −, «Marca») y leyenda de toques, y se abre tocando el minimapa. Comprobado con toques simulados; sin pellizco ni arrastre.

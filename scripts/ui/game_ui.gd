@@ -113,7 +113,8 @@ func setup(player: Player, enemies: EnemyManager, character: CharacterData, loot
 	touch_controls.blocked = func() -> bool:
 		return (_pause_panel != null and _pause_panel.visible) or (loot_filter_panel != null and loot_filter_panel.visible) \
 			or (catalog != null and catalog.visible) or (touch_editor != null and touch_editor.visible) \
-			or not cursor_windows().is_empty() or (cutscene != null and cutscene.is_playing())
+			or not cursor_windows().is_empty() or (cutscene != null and cutscene.is_playing()) \
+			or (world_map != null and world_map.marking())   # el siguiente toque es para el mapa (T288)
 	_root.add_child(touch_controls)
 	# Editor de disposición táctil (T137): encima del HUD, con la pausa escondida.
 	touch_editor = TouchLayoutEditor.new()
@@ -208,6 +209,7 @@ func setup(player: Player, enemies: EnemyManager, character: CharacterData, loot
 	_root.add_child(world_map)
 	world_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	minimap.world_map = world_map
+	world_map.minimap = minimap   # tocarlo abre el mapa (T288)
 
 	# Registro de misiones, debajo del minimapa.
 	quest_tracker = QuestTracker.new()
@@ -527,6 +529,7 @@ func _process__body(_delta: float) -> void:
 		touch_buttons.visible = Touch.shown() and not _pause_panel.visible and not loot_filter_panel.visible and not catalog.visible \
 			and not touch_editor.visible \
 			and cursor_windows().is_empty()
+	hud.show_empty_slots = inventory_panel.visible or skills_panel.visible
 	_update_minimap()
 	_fit_trade_panels()
 	# Alejarse del NPC cierra la conversación.

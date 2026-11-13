@@ -104,6 +104,7 @@ func is_explored(world: Vector2) -> bool:
 
 func toggle() -> void:
 	visible = not visible
+	_marking = false
 	queue_redraw()
 
 
@@ -192,6 +193,86 @@ static func toggle_in(list: Array, p: Vector2, pick: float, max_marks: int) -> A
 func map_to_world(local: Vector2) -> Vector2:
 	var fit := _fit()
 	return zone.rect.position + (local - (fit[1] as Vector2)) / float(fit[0])
+
+
+# --- Para el dedo (T288): botones sobre el mapa y abrirlo tocando el minimapa ---
+
+const BUTTON := 56.0
+const BUTTON_GAP := 12.0
+const BUTTON_TOP := 80.0
+const BUTTON_IDS := ["close", "plus", "minus", "mark"]
+const BUTTON_GLYPHS := {"close": "X", "plus": "+", "minus": "-", "mark": "Marca"}
+var minimap: Control
+var _marking := false
+
+
+## Con «Marca» pulsado, el siguiente toque en el mapa pone o quita una marca (y el joystick espera).
+func marking() -> bool:
+	return visible and _marking
+
+
+func button_rect(id: String) -> Rect2:
+	var k := BUTTON_IDS.find(id)
+	var total := BUTTON_IDS.size() * BUTTON + (BUTTON_IDS.size() - 1) * BUTTON_GAP
+	return Rect2((size.x - total) / 2.0 + k * (BUTTON + BUTTON_GAP), BUTTON_TOP, BUTTON, BUTTON)
+
+
+func press_button(id: String) -> void:
+	match id:
+		"close":
+			toggle()
+		"plus":
+			zoom_by(1)
+		"minus":
+			zoom_by(-1)
+		"mark":
+			_marking = not _marking
+	queue_redraw()
+
+
+func _input(event: InputEvent) -> void:
+	if zone == null:
+		return
+	var touch := event as InputEventScreenTouch
+	var mouse := event as InputEventMouseButton
+	if not ((touch != null and touch.pressed) or (mouse != null and mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT)):
+		return
+	# Un toque llega dos veces: como clic emulado (antes) y como toque. El emulado solo se traga.
+	var acts := touch != null or mouse.device != InputEvent.DEVICE_ID_EMULATION
+	var screen: Vector2 = touch.position if touch != null else mouse.position
+	if minimap != null and minimap.is_visible_in_tree() and Touch.shown() \
+			and Rect2(Vector2.ZERO, minimap.size).has_point(minimap.get_global_transform_with_canvas().affine_inverse() * screen):
+		if acts:
+			toggle()
+		get_viewport().set_input_as_handled()
+		return
+	if not visible or not is_visible_in_tree():
+		return
+	var local := get_global_transform_with_canvas().affine_inverse() * screen
+	for id: String in BUTTON_IDS:
+		if button_rect(id).grow(6.0).has_point(local):
+			if acts:
+				press_button(id)
+			get_viewport().set_input_as_handled()
+			return
+	if _marking:
+		var w := map_to_world(local)
+		if zone.rect.has_point(w):
+			if acts:
+				toggle_mark(w)
+				_marking = false
+			get_viewport().set_input_as_handled()
+
+
+func _draw_buttons(font: Font) -> void:
+	for id: String in BUTTON_IDS:
+		var r := button_rect(id)
+		var on := id == "mark" and _marking
+		draw_rect(r, Color(0.05, 0.06, 0.09, 0.88))
+		draw_rect(r, MARK_COLOR if on else UiStyle.ACCENT.darkened(0.2), false, 3.0 if on else 2.0)
+		var glyph := String(BUTTON_GLYPHS[id])
+		var fs := 30 if glyph.length() == 1 else 14
+		draw_string(font, Vector2(r.position.x, r.get_center().y + fs * 0.36), glyph, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, MARK_COLOR if on else Color.WHITE)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -324,6 +405,11 @@ func _draw__body() -> void:
 	_text(font, Vector2(0, 40), zone.zone_name, size.x, 26, UiStyle.ACCENT)
 	_text(font, Vector2(0, 62), ("Zona segura" if zone.safe else "Nivel de zona %d" % zone.level) + "  ·  Explorado %d %%" % roundi(explored_fraction() * 100.0)
 		+ ("  ·  Zoom ×%s" % str(ZOOMS[zoom_index]) if zoom_index > 0 else ""), size.x, 13, UiStyle.MUTED)
+	_draw_buttons(font)
+	if Touch.shown():   # con el dedo no hay Tab, rueda ni clic derecho (T288)
+		_text(font, Vector2(0, size.y - BOTTOM_FREE + 22.0), "◆ salida  ·  ● waypoint  ·  NPC en dorado  ·  misión en verde  ·  enemigos por rareza", size.x, 12, UiStyle.MUTED)
+		_text(font, Vector2(0, size.y - BOTTOM_FREE + 40.0), ("Toca el mapa donde quieras la marca (o sobre una para quitarla)" if _marking else "X o el minimapa: cerrar  ·  + y −: zoom  ·  Marca: poner o quitar una marca (%d/%d)" % [list.size(), MAX_MARKS]), size.x, 12, MARK_COLOR if _marking else UiStyle.MUTED)
+		return
 	_text(font, Vector2(0, size.y - BOTTOM_FREE + 22.0), "Tab: cerrar  ·  ◆ salida  ·  ● waypoint  ·  NPC en dorado  ·  misión en verde  ·  enemigos por rareza", size.x, 12, UiStyle.MUTED)
 	_text(font, Vector2(0, size.y - BOTTOM_FREE + 40.0), "Rueda o +/−: zoom  ·  clic derecho: poner o quitar una marca (%d/%d)" % [list.size(), MAX_MARKS], size.x, 12, UiStyle.MUTED)
 
