@@ -82,6 +82,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (co
 - Revisión de la 6.1.0 (T273 🛑): `docs/prueba_celular_6.1.md`. Intercambiar y regalar, frases y chat (y **escuchar las 16 tomas de voz**), reconectar apagando la wifi del celular y relevar al anfitrión.
 - Revisión de la 6.2.0 (T276 🛑): `docs/prueba_celular_6.2.md`. Las zonas donde se sintió estrecho, solo y en grupo; si agobia, si queda vacío y si va lento en el celular con multitud.
 - Revisión de la 6.3.0 (T282 🛑): `docs/prueba_celular_6.3.md`. **Lo primero, pasar la «Prueba de rendimiento» en el teléfono y mandar el informe**; después, si va fluido con multitud y si la calidad automática molesta.
+- Revisión de la 6.4.0 (T287 🛑): `docs/prueba_celular_6.4.md`. Si las manadas dormidas y los turnos se sienten bien o artificiales, si hay respiros, si se entiende qué te pega y si se sube de nivel más despacio.
 - Del usuario, fuera del juego: cambiar la clave secreta de Supabase que pegó en el chat y la contraseña de su cuenta; variables `NUBE_URL` y `NUBE_CLAVE_PUBLICA` en GitHub y el flujo en la rama principal (`tools/nube/README.md`); borrar la tabla `prueba`.
 
 ---
@@ -487,7 +488,7 @@ Origen: usuario
 - **La meta no se cumple como estaba escrita**: el tiempo sin ningún enemigo a 700 px pasa del 2 al 5 % (la meta era 15-35 %). Contando solo a los despiertos (los dormidos de T284 no presionan) sale un 13-59 %, pero esa medida no existe de antes de la tarea.
 - **No se hizo**: anunciar desde lejos la salida y los rincones (va con T289) ni que despejar un claro dé un respiro propio (los claros de calma hacen ese papel). El piloto no llega siempre a la salida.
 - Sin jugar a mano: no se sabe si el respiro y el encuentro grande se notan.
-### [ ] T287 · Versión 6.4.0 · S 🛑
+### [x] T287 · Versión 6.4.0 · S 🛑
 Origen: usuario
 - `docs/prueba_celular_6.4.md`: una zona de cada plantilla en solitario y una en grupo; si agobia, si aburre, y si se entiende qué te está pegando.
 
@@ -729,3 +730,4 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 2026-11-12 · T284 · Manadas que duermen hasta verte a 320 px (o heridas, o avisadas por su manada) y ataques por turnos de los enemigos normales (3 cuerpo a cuerpo por intervalo, 3 disparos cada 0,8 s, 2 embestidas o áreas por segundo), solo en las zonas generadas de la historia. Con los mismos mapas y tres pasadas por caso: de 7 a 2 muertes del piloto, −19 % de daño y −28 % de enemigos a 300 px; un primer ajuste más suave no daba nada medible. Cuesta un 26 % menos de bajas por minuto. Nadie lo ha jugado a mano.
 - 2026-11-12 · T285 · Multitudes que se leen: flecha y aro del jugador cuando lo rodean (por encima de números y nombres), botín atenuado sobre él, avisos inminentes más fuertes y los demás apagados con multitud, tope de 6 nombres de élite que no se pisan y una sola frase a la vez. Capturas con 30 y 60 enemigos (perfil de celular). Con 60 encima los números de daño aún tapan el cuerpo.
 - 2026-11-12 · T286 · Ritmo de la zona: de 2 a 6 claros de calma sin manadas y dos encuentros grandes por zona (tres manadas juntas con un élite, con aviso), con un 12 % menos de manadas sueltas (731 → 641). Con el piloto y los mismos mapas, el tiempo sin ningún enemigo a 700 px sube del 2 al 5 %: **la meta del 15-35 % no se cumple**; sin nadie despierto cerca, 13-59 % (medida nueva, sin dato previo). Pruebas `_test_zone_rhythm`.
+- 2026-11-13 · T287 · Versión 6.4.0 publicada con el visto bueno del usuario (APK código 49, release v6.4.0, `latest.json` comprobado; Windows e instalador rehechos). `docs/prueba_celular_6.4.md`. Nadie la ha jugado a mano.
