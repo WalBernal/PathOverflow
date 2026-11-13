@@ -160,3 +160,27 @@ zona3 con el mapa de 4 jugadores. **Al entrar en la zona sigue habiendo un fotog
 
 Lo que queda por orden: `enemy_manager._draw` (1,9 ms con 60: avisos 1,1 y el bucle por enemigo 0,7), su simulación
 (0,4), `enemy_manager._process` (0,25: los cuerpos al MultiMesh) y unos 2 ms sin medir. Todo son medidas de un portátil.
+## Tras T280 (12-11-2026): tirones y respuesta al toque
+
+Medido antes de tocar nada, y **no hizo falta cambiar el juego**: en el PC ya cumplía. La prueba de rendimiento lo mide
+ahora siempre (también en el teléfono), que es donde puede salir distinto:
+
+- **Tirones** (fotogramas de más de 30 ms, con la función que más pesó en cada uno): al entrar en la zona, la carga bloquea
+  65 ms con la tarjeta de carga delante y el primer fotograma tarda 31-35 ms; en el primer y el segundo combate con 30
+  enemigos, ninguno. Los fotogramas de 70-90 ms que veía el piloto táctil eran esa carga.
+- **Respuesta al toque** (del dedo en el joystick a que el personaje se mueve, y del dedo en el botón a que sale la
+  habilidad; ocho intentos de cada uno, ninguno perdido):
+
+| | Joystick | Habilidad |
+|---|---|---|
+| A 60 fps | 1 fotograma (17 ms) | 1 fotograma (19 ms) |
+| A 30 fps | 1 fotograma (35 ms) | 1 fotograma (36 ms) |
+| Sin tope (300 fps) | 12 ms (espera al siguiente paso de física) | 14 ms |
+
+- El personaje se mueve en la física a paso fijo (60 por segundo), así que con pocos FPS **no va a cámara lenta**: el motor
+  da los pasos que falten (hasta 8 por fotograma).
+- La cámara sigue al personaje con suavizado (`position_smoothing_speed = 8`): el personaje arranca al instante y la cámara
+  lo alcanza después. No es retraso del toque, pero puede sentirse así; queda como ajuste por probar en la mano.
+
+Sin hacer, a propósito: precargar sombreadores y partículas al entrar en la zona. En el PC no hay tirón que lo justifique y
+sin teléfono no se puede medir si sirve; la lista de tirones del informe dirá cuál es y en qué función.

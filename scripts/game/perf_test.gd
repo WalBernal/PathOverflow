@@ -83,6 +83,21 @@ func _run() -> void:
 		RenderingServer.get_current_rendering_method(), get_window().size.x, get_window().size.y, view.x, view.y,
 		DisplayServer.screen_get_refresh_rate(), GraphicsQuality.name_of(), "sí" if GameSettings.is_mobile() else "no"])
 	_lines.append("")
+	# (T280) Tirones al entrar y en el primer combate, y cuánto tarda el toque en notarse.
+	_lines.append("Tirones (fotogramas de más de %d ms) y la función que más pesó en cada uno:" % int(HITCH_MS))
+	await _hitches("al entrar en la zona", 0, 4.0, func() -> void:
+		_world.instances.forget(ZONE)
+		_world.travel_to(ZONE, ""))
+	await _hitches("primer combate", 30, 5.0, Callable())
+	await _hitches("segundo combate", 30, 3.0, Callable())
+	_lines.append("")
+	if Touch.shown():
+		_lines.append("Respuesta al toque (fotogramas y ms desde el toque hasta que se nota):")
+		for cap in [0, 60, 30]:
+			Engine.max_fps = cap
+			_lines.append("  %-12s %s" % ["sin tope" if cap == 0 else "a %d fps" % cap, await _touch_response()])
+		Engine.max_fps = 0
+		_lines.append("")
 	_lines.append("Por tramos (enemigos alrededor del jugador, peleando):")
 	_lines.append(_header())
 	var secs := (4.0 if OS.get_cmdline_user_args().has("corto") else 8.0) if _bench else 6.0
@@ -192,6 +207,114 @@ func _flag(key: String, on: bool) -> void:
 
 
 var _casting := true
+const HITCH_MS := 30.0
+
+
+## Mide `seconds` con `n` enemigos y apunta cada fotograma lento con lo que más pesó en él.
+func _hitches(label: String, n: int, seconds: float, before: Callable) -> void:
+	_target = n
+	Prof.start()
+	var prev := {}
+	var found := 0
+	var worst := 0.0
+	if before.is_valid():
+		var b0 := Time.get_ticks_usec()
+		before.call()
+		_lines.append("  %-22s la carga bloquea %.0f ms (con la tarjeta de carga delante)" % [label, (Time.get_ticks_usec() - b0) / 1000.0])
+	var t := 0.0
+	var last := Time.get_ticks_usec()
+	var frame := 0
+	while t < seconds:
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		var ms := (now - last) / 1000.0
+		last = now
+		t += ms / 1000.0
+		frame += 1
+		_tick()
+		_world.player.invulnerable = true
+		_label.text = "Prueba de rendimiento · %s" % label
+		var snap: Dictionary = Prof.usec.duplicate()
+		if ms > HITCH_MS:
+			found += 1
+			worst = maxf(worst, ms)
+			var top := ""
+			var top_ms := 0.0
+			for key in snap:
+				var d := (int(snap[key]) - int(prev.get(key, 0))) / 1000.0
+				if d > top_ms:
+					top_ms = d
+					top = String(key)
+			if found <= 6:
+				_lines.append("  %-22s fotograma %3d (%.1f s): %4.0f ms · %s %.0f ms" % [label, frame, t, ms, top if top != "" else "nada de lo medido", top_ms])
+		prev = snap
+	Prof.stop()
+	_lines.append("  %-22s %d tirones, el peor de %.0f ms" % [label, found, worst])
+
+
+## Cuánto tarda en notarse un toque: del dedo en el joystick a que el personaje se mueve, y
+## del dedo en el botón de la habilidad 1 a que sale. Ocho intentos de cada uno.
+func _touch_response() -> String:
+	_target = 0
+	_world.enemies.clear_all()
+	var player: Player = _world.player
+	var hud: Hud = _world.ui.hud
+	var view := get_viewport().get_visible_rect().size
+	var used := [false]
+	var on_use := func(_i: int) -> void: used[0] = true
+	(_world.skills as SkillController).skill_used.connect(on_use)
+	var out := PackedStringArray()
+	for what in ["joystick", "habilidad"]:
+		var frames_sum := 0
+		var frames_max := 0
+		var ms_sum := 0.0
+		var lost := 0
+		for trial in 8:
+			var wait_until := Time.get_ticks_msec() + 1100 + trial * 7   # quieto y con la habilidad lista; el desfase cambia en cada intento
+			while Time.get_ticks_msec() < wait_until:
+				await get_tree().process_frame
+				player.mana = player.unreserved_mana_max()
+			var p0 := player.global_position
+			used[0] = false
+			var at: Vector2 = view * Vector2(0.2, 0.5) if what == "joystick" else hud.get_global_transform_with_canvas() * (hud.call("_slot_rect", 0) as Rect2).get_center()
+			var t0 := Time.get_ticks_usec()
+			_send_touch(7, at, true)
+			if what == "joystick":
+				_send_drag(7, at + Vector2(140, 0))
+			var frames := 0
+			while frames < 40:
+				await get_tree().process_frame
+				frames += 1
+				if (what == "joystick" and player.global_position.distance_to(p0) > 0.5) or (what == "habilidad" and used[0]):
+					break
+			_send_touch(7, at, false)
+			if frames >= 40:
+				lost += 1
+				continue
+			frames_sum += frames
+			frames_max = maxi(frames_max, frames)
+			ms_sum += (Time.get_ticks_usec() - t0) / 1000.0
+		var ok := maxi(1, 8 - lost)
+		out.append("%s: %.1f fotogramas de media (máx. %d), %.0f ms%s" % [what, float(frames_sum) / ok, frames_max, ms_sum / ok, "" if lost == 0 else " · %d toques perdidos" % lost])
+	(_world.skills as SkillController).skill_used.disconnect(on_use)
+	return " · ".join(out)
+
+
+func _send_touch(index: int, p: Vector2, pressed: bool) -> void:
+	var e := InputEventScreenTouch.new()
+	e.index = index
+	e.position = get_viewport().get_final_transform() * p
+	e.pressed = pressed
+	Input.parse_input_event(e)
+
+
+func _send_drag(index: int, p: Vector2) -> void:
+	var e := InputEventScreenDrag.new()
+	e.index = index
+	e.position = get_viewport().get_final_transform() * p
+	Input.parse_input_event(e)
+
+
 var _slow_frames := 0
 
 

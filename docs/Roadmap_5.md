@@ -441,13 +441,12 @@ Origen: T278 (`docs/rendimiento.md`, «Reparto que queda»)
 - Avisos de ataque sin adornos cuando hay más de 10 a la vista, proyectiles enemigos en el lote de formas y HUD redibujado como mucho 30 veces por segundo (los botones pulsados, al instante).
 - Resultado en el banco: 60 enemigos 7,6 ms (132 fps) y 100, 9,3 ms (108 fps): **las metas de la fase (≤ 9 y ≤ 12 ms) se cumplen en el PC.** `dos_historia` y `dos_jefe` en `[OK]`.
 - No se hizo: quitar los diccionarios por enemigo del bucle de dibujo (0,7 ms con 60) ni envolver los ~2 ms sin medir. Quedan anotados en `docs/rendimiento.md`; se retoman si el informe del teléfono los señala.
-### [ ] T280 · Que responda al dedo · M
+### [x] T280 · Que responda al dedo · M
 Origen: usuario
-- Los tirones: en el banco del PC ya no hay fotogramas de más de 50 ms (T278); falta comprobarlo al entrar en una zona y en el primer uso de cada habilidad, y en el teléfono. Precargar al entrar en la zona lo que hoy se compila o se carga en el primer uso (sombreadores, partículas, sonidos, hojas de sprites de los enemigos de esa zona) y reutilizar proyectiles, efectos y números en vez de crearlos y borrarlos.
-- El toque no espera: joystick y botones leídos en el mismo fotograma en que llegan, el personaje empieza a moverse y a girar en ese fotograma, y el botón se hunde y suena aunque la habilidad tarde. Medir el retraso toque → movimiento en fotogramas y dejarlo en 1.
-- Con FPS bajos el juego no va a cámara lenta ni pierde toques: el movimiento del jugador, con el tiempo real.
-- Meta: en el banco de T277, peor fotograma < 50 ms con 60 enemigos y ningún toque del piloto perdido.
-
+- **Medido antes de tocar nada, y en el PC ya cumplía**: el joystick y el botón de habilidad responden en 1 fotograma a 60 y a 30 fps (17-19 y 35-36 ms), sin toques perdidos; ningún fotograma de más de 30 ms en el primer ni en el segundo combate; la carga de la zona bloquea 65 ms con su tarjeta delante.
+- La prueba de rendimiento lleva ahora las dos medidas (lista de tirones con la función culpable y respuesta al toque a 60, a 30 y sin tope), para que el informe del teléfono las traiga.
+- Con FPS bajos el juego no va a cámara lenta: el movimiento va en la física a paso fijo.
+- **No se hizo** la precarga de sombreadores, partículas y sonidos ni la reutilización de proyectiles y efectos: sin un tirón que medir en el PC habría sido trabajo a ciegas. Se retoma si el informe del teléfono enseña tirones (queda como T280b en el banco, «Técnica»).
 ### [ ] T281 · Calidad que se adapta sola · S
 Origen: usuario
 - Si los FPS bajan de 45 durante 2 s, el juego recorta por pasos (partículas, sombras, números agrupados, tope de avisos) y lo devuelve cuando hay margen; un aviso discreto la primera vez. Se puede apagar en Ajustes.
@@ -643,6 +642,8 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - **Pausa al salir de la app** (llamada, bloqueo) y volver donde estabas; en grupo, quedar protegido unos segundos.
 
 ### Técnica
+- **T280b · Precarga**: sombreadores, partículas, sonidos y hojas de sprites al entrar en la zona, y reutilizar proyectiles y efectos. Solo si el informe del teléfono enseña tirones (en el PC no los hay).
+- **Suavizado de la cámara**: probar en la mano si el position_smoothing del jugador se siente como retraso y ofrecerlo en Ajustes.
 - Piloto táctil (`tools/play_mobile.tscn`) dentro de `run_checks`, con topes de muertes y de FPS por zona.
 - Capturas automáticas de pantallas clave para detectar cambios visuales sin querer.
 - Medidor de FPS por pantalla en las pruebas del perfil de celular.
@@ -718,3 +719,4 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 2026-11-12 · T277 · Prueba de rendimiento con multitud (`scripts/game/perf_test.gd`): banco en el PC y botón en Pausa → Ajustes que deja un informe para copiar. Medido en este PC con perfil de celular: zona vacía 9,5 ms y 3.764 llamadas de dibujo; 60 enemigos 22,8 ms (44 fps); 150, 35,5 ms (28 fps); GPU 2-3 ms. **Lo caro es el suelo y el decorado (−6 a −9 ms al apagarlo) y la física del combate (10-15 ms; la IA de los enemigos, 0,7)**; cuerpos, avisos, barras y números, dentro del ruido (±4 ms). T278 y T279 reescritas con eso. `docs/rendimiento.md` con la tabla, la lista y las metas. Sin medida en un teléfono; el botón del juego no se pulsó a mano (sí se ejecutó la escena y se capturó el informe: docs/capturas/interfaz/277_informe.png).
 - 2026-11-12 · T278 · Cronómetro por función (`Prof`: 47 envoltorios en 27 archivos; la prueba de rendimiento escribe el reparto) y cuatro arreglos: números de daño con una sola medida de letra escalada (4,2 → 0,2 ms), `GameSettings` lee `settings.cfg` una vez en vez de en cada consulta, suelo/bordes/marcas en mallas (3.764 → 532 llamadas de dibujo) y manchas en una capa que solo se redibuja al cambiar (adiós a la deriva). Banco en este PC con perfil de celular: 0 enemigos 9,5 → 4,4 ms; 60, 22,8 → 11,7 ms (44 → 85 fps); 150, 35,5 → 19,2 ms; peor fotograma 65 → 27 ms; ningún fotograma de más de 50 ms. No se llegó a las 400 llamadas ni a los 4 ms de la meta. T279 reescrita (enemigos y HUD). Sin medida en un teléfono.
 - 2026-11-12 · T279 · Enemigos dormidos lejos de su objetivo y obstáculos por celdas (simulación de una zona sin pelear: 2,5 → 0,43 ms), avisos de ataque sin adornos con más de 10 a la vista, proyectiles enemigos en el lote y HUD a 30 redibujos por segundo. Banco en este PC con perfil de celular: 0 enemigos 2,8 ms; 60, 7,6 ms (132 fps; en la 6.2.0, 22,8 ms y 44 fps); 100, 9,3 ms; 150, 12,6 ms. El piloto táctil pasa de 52 a 256 fps de media en zona2 y de 28 a 162 en zona3 (mapa de 4). Pruebas nuevas (`_test_cheap_crowd`). Los avisos sin adornos no se miraron en captura con multitud. Sin medida en un teléfono.
+- 2026-11-12 · T280 · Medidos los tirones y la respuesta al toque (la prueba de rendimiento los lleva ahora en el informe): joystick y habilidad responden en 1 fotograma a 60 y a 30 fps, sin toques perdidos; ningún fotograma de más de 30 ms en combate; la carga de zona bloquea 65 ms. **El juego no se tocó**: en el PC ya cumplía. La precarga queda en el banco (T280b) hasta que un informe del teléfono enseñe tirones.
