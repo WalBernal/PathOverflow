@@ -197,6 +197,7 @@ func _initialize() -> void:
 	_test_edge_arrows()
 	_test_item_upgrade()
 	_test_auto_pickup()
+	_test_comfort_options()
 	_test_generated_zones()
 	_test_zone_shapes()
 	_test_zone_content()
@@ -6764,6 +6765,58 @@ func _test_auto_pickup() -> void:
 	GameSettings.force_mobile = true
 	_check(int(GameSettings.MOBILE_DEFAULTS.get("controls/auto_pickup", -1)) == 1, "en el celular viene encendido en «mágico o más»")
 	GameSettings.force_mobile = was
+
+
+## Comodidades de T292: poción de vida automática, protección al salir de la app, sensibilidad
+## del apuntado a mano y texto del mundo extra grande.
+func _test_comfort_options() -> void:
+	var c := _new_character()
+	c.set_level(10)
+	var starters := Flask.starter_set(_db)
+	var life_slot := -1
+	for i in mini(starters.size(), Inventory.FLASK_SLOTS):
+		c.inventory.flasks[i] = starters[i]
+		if life_slot == -1 and starters[i].kind() == "life":
+			life_slot = i
+	var em := EnemyManager.new()
+	root.add_child(em)
+	var player: Player = load("res://scenes/game/player.tscn").instantiate()
+	root.add_child(player)
+	player.setup(c, em)
+	_check(life_slot != -1, "el personaje de prueba lleva una poción de vida")
+	player.life = player.max_life()
+	_check(player.auto_flask_slot(0.35) == -1, "con la vida entera no bebe")
+	player.life = player.max_life() * 0.3
+	_check(player.auto_flask_slot(0.0) == -1, "apagada, tampoco con poca vida")
+	_check(player.auto_flask_slot(0.35) == life_slot, "por debajo del 35 % elige la poción de vida (ranura %d)" % life_slot)
+	_check(player.use_flask(life_slot) and player.auto_flask_slot(0.35) == -1, "con una ya haciendo efecto no gasta otra")
+	var was_auto := Player.auto_flask
+	Player.auto_flask = 0.5
+	player._recoveries.clear()
+	player.life = player.max_life() * 0.2
+	var charges := player.flask_at(life_slot).charges
+	for f in 30:
+		player._physics_process(1.0 / 60.0)
+	_check(player.flask_at(life_slot).charges < charges, "encendida al 50 %, la bebe sola en medio segundo")
+	Player.auto_flask = was_auto
+	player.guard(5.0)
+	var life_before := player.life
+	player.take_damage(9999.0)
+	_check(is_equal_approx(player.life, life_before), "protegido al salir de la app: los golpes no le hacen nada durante esos segundos")
+	var was_aim := Touch.aim_sensitivity
+	Touch.aim_sensitivity = 1.0
+	var normal := Touch.manual_aim(Vector2(75, 0)).length()
+	Touch.aim_sensitivity = 1.9
+	var high := Touch.manual_aim(Vector2(75, 0)).length()
+	_check(is_equal_approx(normal, 0.5) and high > 0.9 and Touch.manual_aim(Vector2(10, 0)) == Vector2.ZERO,
+		"con sensibilidad muy alta, el mismo arrastre de 75 px apunta casi al máximo (%.2f frente a %.2f)" % [high, normal])
+	Touch.aim_sensitivity = was_aim
+	var was_text := Accessibility.world_text
+	Accessibility.world_text = 2.0
+	_check(Accessibility.WORLD_TEXT_SIZES.has(2.0) and Accessibility.world_size(14) >= 27, "el texto del mundo llega al doble (14 → %d)" % Accessibility.world_size(14))
+	Accessibility.world_text = was_text
+	em.queue_free()
+	player.queue_free()
 
 
 ## Zonas generadas en el juego (T115): 50 semillas por zona conectadas (la rejilla) y,

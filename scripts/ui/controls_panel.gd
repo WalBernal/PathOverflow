@@ -59,6 +59,35 @@ func _init() -> void:
 		LootManager.set_auto_pickup(steps[(k + 1) % steps.size()])
 		auto.text = auto_text.call())
 	box.add_child(auto)
+	# Poción automática y sensibilidad del apuntado a mano (T292).
+	var potion := UiStyle.button("", func() -> void: pass, 300)
+	var potion_text := func() -> String:
+		return "Poción de vida automática: " + ("no" if Player.auto_flask <= 0.0 else "por debajo del %d %%" % roundi(Player.auto_flask * 100.0))
+	potion.text = potion_text.call()
+	potion.tooltip_text = "Bebe sola la primera poción de vida con cargas cuando la vida baja de ese punto\n(si no hay ya una haciendo efecto). Las demás pociones siguen siendo tuyas."
+	potion.pressed.connect(func() -> void:
+		var choices := Player.AUTO_FLASK_CHOICES
+		var k := 0
+		for j in choices.size():
+			if is_equal_approx(float(choices[j]), Player.auto_flask):
+				k = j
+		Player.set_auto_flask(float(choices[(k + 1) % choices.size()]))
+		potion.text = potion_text.call())
+	box.add_child(potion)
+	var aim := UiStyle.button("", func() -> void: pass, 300)
+	var aim_text := func() -> String:
+		return "Sensibilidad del apuntado a mano: " + String(Touch.AIM_SENSITIVITY_NAMES.get(Touch.aim_sensitivity, "normal"))
+	aim.text = aim_text.call()
+	aim.tooltip_text = "Al arrastrar desde un botón de habilidad: con más sensibilidad llegas al alcance máximo arrastrando menos."
+	aim.pressed.connect(func() -> void:
+		var choices := Touch.AIM_SENSITIVITIES
+		var k := 0
+		for j in choices.size():
+			if is_equal_approx(float(choices[j]), Touch.aim_sensitivity):
+				k = j
+		Touch.set_aim_sensitivity(float(choices[(k + 1) % choices.size()]))
+		aim.text = aim_text.call())
+	box.add_child(aim)
 	# Botones táctiles (T136): distribución, tamaño y mano.
 	Touch.load_layout()
 	var touch_row := HBoxContainer.new()

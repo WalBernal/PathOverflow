@@ -521,6 +521,39 @@ func can_use_flask(index: int) -> bool:
 	return is_alive() and f != null and f.has_charges() and character.level >= f.required_level()
 
 
+## Protege al jugador seconds segundos (T292: al salir de la app en grupo, donde el mundo no se para).
+func guard(seconds: float) -> void:
+	_iframes = maxf(_iframes, seconds)
+
+
+## Poción automática (T292, Pausa → Controles; apagada de entrada): por debajo de esta fracción
+## de vida se bebe sola la primera poción de vida con cargas, si no hay otra haciendo efecto.
+const AUTO_FLASK_CHOICES := [0.0, 0.25, 0.35, 0.5]
+const AUTO_FLASK_EVERY := 0.25
+static var auto_flask := float(GameSettings.get_value("gameplay", "auto_flask", 0.0))
+var _auto_flask_check := 0.0
+
+
+static func set_auto_flask(fraction: float) -> void:
+	auto_flask = fraction
+	GameSettings.set_value("gameplay", "auto_flask", fraction)
+
+
+## La ranura de la poción de vida que bebería sola ahora (o -1): hace falta estar por debajo del
+## umbral y que no haya ya una poción de vida recuperando.
+func auto_flask_slot(threshold := auto_flask) -> int:
+	if threshold <= 0.0 or not is_alive() or life / maxf(1.0, max_life()) >= threshold:
+		return -1
+	for r in _recoveries:
+		if r["resource"] == "life":
+			return -1
+	for i in Inventory.FLASK_SLOTS:
+		var f := flask_at(i)
+		if f != null and f.kind() == "life" and can_use_flask(i):
+			return i
+	return -1
+
+
 func use_flask(index: int) -> bool:
 	if not can_use_flask(index):
 		return false
@@ -644,6 +677,13 @@ func _physics_process__body(delta: float) -> void:
 		barrier_time -= delta
 		if barrier_time <= 0.0:
 			barrier = 0.0
+	if auto_flask > 0.0 and not puppet:
+		_auto_flask_check -= delta
+		if _auto_flask_check <= 0.0:
+			_auto_flask_check = AUTO_FLASK_EVERY
+			var slot := auto_flask_slot()
+			if slot != -1:
+				use_flask(slot)
 	action_lock = maxf(0.0, action_lock - delta)
 	_iframes = maxf(0.0, _iframes - delta)
 	safe_mode_window = maxf(0.0, safe_mode_window - delta)

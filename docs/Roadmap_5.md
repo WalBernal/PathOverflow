@@ -522,13 +522,14 @@ Origen: otros ARPG (Diablo Immortal, Grim Dawn)
 - Lo que faltaba: **en el celular viene encendido** («mágico o más»); **lo que no es equipo se recoge siempre** (placas, RAM, pociones, objetos clave) con cualquier mínimo; el alcance sube de 50 a 85 px; y con la **mochila llena** sale un aviso (como mucho cada 20 s) que recuerda la venta en lote del campamento.
 - **No se hizo**: el botón «Vender chatarra» dentro del aviso (el aviso solo lo dice) ni la venta en lote de lo raro. No hay objetos apilables en el juego, así que «todo lo apilable» quedó en «todo lo que no es equipo».
 - Cambia un valor por defecto: quien juegue en el celular sin haber tocado ese ajuste empezará a recoger solo lo mágico o mejor.
-### [ ] T292 · Letra grande, poción automática y pausa al salir · S
+### [x] T292 · Letra grande, poción automática y pausa al salir · S
 Origen: otros ARPG (Diablo IV, Undecember)
-- Texto «extra grande» de verdad (también nombres, números de daño y descripciones) y escala del HUD con un máximo mayor.
-- Poción automática por debajo del porcentaje de vida que elijas (apagada de entrada).
-- Al salir de la app (llamada, bloqueo): pausa en solitario; en grupo, unos segundos protegido y aviso a los demás.
-- Sensibilidad del apuntado a mano.
-
+- **Texto del mundo extra grande**: el ajuste llega ahora al 175 y al 200 % (nombres, etiquetas del botín, números de daño y avisos; antes el tope era 150 %).
+- **Poción de vida automática** (Pausa → Controles; apagada de entrada): por debajo del 25, el 35 o el 50 % de vida bebe sola la primera poción de vida con cargas, si no hay ya una haciendo efecto.
+- **Al salir de la app**: en solitario ya se pausaba y guardaba (existía). En grupo, donde el mundo no se para, el personaje queda protegido 8 s y los demás ven «(sale un momento de la app)» en el chat.
+- **Sensibilidad del apuntado a mano** (Pausa → Controles): baja, normal, alta o muy alta.
+- **No se hizo**: subir el máximo del tamaño de la interfaz (sigue en 160 %: las ventanas se ajustan a ese tope y más allá se salen de la pantalla) ni el texto extra grande de las descripciones, que van con el tamaño de la interfaz. El aviso al grupo va por el chat de texto: quien lo tenga apagado no lo ve.
+- Pruebas (`_test_comfort_options`); los dos botones nuevos de Controles y la protección en grupo no se vieron funcionando en partida.
 ### [ ] T293 · Versión 6.5.0 · S 🛑
 Origen: usuario
 - `docs/prueba_celular_6.5.md`: una sesión corta con todo lo nuevo, a una mano y a dos.
@@ -741,3 +742,4 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 2026-11-13 · T290 · «Es mejor»: aviso al recoger una pieza que mejora lo puesto, con equipar de un toque (la vieja, a la mochila), y «Recogidos» con los últimos diez. La nota sale de las cifras del resumen del personaje con pesos (`item_upgrade.gd`). Pruebas y toques simulados; pesos sin afinar con builds reales.
 - 2026-11-13 · T291 · Recoger solo: encendido de entrada en el celular («mágico o más»), siempre lo que no es equipo, alcance de 85 px y aviso de mochila llena. La recogida por rareza y la venta en lote ya existían (T134, T79). Prueba `_test_auto_pickup`.
 - 2026-11-13 · Piloto y segundo plano: con el perfil de celular el juego se pausa al perder el foco (la pausa al salir de la app), y las pruebas con la ventana oculta lo sufrían a veces (el piloto falló una vez por eso). `World.background_ok` lo desactiva solo en las herramientas de prueba; 8 de 8 pasadas limpias después. El piloto además rodea mejor cuando se encaja contra un obstáculo.
+- 2026-11-13 · T292 · Texto del mundo hasta el 200 %, poción de vida automática (25/35/50 %, apagada de entrada), 8 s de protección y aviso por chat al salir de la app en grupo, y sensibilidad del apuntado a mano. Pruebas `_test_comfort_options`. El tamaño de la interfaz sigue con tope en 160 %.

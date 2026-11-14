@@ -178,11 +178,22 @@ static func stick_vector(origin: Vector2, finger: Vector2, radius := STICK_RADIU
 	return d.normalized() * minf(1.0, (t - deadzone) / (1.0 - deadzone))
 
 
+## Sensibilidad del apuntado a mano (T292, Pausa → Controles): con más, llega a tope arrastrando menos.
+const AIM_SENSITIVITIES := [0.7, 1.0, 1.4, 1.9]
+const AIM_SENSITIVITY_NAMES := {0.7: "baja", 1.0: "normal", 1.4: "alta", 1.9: "muy alta"}
+static var aim_sensitivity := float(GameSettings.get_value("controls", "aim_sensitivity", 1.0))
+
+
+static func set_aim_sensitivity(value: float) -> void:
+	aim_sensitivity = value
+	GameSettings.set_value("controls", "aim_sensitivity", value)
+
+
 ## Apuntado a mano al arrastrar `drag` px desde el botón: cero si apenas se movió.
 static func manual_aim(drag: Vector2) -> Vector2:
 	if drag.length() < MANUAL_AIM_MIN:
 		return Vector2.ZERO
-	return drag.normalized() * minf(1.0, drag.length() / MANUAL_AIM_FULL)
+	return drag.normalized() * minf(1.0, drag.length() / (MANUAL_AIM_FULL / aim_sensitivity))
 
 
 ## Punto del mundo al que apunta el arrastre: de 120 px (poco) al alcance entero (a tope).

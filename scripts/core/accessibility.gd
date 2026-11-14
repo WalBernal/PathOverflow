@@ -7,7 +7,7 @@ class_name Accessibility
 ## - Paletas para daltonismo de auras y cargas: van con el «Modo daltónico» de
 ##   siempre (Ailments.colorblind), que ya cambiaba los estados alterados.
 
-const WORLD_TEXT_SIZES := [0.8, 1.0, 1.25, 1.5]
+const WORLD_TEXT_SIZES := [0.8, 1.0, 1.25, 1.5, 1.75, 2.0]   # (T292) hasta el doble: «extra grande»
 ## Cuánto queda de un destello con «menos destellos».
 const REDUCED := 0.3
 ## Auras por tipo de daño, con la paleta Okabe-Ito (se distinguen con cualquier daltonismo).

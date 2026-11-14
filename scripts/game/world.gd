@@ -783,11 +783,18 @@ func _notification(what: int) -> void:
 static var background_ok := false
 
 
+const AWAY_GUARD := 8.0
+
+
 func app_left() -> void:
 	if character == null or ui == null:
 		return
 	save_now()
 	GameData.auto_sync().run(false)   # T243: al salir de la app se sube lo guardado (sin traer nada a media partida)
+	if (members.size() > 1 or remote_guest) and player and player.is_alive():
+		# (T292) En grupo el mundo no se para: unos segundos a salvo y los demás lo saben.
+		player.guard(AWAY_GUARD)
+		GameData.net().presence.send_chat("(sale un momento de la app)")
 	if not get_tree().paused and player and player.is_alive():
 		ui.toggle_pause_menu()
 
