@@ -5797,6 +5797,33 @@ func _capture_touch_map() -> void:
 		names.append(String(t["text"]))
 	print("289: flechas de guía hacia: %s" % ", ".join(names))
 	_save("289_flechas_tactil")
+	# «Es mejor» (T290): se recoge una pieza superior a la puesta y sale el aviso; un toque la equipa.
+	var gen := ItemGenerator.new(gd.items, 290)
+	var weak: Item = null
+	var strong: Item = null
+	c.set_level(30)
+	for attempt in 600:
+		var a := gen.generate(1, Rarity.Item.NORMAL)
+		if weak == null and a.slot() == "body" and c.can_equip(a):
+			weak = a
+		var b := gen.generate(30, Rarity.Item.RARE)
+		if strong == null and b.slot() == "body" and c.can_equip(b):
+			strong = b
+	if weak != null and strong != null:
+		c.inventory.set_equipped("body", weak)
+		c.inventory.add_item(strong)
+		var notice: Control = ui.upgrade_notice
+		notice.call("notify", strong)
+		await _wait(0.5)
+		print("290: aviso a la vista: %s" % (notice.call("current") == strong))
+		_save("290_es_mejor_tactil")
+		notice.call("toggle_list")
+		await _wait(0.4)
+		_save("290_recogidos_tactil")
+		notice.call("toggle_list")
+		var button: Button = notice.get("_button")
+		await tap.call(button.get_global_transform_with_canvas() * (button.size / 2.0))
+		print("290: un toque en el aviso la equipa: %s (la vieja, en la mochila: %s)" % [c.inventory.equipped("body") == strong, c.inventory.bag.has(weak)])
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 

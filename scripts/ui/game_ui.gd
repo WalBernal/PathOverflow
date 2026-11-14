@@ -374,7 +374,17 @@ func setup(player: Player, enemies: EnemyManager, character: CharacterData, loot
 	loot.pickup_failed.connect(hud.flash)
 	loot.picked_up.connect(func(item: Item) -> void:
 		tutorial.notify("picked_up")
-		CatalogPanel.note_item(character, item))
+		CatalogPanel.note_item(character, item)
+		upgrade_notice.notify.call_deferred(item))   # (T290) tras el autoequipado de World
+	# «Es mejor» (T290): aviso para equipar con un toque y los últimos recogidos.
+	upgrade_notice = UpgradeNotice.new()
+	upgrade_notice.character = character
+	upgrade_notice.player = player
+	upgrade_notice.log_line = func(text: String, color: Color) -> void: event_log.add(text, color)
+	upgrade_notice.hidden_by = func() -> bool:
+		return world_map.visible or tree_screen.visible or (_pause_panel != null and _pause_panel.visible) or cutscene.is_playing() or not cursor_windows().is_empty()
+	_root.add_child(upgrade_notice)
+	_root.move_child(upgrade_notice, hud.get_index() + 1)
 	skills.skill_used.connect(func(_i: int) -> void: tutorial.notify("skill_used"))
 	skills.skill_used.connect(hud.notify_skill_used)
 	skills.not_enough_mana.connect(func() -> void: hud.flash("Sin maná. Bebe un refresco (teclas 1-5) o espera, como con el compilador."))
@@ -511,6 +521,8 @@ func open_dialogue(npc: Dictionary, dialogue: Dictionary) -> void:
 
 var _cine_was := 0.0
 const EdgeArrows := preload("res://scripts/ui/edge_arrows.gd")
+const UpgradeNotice := preload("res://scripts/ui/upgrade_notice.gd")
+var upgrade_notice: Control
 var edge_arrows: Control
 
 

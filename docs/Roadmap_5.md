@@ -509,11 +509,13 @@ Origen: partida de prueba del 12-11-2026
 - **Flechas de guía** en el borde de la pantalla hacia lo que no se ve: las salidas de la zona con su nombre (hasta tres, las cerradas en gris), el objeto de misión y los compañeros (con su nombre y el color de su clase, también en el campamento). Se apagan en Pausa («Flechas de guía»).
 - Captura: `docs/capturas/interfaz/289_flechas_tactil.png`.
 - **A medias**: por abajo las flechas dejan 250 px libres para no caer sobre los medidores y los botones, así que una salida que queda hacia abajo se señala desde media pantalla y no desde el borde. Las flechas de compañeros y de misión no se vieron en captura (solo las de salida); su lógica es la misma.
-### [ ] T290 · «Es mejor»: equipar con un toque · M
+### [x] T290 · «Es mejor»: equipar con un toque · M
 Origen: otros ARPG (Diablo III de consola)
-- Al recoger algo mejor que lo puesto (por la misma cuenta que usa «comparar»), un aviso pequeño junto al botón de usar con la flecha verde y lo que cambia; tocarlo lo equipa y deja lo viejo en la mochila. Se va solo a los pocos segundos y no sale en mitad de un combate apretado.
-- Lista de los últimos diez objetos recogidos, a un toque, con la misma flecha.
-
+- Al recoger una pieza de equipo que mejora lo puesto sale un aviso encima de las pociones («▲ Es mejor: …» con las dos cifras que más cambian); tocarlo la equipa y deja la vieja en la mochila. Se va solo a los 8 s y espera si estás rodeado de enemigos o hay una ventana delante.
+- «Recogidos», al lado: los últimos diez objetos de equipo cogidos que siguen en la mochila, con ▲ si mejoran, a un toque.
+- La nota de «mejor» sale de las mismas cifras que la comparación del detalle del objeto (`CharacterData.summary`), cada una con su peso (`scripts/items/item_upgrade.gd`): DPS y vida pesan más, las resistencias menos.
+- Pruebas (`_test_item_upgrade`) y toques simulados; capturas en `docs/capturas/interfaz/290_*.png`.
+- **Sin afinar**: los pesos son un primer reparto, sin probar con builds reales (una maga puede querer escudo antes que vida). No compara placas ni RAM (solo equipo). No se probó en PC con ratón, solo en la disposición táctil.
 ### [ ] T291 · Recoger solo y vender en lote · M
 Origen: otros ARPG (Diablo Immortal, Grim Dawn)
 - Recogida automática elegible en Ajustes: monedas, fragmentos y todo lo apilable siempre; el equipo, desde la rareza que elijas y respetando el filtro de botín.
@@ -736,3 +738,4 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 2026-11-13 · Arreglos tras la prueba del usuario en el celular (6.4.0): en las escenas con bandas de cine el HUD se aparta (las bandas lo cortaban por la mitad y parecía un marco negro; pasaba en la llegada al campamento), el tutorial no se queda detrás de la escena, y las cejas de los retratos tenían el signo al revés (la sorpresa de Aída salía como enfado; ahora «sorprendida» las sube). En táctil la escena dice «Toca: siguiente» y «Saltar escena». Las pruebas con ventana corren en segundo plano (`tools/fondo.ps1` y el piloto de `run_checks`): ventana oculta y fuera de pantalla, sin robar el foco. Captura: docs/capturas/interfaz/287b_llegada_campamento.png. Sale en la próxima versión.
 - 2026-11-13 · T288 · En táctil no se dibujan las casillas de habilidad y poción vacías (vuelven con el inventario o las habilidades abiertos); el mapa grande tiene botones para el dedo (cerrar, + y −, «Marca») y leyenda de toques, y se abre tocando el minimapa. Comprobado con toques simulados; sin pellizco ni arrastre.
 - 2026-11-13 · T289 · La salida se marca en el minimapa y en el mapa desde que entras (tenue hasta verla), y flechas de guía en el borde hacia las salidas, el objeto de misión y los compañeros que no se ven, con ajuste para apagarlas. Prueba `_test_edge_arrows` y captura. Las de compañero y misión, sin captura.
+- 2026-11-13 · T290 · «Es mejor»: aviso al recoger una pieza que mejora lo puesto, con equipar de un toque (la vieja, a la mochila), y «Recogidos» con los últimos diez. La nota sale de las cifras del resumen del personaje con pesos (`item_upgrade.gd`). Pruebas y toques simulados; pesos sin afinar con builds reales.

@@ -195,6 +195,7 @@ func _initialize() -> void:
 	_test_crowd_rules()
 	_test_zone_rhythm()
 	_test_edge_arrows()
+	_test_item_upgrade()
 	_test_generated_zones()
 	_test_zone_shapes()
 	_test_zone_content()
@@ -6705,6 +6706,44 @@ func _test_edge_arrows() -> void:
 	_check(up_left.x >= inset.x - 0.5 and up_left.y >= inset.y - 0.5 and up_left.x < 400.0 and up_left.y < 300.0, "arriba a la izquierda: en esa esquina, dentro del margen (%s)" % up_left)
 	var below: Vector2 = arrows.edge_point(Vector2(800, 5000), view, inset)
 	_check(below.is_equal_approx(Vector2(800, 804)), "debajo: en el borde de abajo (%s)" % below)
+
+
+## «Es mejor» (T290): una pieza claramente superior a la puesta sale como mejora, la inversa
+## no, y equiparla deja la vieja en la mochila.
+func _test_item_upgrade() -> void:
+	var upgrade: GDScript = load("res://scripts/items/item_upgrade.gd")
+	var c := _new_character()
+	c.set_level(40)
+	var gen := ItemGenerator.new(_db, 290)
+	var weak: Item = null
+	var strong: Item = null
+	for attempt in 600:   # dos piezas de cuerpo: una normal de nivel 1 y una rara de nivel 40
+		if weak == null:
+			var a := gen.generate(1, Rarity.Item.NORMAL)
+			if a.slot() == "body" and c.can_equip(a):
+				weak = a
+		if strong == null:
+			var b := gen.generate(40, Rarity.Item.RARE)
+			if b.slot() == "body" and c.can_equip(b):
+				strong = b
+		if weak != null and strong != null:
+			break
+	_check(weak != null and strong != null, "hay dos piezas de cuerpo para comparar")
+	if weak == null or strong == null:
+		return
+	c.inventory.set_equipped("body", weak)
+	c.recalculate(false)
+	c.inventory.add_item(strong)
+	var verdict: Dictionary = upgrade.evaluate(strong, c)
+	_check(bool(verdict["better"]) and String(verdict["slot"]) == "body" and not (verdict["lines"] as PackedStringArray).is_empty(),
+		"una pieza rara de nivel 40 mejora a una normal de nivel 1 (nota %.2f: %s)" % [verdict["score"], ", ".join(verdict["lines"])])
+	_check(c.inventory.equipped("body") == weak, "valorarla no cambia lo que llevas puesto")
+	_check(upgrade.equip(strong, c, "body") and c.inventory.equipped("body") == strong and c.inventory.bag.has(weak) and not c.inventory.bag.has(strong),
+		"equiparla con un toque deja la vieja en la mochila")
+	var back: Dictionary = upgrade.evaluate(weak, c)
+	_check(not bool(back["better"]) and float(back["score"]) < 0.0, "la vieja ya no sale como mejora (nota %.2f)" % back["score"])
+	_check(not bool(upgrade.evaluate(strong, c)["better"]), "ni la que ya llevas puesta")
+	_check(not upgrade.equip(strong, c, "body"), "y no se equipa lo que no está en la mochila")
 
 
 ## Zonas generadas en el juego (T115): 50 semillas por zona conectadas (la rejilla) y,
