@@ -38,6 +38,7 @@ func _ready() -> void:
 		Touch.force = true
 		GraphicsQuality.level = int(GameSettings.MOBILE_DEFAULTS["graphics/quality"])
 	if _bench:
+		World.background_ok = true   # el banco corre en segundo plano
 		get_window().size = Vector2i(1600, 720)
 	_run.call_deferred()
 

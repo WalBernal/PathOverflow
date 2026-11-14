@@ -516,12 +516,12 @@ Origen: otros ARPG (Diablo III de consola)
 - La nota de «mejor» sale de las mismas cifras que la comparación del detalle del objeto (`CharacterData.summary`), cada una con su peso (`scripts/items/item_upgrade.gd`): DPS y vida pesan más, las resistencias menos.
 - Pruebas (`_test_item_upgrade`) y toques simulados; capturas en `docs/capturas/interfaz/290_*.png`.
 - **Sin afinar**: los pesos son un primer reparto, sin probar con builds reales (una maga puede querer escudo antes que vida). No compara placas ni RAM (solo equipo). No se probó en PC con ratón, solo en la disposición táctil.
-### [ ] T291 · Recoger solo y vender en lote · M
+### [x] T291 · Recoger solo y vender en lote · M
 Origen: otros ARPG (Diablo Immortal, Grim Dawn)
-- Recogida automática elegible en Ajustes: monedas, fragmentos y todo lo apilable siempre; el equipo, desde la rareza que elijas y respetando el filtro de botín.
-- En la tienda y en el reciclaje: «todo lo normal», «todo lo mágico»… con un toque, mostrando antes qué se va y cuánto da; lo marcado como favorito no entra.
-- Mochila llena: aviso claro con «Vender chatarra» si hay tienda a mano.
-
+- **Casi todo existía ya**: recoger solo por rareza respetando el filtro (T134, Pausa → Controles), las monedas con imán, y en la tienda vender de un toque el equipo normal, el normal y mágico o lo marcado como basura, con cuántos son y cuánto dan, sin tocar lo bloqueado con candado (T79).
+- Lo que faltaba: **en el celular viene encendido** («mágico o más»); **lo que no es equipo se recoge siempre** (placas, RAM, pociones, objetos clave) con cualquier mínimo; el alcance sube de 50 a 85 px; y con la **mochila llena** sale un aviso (como mucho cada 20 s) que recuerda la venta en lote del campamento.
+- **No se hizo**: el botón «Vender chatarra» dentro del aviso (el aviso solo lo dice) ni la venta en lote de lo raro. No hay objetos apilables en el juego, así que «todo lo apilable» quedó en «todo lo que no es equipo».
+- Cambia un valor por defecto: quien juegue en el celular sin haber tocado ese ajuste empezará a recoger solo lo mágico o mejor.
 ### [ ] T292 · Letra grande, poción automática y pausa al salir · S
 Origen: otros ARPG (Diablo IV, Undecember)
 - Texto «extra grande» de verdad (también nombres, números de daño y descripciones) y escala del HUD con un máximo mayor.
@@ -739,3 +739,5 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 2026-11-13 · T288 · En táctil no se dibujan las casillas de habilidad y poción vacías (vuelven con el inventario o las habilidades abiertos); el mapa grande tiene botones para el dedo (cerrar, + y −, «Marca») y leyenda de toques, y se abre tocando el minimapa. Comprobado con toques simulados; sin pellizco ni arrastre.
 - 2026-11-13 · T289 · La salida se marca en el minimapa y en el mapa desde que entras (tenue hasta verla), y flechas de guía en el borde hacia las salidas, el objeto de misión y los compañeros que no se ven, con ajuste para apagarlas. Prueba `_test_edge_arrows` y captura. Las de compañero y misión, sin captura.
 - 2026-11-13 · T290 · «Es mejor»: aviso al recoger una pieza que mejora lo puesto, con equipar de un toque (la vieja, a la mochila), y «Recogidos» con los últimos diez. La nota sale de las cifras del resumen del personaje con pesos (`item_upgrade.gd`). Pruebas y toques simulados; pesos sin afinar con builds reales.
+- 2026-11-13 · T291 · Recoger solo: encendido de entrada en el celular («mágico o más»), siempre lo que no es equipo, alcance de 85 px y aviso de mochila llena. La recogida por rareza y la venta en lote ya existían (T134, T79). Prueba `_test_auto_pickup`.
+- 2026-11-13 · Piloto y segundo plano: con el perfil de celular el juego se pausa al perder el foco (la pausa al salir de la app), y las pruebas con la ventana oculta lo sufrían a veces (el piloto falló una vez por eso). `World.background_ok` lo desactiva solo en las herramientas de prueba; 8 de 8 pasadas limpias después. El piloto además rodea mejor cuando se encaja contra un obstáculo.

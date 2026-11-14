@@ -196,6 +196,7 @@ func _initialize() -> void:
 	_test_zone_rhythm()
 	_test_edge_arrows()
 	_test_item_upgrade()
+	_test_auto_pickup()
 	_test_generated_zones()
 	_test_zone_shapes()
 	_test_zone_content()
@@ -6744,6 +6745,25 @@ func _test_item_upgrade() -> void:
 	_check(not bool(back["better"]) and float(back["score"]) < 0.0, "la vieja ya no sale como mejora (nota %.2f)" % back["score"])
 	_check(not bool(upgrade.evaluate(strong, c)["better"]), "ni la que ya llevas puesta")
 	_check(not upgrade.equip(strong, c, "body"), "y no se equipa lo que no está en la mochila")
+
+
+## Recoger solo (T291): el equipo desde la rareza elegida; lo que no es equipo, siempre; apagado, nada.
+func _test_auto_pickup() -> void:
+	var gen := ItemGenerator.new(_db, 291)
+	var normal: Item = gen.generate(10, Rarity.Item.NORMAL)
+	var rare: Item = gen.generate(10, Rarity.Item.RARE)
+	var board: Item = gen.generate_motherboard(10)
+	var ram: Item = gen.generate_ram(10)
+	_check(not LootManager.auto_wants(normal, -1) and not LootManager.auto_wants(board, -1), "apagado no recoge nada")
+	if LootFilter.passes(normal) and LootFilter.passes(rare):
+		_check(not LootManager.auto_wants(normal, 1) and LootManager.auto_wants(rare, 1), "en «mágico o más» deja el equipo normal y coge el raro")
+		_check(LootManager.auto_wants(normal, 0), "en «todo lo visible» coge también el normal")
+	if LootFilter.passes(board) and LootFilter.passes(ram):
+		_check(LootManager.auto_wants(board, 4) and LootManager.auto_wants(ram, 4), "las placas y la RAM se cogen siempre, aunque el mínimo sea «solo únicos»")
+	var was := GameSettings.force_mobile
+	GameSettings.force_mobile = true
+	_check(int(GameSettings.MOBILE_DEFAULTS.get("controls/auto_pickup", -1)) == 1, "en el celular viene encendido en «mágico o más»")
+	GameSettings.force_mobile = was
 
 
 ## Zonas generadas en el juego (T115): 50 semillas por zona conectadas (la rejilla) y,

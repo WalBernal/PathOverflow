@@ -314,19 +314,35 @@ func _next_in_queue() -> void:
 			return
 
 
-## Recoger solo (T134): lo que pisa el jugador, si el filtro lo deja ver y es de
-## la rareza elegida o más (equipo; el resto, como el normal), ya caído al suelo.
+## Recoger solo (T134, T291): lo que el jugador tiene a AUTO_RANGE px, si el filtro lo deja ver
+## y ya cayó al suelo. El equipo, desde la rareza elegida; lo que no es equipo (placas, RAM,
+## pociones, objetos clave), siempre. Con la mochila llena avisa, como mucho cada FULL_NOTICE s.
+const AUTO_RANGE := 85.0
+const FULL_NOTICE := 20.0
+var _full_told_at := -999.0
+
+
+## ¿Lo recogería solo con ese mínimo (escalón de LootFilter.step_of; -1 = apagado)?
+static func auto_wants(item: Item, min_step: int) -> bool:
+	if min_step < 0 or item == null or not LootFilter.passes(item):
+		return false
+	return not item.is_equipment() or LootFilter.step_of(item.rarity) >= min_step
+
+
 func _auto_pickup() -> void:
 	if auto_pickup_min < 0 or not player.is_alive():
 		return
 	for d in drops.duplicate():
 		var item: Item = d["item"]
-		if float(d.get("age", 9.0)) < FLY_TIME or not LootFilter.passes(item) or LootFilter.step_of(item.rarity) < auto_pickup_min:
+		if float(d.get("age", 9.0)) < FLY_TIME or not auto_wants(item, auto_pickup_min):
 			continue
-		if player.global_position.distance_to((d["rect"] as Rect2).get_center()) <= PICKUP_RANGE:
+		if player.global_position.distance_to((d["rect"] as Rect2).get_center()) <= AUTO_RANGE:
 			if not _take(item):
-				return   # bolsa llena: sin aviso cada fotograma
-
+				var now := Time.get_ticks_msec() / 1000.0
+				if now - _full_told_at >= FULL_NOTICE:
+					_full_told_at = now
+					pickup_failed.emit("Mochila llena: lo que pisas se queda en el suelo. En el campamento, Nacho compra todo lo normal de un toque.")
+				return
 
 ## Mando: recoge el objeto más cercano a `pos` (a menos de `radius`). true si hay alguno.
 func pick_near(pos: Vector2, radius: float) -> bool:

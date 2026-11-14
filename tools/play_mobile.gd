@@ -50,6 +50,7 @@ func _ready() -> void:
 	GraphicsQuality.level = int(GameSettings.MOBILE_DEFAULTS["graphics/quality"])
 	GraphicsQuality.adaptive_on = false   # que la medida no cambie sola a mitad
 	Touch.force = true
+	World.background_ok = true   # corre en segundo plano: perder el foco no debe pausarlo
 	print("renderizador: ", RenderingServer.get_current_rendering_method(), " · móvil: ", GameSettings.is_mobile())
 	_run.call_deferred()
 
@@ -189,6 +190,7 @@ func _play(zone_id: String, n: int, seconds: float) -> void:
 	var dir := Vector2.ZERO
 	var last_usec := Time.get_ticks_usec()
 	var left := false
+	var stuck_run := 0   # atascos seguidos sin avanzar
 	var ignored := {}   # id de enemigo -> hasta cuándo no se le hace caso
 	var kills_seen := 0
 	var give_up_at := GIVE_UP
@@ -285,18 +287,26 @@ func _play(zone_id: String, n: int, seconds: float) -> void:
 				near_i = -1
 				near_d = INF
 				goal = exit_pos
-			var step := zone.free_spot_near(_next_step(zone.layout, pos, goal))
+			var step := zone.free_spot_near(_next_step(zone.layout, pos, goal, 3 + stuck_run * 2))   # atascado: apunta más lejos por el camino
 			dir = (step - pos).normalized() if near_d > MELEE else Vector2.ZERO
 		if t >= next_check:
 			next_check = t + 2.0
 			if dir != Vector2.ZERO and pos.distance_to(check_pos) < 30.0:
 				st["stuck"] += 1
-				sidestep = 0.7
-				side = -side
+				stuck_run += 1
+				sidestep = minf(0.7 + 0.45 * stuck_run, 2.4)   # cada vez rodea más
+				if stuck_run % 2 == 1:
+					side = -side
 				if int(st["stuck"]) <= 3:
 					print("  %5.1f s  atascado en %s (celda %s)" % [t, pos.round(), zone.layout.cell_of(pos) if zone.layout else Vector2i.ZERO])
+					var open := PackedStringArray()
+					for w: Control in ui.cursor_windows():
+						open.append(String(w.name) + "/" + w.get_class())
+					print("           controles tapados: %s · pausa: %s · ventanas: %s · bloqueo de acción: %.1f · congelado: %s" % [Touch.ui_busy, get_tree().paused, ", ".join(open), player.action_lock, player.controls_locked])
 					await _shot(tag, "atasco")
 					last_usec = Time.get_ticks_usec()
+			elif pos.distance_to(check_pos) > 120.0:
+				stuck_run = 0
 			check_pos = pos
 		var push := dir
 		if sidestep > 0.0:
@@ -409,7 +419,7 @@ func _count_on_screen(enemies: EnemyManager, player: Player) -> int:
 
 
 ## Unas celdas por el camino de la rejilla hacia `to` (como el piloto de la integración).
-func _next_step(layout: ZoneLayout, from: Vector2, to: Vector2) -> Vector2:
+func _next_step(layout: ZoneLayout, from: Vector2, to: Vector2, ahead := 3) -> Vector2:
 	if layout == null:
 		return to
 	if _astar_for != layout:
@@ -427,7 +437,7 @@ func _next_step(layout: ZoneLayout, from: Vector2, to: Vector2) -> Vector2:
 	var path := _astar.get_id_path(a, b)
 	if path.size() <= 3:
 		return to
-	return layout.center_of(path[3])
+	return layout.center_of(path[mini(ahead, path.size() - 1)])
 
 
 ## Celdas del camino por la rejilla de rom a 	o (0 sin rejilla; 999 sin camino).

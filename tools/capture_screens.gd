@@ -16,6 +16,7 @@ var _current: Node
 
 
 func _ready() -> void:
+	World.background_ok = true   # las capturas corren en segundo plano: perder el foco no pausa
 	get_window().size = Vector2i(1600, 900)
 	LoadingCard.enabled = false   # la pantalla de carga taparía las capturas
 	AutoSync.suspended = true     # las capturas no sincronizan con la cuenta de verdad de este equipo

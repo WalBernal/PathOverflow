@@ -773,11 +773,16 @@ func _share_presence() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		save_now()
-	elif what == NOTIFICATION_APPLICATION_PAUSED or (what == NOTIFICATION_APPLICATION_FOCUS_OUT and GameSettings.is_mobile()):
+	elif what == NOTIFICATION_APPLICATION_PAUSED or (what == NOTIFICATION_APPLICATION_FOCUS_OUT and GameSettings.is_mobile() and not background_ok):
 		app_left()
 
 
 ## La app pasó a segundo plano: guardar y pausar (si no había ya algo encima).
+## Las herramientas de prueba corren con la ventana oculta y sin foco (tools/fondo.ps1): con esto a
+## true, perder el foco no pausa la partida (en un teléfono de verdad sigue pausando).
+static var background_ok := false
+
+
 func app_left() -> void:
 	if character == null or ui == null:
 		return

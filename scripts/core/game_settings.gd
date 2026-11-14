@@ -12,6 +12,7 @@ const MOBILE_DEFAULTS := {
 	"interface/scale": 1.4,
 	"interface/show_fps": false,   # la línea de FPS y depuración (T144)
 	"graphics/adaptive": true,     # calidad que se adapta sola (T281)
+	"controls/auto_pickup": 1,     # recoger solo lo mágico o mejor, y lo que no es equipo (T291)
 }
 
 ## Para las pruebas y las capturas: hacer como si fuera un celular.
