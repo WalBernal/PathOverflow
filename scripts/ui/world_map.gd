@@ -343,10 +343,12 @@ func _draw__body() -> void:
 				draw_rect(Rect2(origin + Vector2(x, y) * cell, Vector2(cell, cell) + Vector2.ONE), FOG)
 	# Marcas (solo en lo explorado, salvo las salidas y el waypoint ya descubiertos).
 	for e in zone.exits:
-		if not zone.exit_visible(e) or not is_explored(e["pos"]):
+		if not zone.exit_visible(e):
 			continue
 		var p: Vector2 = to_map.call(e["pos"])
 		var col := Color("7fc8ff") if zone.exit_open(e) else UiStyle.MUTED
+		if not is_explored(e["pos"]):   # (T289) se ve desde que entras, más tenue hasta que llegas
+			col = Color(col, 0.6)
 		draw_colored_polygon(PackedVector2Array([p + Vector2(0, -7), p + Vector2(7, 0), p + Vector2(0, 7), p + Vector2(-7, 0)]), col)
 		var label := String(e.get("label", ""))
 		if label == "":

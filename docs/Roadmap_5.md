@@ -503,11 +503,12 @@ Origen: partida de prueba del 12-11-2026
 - **Tocar el minimapa** abre y cierra el mapa superpuesto sobre el juego.
 - Comprobado con toques simulados (`capture_screens -- mapa_tactil`): capturas en `docs/capturas/interfaz/288_*.png`.
 - **No se hizo**: pellizcar para acercar ni arrastrar para mover (hay botones «+» y «−», y el zoom sigue centrado en el jugador), ni recolocar los botones que quedan (se quedan en su sitio: moverlos al equipar despista al pulgar). El mapa sigue tapando el centro con la niebla de lo no explorado.
-### [ ] T289 · La salida y la misión, a la vista · S
+### [x] T289 · La salida y la misión, a la vista · S
 Origen: partida de prueba del 12-11-2026
-- Icono de la salida en el minimapa y en el mapa desde que entras en la zona (aunque no esté explorada).
-- Flecha en el borde de la pantalla hacia la salida o el objetivo de la misión, y hacia el compañero en grupo; se puede apagar.
-
+- **La salida se marca desde que entras** en el minimapa y en el mapa grande, más tenue hasta que la ves (antes no aparecía hasta explorarla).
+- **Flechas de guía** en el borde de la pantalla hacia lo que no se ve: las salidas de la zona con su nombre (hasta tres, las cerradas en gris), el objeto de misión y los compañeros (con su nombre y el color de su clase, también en el campamento). Se apagan en Pausa («Flechas de guía»).
+- Captura: `docs/capturas/interfaz/289_flechas_tactil.png`.
+- **A medias**: por abajo las flechas dejan 250 px libres para no caer sobre los medidores y los botones, así que una salida que queda hacia abajo se señala desde media pantalla y no desde el borde. Las flechas de compañeros y de misión no se vieron en captura (solo las de salida); su lógica es la misma.
 ### [ ] T290 · «Es mejor»: equipar con un toque · M
 Origen: otros ARPG (Diablo III de consola)
 - Al recoger algo mejor que lo puesto (por la misma cuenta que usa «comparar»), un aviso pequeño junto al botón de usar con la flecha verde y lo que cambia; tocarlo lo equipa y deja lo viejo en la mochila. Se va solo a los pocos segundos y no sale en mitad de un combate apretado.
@@ -734,3 +735,4 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 2026-11-13 · T287 · Versión 6.4.0 publicada con el visto bueno del usuario (APK código 49, release v6.4.0, `latest.json` comprobado; Windows e instalador rehechos). `docs/prueba_celular_6.4.md`. Nadie la ha jugado a mano.
 - 2026-11-13 · Arreglos tras la prueba del usuario en el celular (6.4.0): en las escenas con bandas de cine el HUD se aparta (las bandas lo cortaban por la mitad y parecía un marco negro; pasaba en la llegada al campamento), el tutorial no se queda detrás de la escena, y las cejas de los retratos tenían el signo al revés (la sorpresa de Aída salía como enfado; ahora «sorprendida» las sube). En táctil la escena dice «Toca: siguiente» y «Saltar escena». Las pruebas con ventana corren en segundo plano (`tools/fondo.ps1` y el piloto de `run_checks`): ventana oculta y fuera de pantalla, sin robar el foco. Captura: docs/capturas/interfaz/287b_llegada_campamento.png. Sale en la próxima versión.
 - 2026-11-13 · T288 · En táctil no se dibujan las casillas de habilidad y poción vacías (vuelven con el inventario o las habilidades abiertos); el mapa grande tiene botones para el dedo (cerrar, + y −, «Marca») y leyenda de toques, y se abre tocando el minimapa. Comprobado con toques simulados; sin pellizco ni arrastre.
+- 2026-11-13 · T289 · La salida se marca en el minimapa y en el mapa desde que entras (tenue hasta verla), y flechas de guía en el borde hacia las salidas, el objeto de misión y los compañeros que no se ven, con ajuste para apagarlas. Prueba `_test_edge_arrows` y captura. Las de compañero y misión, sin captura.

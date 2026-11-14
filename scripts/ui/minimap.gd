@@ -169,13 +169,15 @@ func _draw_map() -> void:
 	# Salidas: dentro, un rombo; fuera, una flecha en el borde hacia ellas. Solo las que
 	# ya has visto (T125): en una zona generada no se sabe dónde caen hasta verlas.
 	for e in zone.exits:
-		if not zone.exit_visible(e) or not seen(e["pos"]):
+		if not zone.exit_visible(e):
 			continue
+		# (T289) La salida se marca desde que entras; la que aún no has visto, más tenue.
+		var exit_color := Color("7fc8ff") if seen(e["pos"]) else Color("7fc8ff", 0.6)
 		var p := _to_map(e["pos"])
 		if _inside(p):
-			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -5), p + Vector2(5, 0), p + Vector2(0, 5), p + Vector2(-5, 0)]), Color("7fc8ff"))
+			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -5), p + Vector2(5, 0), p + Vector2(0, 5), p + Vector2(-5, 0)]), exit_color)
 		else:
-			_edge_arrow(center, p, Color("7fc8ff"))
+			_edge_arrow(center, p, exit_color)
 	if zone.has_waypoint and seen(zone.waypoint):
 		var p := _to_map(zone.waypoint)
 		if _inside(p):

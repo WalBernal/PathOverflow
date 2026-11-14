@@ -194,6 +194,7 @@ func _initialize() -> void:
 	_test_adaptive_quality()
 	_test_crowd_rules()
 	_test_zone_rhythm()
+	_test_edge_arrows()
 	_test_generated_zones()
 	_test_zone_shapes()
 	_test_zone_content()
@@ -6688,6 +6689,22 @@ func _test_zone_rhythm() -> void:
 	_check(with_rhythm >= 8 and problems.is_empty(), "ritmo en %d zonas anchas: %d claros de calma sin manadas y %d encuentros de varias manadas, lejos de la entrada %s" % [
 		with_rhythm, calm_total, encounter_total, problems.slice(0, 5)])
 	_check(encounter_total >= with_rhythm, "al menos un encuentro grande por zona de media (%d en %d zonas)" % [encounter_total, with_rhythm])
+
+
+## Flechas de guía (T289): solo para lo que queda fuera de la pantalla, pegadas al borde y
+## apuntando hacia el destino.
+func _test_edge_arrows() -> void:
+	var arrows: GDScript = load("res://scripts/ui/edge_arrows.gd")
+	var view := Vector2(1600, 900)
+	var inset := Vector2(120, 96)
+	_check(arrows.edge_point(Vector2(800, 450), view, inset) == null and arrows.edge_point(Vector2(1400, 700), view, inset) == null,
+		"lo que se ve en pantalla no lleva flecha")
+	var right: Vector2 = arrows.edge_point(Vector2(6000, 450), view, inset)
+	_check(right.is_equal_approx(Vector2(1480, 450)), "lo que queda lejos a la derecha: flecha en el borde derecho, a su altura (%s)" % right)
+	var up_left: Vector2 = arrows.edge_point(Vector2(-3000, -2000), view, inset)
+	_check(up_left.x >= inset.x - 0.5 and up_left.y >= inset.y - 0.5 and up_left.x < 400.0 and up_left.y < 300.0, "arriba a la izquierda: en esa esquina, dentro del margen (%s)" % up_left)
+	var below: Vector2 = arrows.edge_point(Vector2(800, 5000), view, inset)
+	_check(below.is_equal_approx(Vector2(800, 804)), "debajo: en el borde de abajo (%s)" % below)
 
 
 ## Zonas generadas en el juego (T115): 50 semillas por zona conectadas (la rejilla) y,

@@ -5791,6 +5791,12 @@ func _capture_touch_map() -> void:
 	_save("288_mapa_tactil_marca")
 	await tap.call(at.call("close"))
 	print("288: «X» lo cierra: %s" % (not map.visible))
+	await _wait(0.4)
+	var names := PackedStringArray()
+	for t in ui.edge_arrows.call("targets"):
+		names.append(String(t["text"]))
+	print("289: flechas de guía hacia: %s" % ", ".join(names))
+	_save("289_flechas_tactil")
 	Touch.force = false
 	TipPanel.set_enabled(tips_were)
 

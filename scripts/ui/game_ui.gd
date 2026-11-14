@@ -209,6 +209,14 @@ func setup(player: Player, enemies: EnemyManager, character: CharacterData, loot
 	_root.add_child(world_map)
 	world_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	minimap.world_map = world_map
+	# Flechas de guía en el borde (T289): salida, misión y compañeros que no se ven.
+	edge_arrows = EdgeArrows.new()
+	edge_arrows.player = player
+	edge_arrows.world_map = world_map
+	edge_arrows.hidden_by = func() -> bool:
+		return world_map.visible or tree_screen.visible or (_pause_panel != null and _pause_panel.visible) or cutscene.is_playing() or not cursor_windows().is_empty()
+	_root.add_child(edge_arrows)
+	_root.move_child(edge_arrows, world_map.get_index())
 	world_map.minimap = minimap   # tocarlo abre el mapa (T288)
 
 	# Registro de misiones, debajo del minimapa.
@@ -502,6 +510,8 @@ func open_dialogue(npc: Dictionary, dialogue: Dictionary) -> void:
 
 
 var _cine_was := 0.0
+const EdgeArrows := preload("res://scripts/ui/edge_arrows.gd")
+var edge_arrows: Control
 
 
 func _process__body(_delta: float) -> void:
@@ -765,6 +775,13 @@ func _build_pause_menu() -> Control:
 	var perf := UiStyle.button("Prueba de rendimiento", func() -> void: perf_test_requested.emit(), PAUSE_BUTTON_W)
 	perf.tooltip_text = "Guarda la partida y mide un minuto y medio de pelea con muchos enemigos (un personaje de prueba, no el tuyo).\nAl acabar enseña un informe para copiar y compartir."
 	extra.add_child(perf)
+	var arrows := UiStyle.button("", func() -> void: pass, PAUSE_BUTTON_W)
+	arrows.text = "Flechas de guía: " + ("sí" if EdgeArrows.enabled else "no")
+	arrows.tooltip_text = "En el borde de la pantalla, hacia la salida de la zona, el objeto de misión y tus compañeros cuando no se ven."
+	arrows.pressed.connect(func() -> void:
+		EdgeArrows.set_enabled(not EdgeArrows.enabled)
+		arrows.text = "Flechas de guía: " + ("sí" if EdgeArrows.enabled else "no"))
+	extra.add_child(arrows)
 	var tips_button := UiStyle.button("", func() -> void: pass, PAUSE_BUTTON_W)
 	tips_button.text = "Consejos de mecánicas: " + ("sí" if TipPanel.enabled() else "no")
 	tips_button.tooltip_text = "Un aviso corto la primera vez que aparece la esquiva, las cargas, los golpes pesados,\nlos terrenos o una mecánica de arena de jefe."
