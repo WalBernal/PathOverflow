@@ -83,6 +83,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (co
 - Revisión de la 6.2.0 (T276 🛑): `docs/prueba_celular_6.2.md`. Las zonas donde se sintió estrecho, solo y en grupo; si agobia, si queda vacío y si va lento en el celular con multitud.
 - Revisión de la 6.3.0 (T282 🛑): `docs/prueba_celular_6.3.md`. **Lo primero, pasar la «Prueba de rendimiento» en el teléfono y mandar el informe**; después, si va fluido con multitud y si la calidad automática molesta.
 - Revisión de la 6.4.0 (T287 🛑): `docs/prueba_celular_6.4.md`. Si las manadas dormidas y los turnos se sienten bien o artificiales, si hay respiros, si se entiende qué te pega y si se sube de nivel más despacio.
+- Revisión de la 6.5.0 (T293 🛑): `docs/prueba_celular_6.5.md`. Los arreglos de la escena de llegada y de las cejas, el mapa para el dedo, las flechas de guía, «Es mejor» y recoger solo.
 - Del usuario, fuera del juego: cambiar la clave secreta de Supabase que pegó en el chat y la contraseña de su cuenta; variables `NUBE_URL` y `NUBE_CLAVE_PUBLICA` en GitHub y el flujo en la rama principal (`tools/nube/README.md`); borrar la tabla `prueba`.
 
 ---
@@ -530,7 +531,7 @@ Origen: otros ARPG (Diablo IV, Undecember)
 - **Sensibilidad del apuntado a mano** (Pausa → Controles): baja, normal, alta o muy alta.
 - **No se hizo**: subir el máximo del tamaño de la interfaz (sigue en 160 %: las ventanas se ajustan a ese tope y más allá se salen de la pantalla) ni el texto extra grande de las descripciones, que van con el tamaño de la interfaz. El aviso al grupo va por el chat de texto: quien lo tenga apagado no lo ve.
 - Pruebas (`_test_comfort_options`); los dos botones nuevos de Controles y la protección en grupo no se vieron funcionando en partida.
-### [ ] T293 · Versión 6.5.0 · S 🛑
+### [x] T293 · Versión 6.5.0 · S 🛑
 Origen: usuario
 - `docs/prueba_celular_6.5.md`: una sesión corta con todo lo nuevo, a una mano y a dos.
 
@@ -743,3 +744,4 @@ Lo que hacen otros ARPG de móvil, consola y Steam Deck:
 - 2026-11-13 · T291 · Recoger solo: encendido de entrada en el celular («mágico o más»), siempre lo que no es equipo, alcance de 85 px y aviso de mochila llena. La recogida por rareza y la venta en lote ya existían (T134, T79). Prueba `_test_auto_pickup`.
 - 2026-11-13 · Piloto y segundo plano: con el perfil de celular el juego se pausa al perder el foco (la pausa al salir de la app), y las pruebas con la ventana oculta lo sufrían a veces (el piloto falló una vez por eso). `World.background_ok` lo desactiva solo en las herramientas de prueba; 8 de 8 pasadas limpias después. El piloto además rodea mejor cuando se encaja contra un obstáculo.
 - 2026-11-13 · T292 · Texto del mundo hasta el 200 %, poción de vida automática (25/35/50 %, apagada de entrada), 8 s de protección y aviso por chat al salir de la app en grupo, y sensibilidad del apuntado a mano. Pruebas `_test_comfort_options`. El tamaño de la interfaz sigue con tope en 160 %.
+- 2026-11-14 · T293 · Versión 6.5.0 publicada con el visto bueno del usuario (APK código 50, release v6.5.0, `latest.json` comprobado; Windows e instalador rehechos). `docs/prueba_celular_6.5.md`. Nadie la ha jugado a mano. Con esto la cola del roadmap queda vacía (fases 58-61 hechas).
