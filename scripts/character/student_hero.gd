@@ -54,6 +54,7 @@ const ROLES := {
 const REF := {"hair": "7e4c2e", "skin": "f6c8a0", "eyes": "5a4632", "outfit": "243278"}
 
 static var _cache := {}
+static var _parts_cache := {}
 static var _art := {}
 
 
@@ -145,6 +146,66 @@ static func texture(look: Dictionary, weapon: String) -> ImageTexture:
 	if not _cache.has(key):
 		_cache[key] = ImageTexture.create_from_image(build(look, weapon))
 	return _cache[key]
+
+
+## Piezas modulares cacheadas para animación 2D fluida a 60 fps (Fase 2, HeroSprite).
+## Se construyen una vez por apariencia+armadura (SIN depender del arma: cambiar arma cuesta 0 ms).
+## Devuelve un Array[Dictionary] indexado por Dir (FRONT, BACK, SIDE) con:
+##   head, torso, leg_l, leg_r (ImageTexture de tamaño CELL).
+static func parts_textures(look: Dictionary) -> Array:
+	var clean := look.duplicate()
+	clean.erase("eq_weapon")
+	var key := JSON.stringify(clean, "", true)
+	if _parts_cache.has(key):
+		return _parts_cache[key]
+	var dirs: Array = []
+	for dir in DIRS:
+		var full: Image
+		if dir == Dir.SIDE:
+			# De perfil: torso+cabeza de StudentProfile + piernas dibujadas en reposo.
+			var prof_body := StudentProfile.body(clean)
+			full = StudentProfile.frame(prof_body, clean, null, "idle", 0, false)
+		else:
+			full = figure(clean, dir)
+		dirs.append(_split_parts(full, dir))
+	_parts_cache[key] = dirs
+	return dirs
+
+
+## Separa una figura estática en 4 capas independientes (cabeza, torso, pierna izq., pierna der.)
+## con un ligero solape de 1-2 px en las juntas para que no aparezcan grietas al rotar o rebotar.
+static func _split_parts(src: Image, dir: int) -> Dictionary:
+	var head := Image.create_empty(CELL.x, CELL.y, false, Image.FORMAT_RGBA8)
+	var torso := Image.create_empty(CELL.x, CELL.y, false, Image.FORMAT_RGBA8)
+	var leg_l := Image.create_empty(CELL.x, CELL.y, false, Image.FORMAT_RGBA8)
+	var leg_r := Image.create_empty(CELL.x, CELL.y, false, Image.FORMAT_RGBA8)
+	var neck_y := 30
+	var hip_y := LEGS_Y
+	var split_x := CENTER_X if dir != Dir.SIDE else 28
+	for y in CELL.y:
+		for x in CELL.x:
+			var c := src.get_pixel(x, y)
+			if c.a <= 0.0:
+				continue
+			if y <= neck_y:
+				head.set_pixel(x, y, c)
+			if y >= neck_y - 1 and y <= hip_y:
+				torso.set_pixel(x, y, c)
+			if y >= hip_y - 1:
+				if dir == Dir.SIDE:
+					# En perfil, las piernas van superpuestas: separamos delantera/trasera con sutil desfase.
+					leg_l.set_pixel(x, y, c)
+					leg_r.set_pixel(x, y, c.darkened(0.14))
+				elif x < split_x:
+					leg_l.set_pixel(x, y, c)
+				else:
+					leg_r.set_pixel(x, y, c)
+	return {
+		"head": ImageTexture.create_from_image(head),
+		"torso": ImageTexture.create_from_image(torso),
+		"leg_l": ImageTexture.create_from_image(leg_l),
+		"leg_r": ImageTexture.create_from_image(leg_r),
+	}
 
 
 static func _layer(name: String) -> Image:

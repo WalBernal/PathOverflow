@@ -2745,10 +2745,21 @@ func _process__body(delta: float) -> void:
 			var squash := 0.08 + 0.03 * sin(Time.get_ticks_msec() / 40.0 + ids[i])
 			sprite_scale *= Vector2(1.0 + squash, 1.0 - squash)
 			offset = -attack_dirs[i] * size * WINDUP_LEAN
+		var rotation := 0.0
+		# Fase 2: movimiento orgánico continuo en enemigos (rebote de paso, balanceo y respiración).
+		var sheet := sprite_frame(i, int(t.get("sprite_row", 0)), now)
+		if dashes[i] <= 0.0 and windups[i] <= 0.0:
+			var gait := now * 8.5 + phases[i]
+			if sheet.y < EnemySheet.ATTACK:
+				var hop := absf(sin(gait))
+				offset.y -= hop * size * 0.055
+				rotation = cos(gait) * 0.065
+				sprite_scale *= Vector2(1.0 + 0.035 * (1.0 - hop), 1.0 - 0.035 * (1.0 - hop))
 		if not _lunges.is_empty() and _lunges.has(ids[i]):
 			var l: Dictionary = _lunges[ids[i]]
-			offset = l["dir"] * sin(PI * (1.0 - float(l["t"]) / LUNGE_TIME)) * LUNGE_DISTANCE * (size / 40.0)
-		var rotation := 0.0
+			var lk := sin(PI * (1.0 - float(l["t"]) / LUNGE_TIME))
+			offset = l["dir"] * lk * LUNGE_DISTANCE * (size / 40.0)
+			sprite_scale *= Vector2(1.0 + 0.14 * lk, 1.0 - 0.10 * lk)
 		if not _recoils.is_empty() and _recoils.has(ids[i]):
 			# Crítico: da un respingo hacia atrás, se aplasta y se ladea.
 			var r: Dictionary = _recoils[ids[i]]
@@ -2764,7 +2775,6 @@ func _process__body(delta: float) -> void:
 		var flash := flashes[i] / FLASH_TIME
 		if windups[i] > 0.0 and windups[i] < WINDUP_TELL:
 			flash = maxf(flash, 0.55)   # el aviso: ¡ahora viene!
-		var sheet := sprite_frame(i, int(t.get("sprite_row", 0)), now)
 		_multimesh.set_instance_custom_data(i, Color(sheet.x, sheet.y, facings[i], Accessibility.flash(flash)))
 	for id in _recoils.keys():
 		_recoils[id]["t"] -= delta
@@ -2937,8 +2947,9 @@ func _draw_all() -> void:
 	var placed: Array[Rect2] = []
 	var name_size := Accessibility.world_size(14)
 	var quoted := false
+	var max_labels := 3 if Touch.shown() else MAX_LABELS
 	for i in labels:
-		if placed.size() >= MAX_LABELS and rarities[i] < Rarity.Enemy.UNIQUE:
+		if placed.size() >= max_labels and rarities[i] < Rarity.Enemy.UNIQUE:
 			continue
 		var r := radii[i]
 		var w := maxf(r * 2.0, 30.0)

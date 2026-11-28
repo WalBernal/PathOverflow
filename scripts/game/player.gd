@@ -265,11 +265,13 @@ var _under: Node2D
 var _sprite_look := {}
 
 
-## Tamaño del mundo (T156): el zoom de la cámara según la opción y la vista.
+## Tamaño del mundo (T156): el zoom de la cámara según la opción y la vista, con seguimiento suave (Fase 2).
 func apply_world_zoom() -> void:
 	var cam := get_node_or_null("Camera2D") as Camera2D
 	if cam and is_inside_tree():
 		cam.zoom = Vector2.ONE * GraphicsQuality.world_zoom(get_viewport_rect().size)
+		cam.position_smoothing_enabled = not Accessibility.reduce_motion
+		cam.position_smoothing_speed = 9.0
 		Accessibility.world_zoom = cam.zoom.x   # los textos del mundo lo compensan (T158)
 
 

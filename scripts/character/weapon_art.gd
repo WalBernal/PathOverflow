@@ -39,6 +39,8 @@ const ART := {
 	"punal_de_dia_cero": [".r.", "BrB", "BrB", "BRB", "GgG", ".L.", ".l."],
 	"cuchilla_de_carton": [".w.", ".m.", ".w.", ".m.", "yYy", "yYy", "yYy"],
 	"navaja_multiherramienta": [".w.", ".m.", ".m.", "rRr", "rWr", "rRr"],
+	"ponchadora_utp": ["..mm.", ".mMMm", "mM.Mm", ".rBr.", "..B..", "..B..", "..r..", "..R..", "..r..", "..R.."],
+	"puntero_laser": [".r.", ".c.", ".B.", "BmB", ".B.", ".K.", ".B."],
 	# --- Lo que llevan los NPC (T178; el `gear` de su apariencia, como en T162) ---
 	"prop_cafe": ["WllW.", "WWWWW", "WWW.W", "WWWWW", "KWWK."],
 	"prop_monitor": ["BBBBBBB", "BcccccB", "BcCccCB", "BcccccB", "BBBBBBB", "...B...", ".BBBBB."],
@@ -61,6 +63,7 @@ const GRIPS := {
 	"hacha_de_despido_masivo": Vector2i(4, 9), "maza_de_depuracion": Vector2i(2, 8), "martillo_de_compilacion": Vector2i(2, 8),
 	"teclado_mecanico": Vector2i(3, 8), "teclado_rgb": Vector2i(3, 8), "daga_de_root": Vector2i(1, 5),
 	"punal_de_dia_cero": Vector2i(1, 5), "cuchilla_de_carton": Vector2i(1, 5), "navaja_multiherramienta": Vector2i(1, 4),
+	"ponchadora_utp": Vector2i(2, 7), "puntero_laser": Vector2i(1, 5),
 	# Los objetos: en la palma (abajo) o colgando del asa (arriba: maleta y bolsa).
 	"prop_cafe": Vector2i(1, 4), "prop_monitor": Vector2i(3, 6), "prop_laptop": Vector2i(2, 4),
 	"prop_maleta": Vector2i(2, 0), "prop_pantalla": Vector2i(2, 5), "prop_mapa": Vector2i(2, 4),
@@ -73,6 +76,44 @@ const PROP := "prop"
 const DEFAULT := {"sword": "espada_oxidada", "axe": "hacha_de_lenador", "mace": "maza_de_depuracion", "dagger": "daga_de_root"}
 
 static var _cache := {}
+static var _tex_cache := {}
+
+
+## Textura independiente del arma (Fase 2, HeroRig): para rotar 360° sin hornear en CPU.
+## Devuelve {tex: ImageTexture, grip: Vector2, size: Vector2i} o vacío si no existe.
+static func weapon_texture(art_id: String) -> Dictionary:
+	if not ART.has(art_id):
+		return {}
+	if _tex_cache.has(art_id):
+		return _tex_cache[art_id]
+	var rows: Array = ART[art_id]
+	var h := rows.size()
+	var w := 0
+	for r in rows:
+		w = maxi(w, String(r).length())
+	var pad := 2
+	var img := Image.create_empty(w + pad * 2, h + pad * 2, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for y in h:
+		var row: String = rows[y]
+		for x in row.length():
+			var ch := row[x]
+			if ch != "." and PALETTE.has(ch):
+				img.set_pixel(x + pad, y + pad, Color(PALETTE[ch]))
+	var src := img.duplicate() as Image
+	for y in img.get_height():
+		for x in img.get_width():
+			if src.get_pixel(x, y).a > 0.0:
+				continue
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var q := Vector2i(x, y) + d
+				if q.x >= 0 and q.y >= 0 and q.x < img.get_width() and q.y < img.get_height() and src.get_pixelv(q).a > 0.0:
+					img.set_pixel(x, y, OUTLINE)
+					break
+	var grip: Vector2i = (GRIPS[art_id] as Vector2i) + Vector2i(pad, pad)
+	var data := {"tex": ImageTexture.create_from_image(img), "grip": Vector2(grip) + Vector2(0.5, 0.5), "size": Vector2i(img.get_width(), img.get_height())}
+	_tex_cache[art_id] = data
+	return data
 
 
 ## La base que se dibuja para un arma: la suya si tiene sprite, si no la de su tipo.
