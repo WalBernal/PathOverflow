@@ -6724,9 +6724,9 @@ func _test_item_upgrade() -> void:
 			var a := gen.generate(1, Rarity.Item.NORMAL)
 			if a.slot() == "body" and c.can_equip(a):
 				weak = a
-		if strong == null:
-			var b := gen.generate(40, Rarity.Item.RARE)
-			if b.slot() == "body" and c.can_equip(b):
+		if weak != null and strong == null:
+			var b := gen.generate(40, Rarity.Item.RARE, String(weak.base["id"]))
+			if c.can_equip(b):
 				strong = b
 		if weak != null and strong != null:
 			break

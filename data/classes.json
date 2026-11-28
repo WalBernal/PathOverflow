@@ -4,7 +4,7 @@
     {
       "id": "guerrero",
       "name": "Técnico de Soporte",
-      "starter_weapon": "hacha_de_lenador",
+      "starter_weapon": "ponchadora_utp",
       "starter_skills": [
         "barrido",
         "reinicio_forzado",
@@ -163,7 +163,7 @@
       "color": "c84b4b",
       "trait": {
         "name": "Mantenimiento Preventivo",
-        "description": "Tus golpes cuerpo a cuerpo tienen un 10 % de probabilidad de hacer sangrar y los estados que aplicas duran un 25 % más. +10 % de armadura.",
+        "description": "Tus golpes cuerpo a cuerpo tienen +10 % de sangrado, tus estados duran un 25 % más, +10 % de armadura y +10 % de probabilidad de ganar carga Buffer.",
         "mods": [
           {
             "stat": "bleed_chance",
@@ -181,6 +181,11 @@
           {
             "stat": "armour",
             "type": "increased",
+            "value": 10
+          },
+          {
+            "stat": "buffer_charge_chance",
+            "type": "flat",
             "value": 10
           }
         ]
@@ -344,7 +349,7 @@
       "color": "d9a441",
       "trait": {
         "name": "Pruebas de Regresión",
-        "description": "+25 % de probabilidad de crítico con ataques y +10 % de probabilidad de hacer sangrar con ataques.",
+        "description": "+25 % de probabilidad de crítico y +10 % de sangrado con ataques. +10 % de probabilidad de ganar carga Overclock.",
         "mods": [
           {
             "stat": "crit_chance",
@@ -361,6 +366,11 @@
             "tags": [
               "attack"
             ]
+          },
+          {
+            "stat": "overclock_charge_chance",
+            "type": "flat",
+            "value": 10
           }
         ]
       },
@@ -397,7 +407,7 @@
     {
       "id": "exploradora",
       "name": "Desarrolladora Frontend",
-      "starter_weapon": "espada_oxidada",
+      "starter_weapon": "puntero_laser",
       "starter_skills": [
         "rafaga_de_paquetes",
         "cascada_css",
@@ -464,60 +474,9 @@
         },
         {
           "id": "rastreadora_leaks",
-          "name": "Ingeniera de Depuración",
-          "description": "Pone breakpoints como quien pone trampas. Veneno, trampas y minas: los bugs caen en ellos y se pudren.",
-          "passives": [
-            {
-              "name": "Heap dump",
-              "mods": [
-                {
-                  "stat": "evasion",
-                  "type": "more",
-                  "value": 40
-                },
-                {
-                  "stat": "poison_chance",
-                  "type": "flat",
-                  "value": 20
-                }
-              ]
-            },
-            {
-              "name": "Referencias débiles",
-              "mods": [
-                {
-                  "stat": "chaos_damage",
-                  "type": "more",
-                  "value": 40
-                },
-                {
-                  "stat": "extra_devices",
-                  "type": "flat",
-                  "value": 2
-                },
-                {
-                  "stat": "interaction_effect",
-                  "type": "increased",
-                  "value": 50
-                }
-              ]
-            },
-            {
-              "name": "Profiler",
-              "mods": [
-                {
-                  "stat": "dexterity",
-                  "type": "flat",
-                  "value": 40
-                },
-                {
-                  "stat": "ailing_damage",
-                  "type": "more",
-                  "value": 30
-                }
-              ]
-            }
-          ]
+          "name": "Arquitecta de UI / CSS",
+          "description": "Controla el layout y congela el estado de los enemigos: frío, área, duración, congelación y esquivas encadenadas sin perder un solo fotograma.",
+          "passives": []
         }
       ],
       "playstyle": "Proyectiles y control: dispara desde lejos, hiela a lo que se acerca y se teletransporta si no basta. Como con su código: nadie la toca.",
@@ -525,7 +484,7 @@
       "color": "5cb85c",
       "trait": {
         "name": "Diseño Responsive",
-        "description": "Tus proyectiles tienen un 15 % de probabilidad de helar. +5 % de velocidad de movimiento.",
+        "description": "Tus proyectiles tienen un 15 % de probabilidad de helar. +8 % de velocidad de movimiento y +15 % de recarga de esquiva.",
         "mods": [
           {
             "stat": "chill_chance",
@@ -538,7 +497,12 @@
           {
             "stat": "movement_speed",
             "type": "increased",
-            "value": 5
+            "value": 8
+          },
+          {
+            "stat": "dodge_recovery",
+            "type": "flat",
+            "value": 15
           }
         ]
       },
@@ -708,7 +672,7 @@
       "color": "2fd0a0",
       "trait": {
         "name": "Inyección de Prompts",
-        "description": "+15 % de probabilidad de envenenar con todo y +20 % de daño de estados alterados.",
+        "description": "+15 % de probabilidad de envenenar con todo, +20 % de daño de estados alterados y +15 % de efecto de interacciones.",
         "mods": [
           {
             "stat": "poison_chance",
@@ -719,6 +683,11 @@
             "stat": "ailment_damage",
             "type": "increased",
             "value": 20
+          },
+          {
+            "stat": "interaction_effect",
+            "type": "increased",
+            "value": 15
           }
         ]
       },
@@ -917,7 +886,7 @@
       "color": "4b8bd6",
       "trait": {
         "name": "Sobreajuste",
-        "description": "Tus hechizos tienen +10 % de probabilidad de quemar, helar y electrocutar.",
+        "description": "Tus hechizos tienen +10 % de probabilidad de quemar, helar y electrocutar, y tus interacciones elementales son un 20 % más potentes.",
         "mods": [
           {
             "stat": "burn_chance",
@@ -942,6 +911,11 @@
             "tags": [
               "spell"
             ]
+          },
+          {
+            "stat": "interaction_effect",
+            "type": "increased",
+            "value": 20
           }
         ]
       },
@@ -1132,7 +1106,7 @@
       "color": "b04ad9",
       "trait": {
         "name": "Infraestructura como Código",
-        "description": "+20 % de velocidad de autómatas y +15 % de daño de autómatas (torretas, drones, esbirros y robots).",
+        "description": "+20 % de velocidad de autómatas, +15 % de daño de autómatas y +10 % de eficiencia de reserva de maná.",
         "mods": [
           {
             "stat": "automaton_speed",
@@ -1146,6 +1120,11 @@
             "tags": [
               "automaton"
             ]
+          },
+          {
+            "stat": "reservation_efficiency",
+            "type": "increased",
+            "value": 10
           }
         ]
       },
@@ -1275,77 +1254,16 @@
         {
           "id": "devops_integral",
           "name": "Líder Técnico (Tech Lead)",
-          "description": "Coordina, automatiza y delega: torretas, esbirros e invocaciones persistentes baratas, más rápidas y con menos enfriamiento.",
-          "passives": [
-            {
-              "name": "Integración continua",
-              "mods": [
-                {
-                  "stat": "cooldown_recovery",
-                  "type": "increased",
-                  "value": 50
-                },
-                {
-                  "stat": "automaton_speed",
-                  "type": "increased",
-                  "value": 20
-                }
-              ]
-            },
-            {
-              "name": "Infraestructura como código",
-              "mods": [
-                {
-                  "stat": "extra_devices",
-                  "type": "flat",
-                  "value": 1
-                },
-                {
-                  "stat": "extra_minions",
-                  "type": "flat",
-                  "value": 1
-                },
-                {
-                  "stat": "damage",
-                  "type": "more",
-                  "value": 15
-                }
-              ]
-            },
-            {
-              "name": "Autoescalado",
-              "mods": [
-                {
-                  "stat": "reservation_efficiency",
-                  "type": "increased",
-                  "value": 25
-                },
-                {
-                  "stat": "life_regen",
-                  "type": "flat",
-                  "value": 30
-                },
-                {
-                  "stat": "attack_speed",
-                  "type": "increased",
-                  "value": 20
-                },
-                {
-                  "stat": "cast_speed",
-                  "type": "increased",
-                  "value": 20
-                }
-              ]
-            }
-          ]
+          "description": "Coordina al equipo y marca el ritmo: enfriamientos cortos, cargas Multihilo, esquivas explosivas y auras potentes que brillan jugando en grupo.",
+          "passives": []
         }
       ],
       "playstyle": "Híbrido de verdad: gira en cuerpo a cuerpo, quema con hechizos y deja daemons peleando en segundo plano. Empieza en el centro del árbol y puede ir a cualquier rama.",
       "difficulty": 3,
       "color": "e8e8e8",
       "trait": {
-        "name": "Hilo Principal y Secundario",
-        "description": "+10 % de daño y de daño de esbirros. Tus invocaciones persistentes reservan un 15 % menos de maná.",
+        "name": "Context Switching",
+        "description": "+10 % de daño, +10 % de velocidad de ataque y lanzamiento y +10 % de recuperación de enfriamientos.",
         "mods": [
           {
             "stat": "damage",
@@ -1353,14 +1271,19 @@
             "value": 10
           },
           {
-            "stat": "minion_damage",
+            "stat": "attack_speed",
             "type": "increased",
             "value": 10
           },
           {
-            "stat": "reservation_efficiency",
+            "stat": "cast_speed",
             "type": "increased",
-            "value": 15
+            "value": 10
+          },
+          {
+            "stat": "cooldown_recovery",
+            "type": "increased",
+            "value": 10
           }
         ]
       },
@@ -1376,6 +1299,10 @@
         {
           "level": 10,
           "skill": "aura_mando"
+        },
+        {
+          "level": 12,
+          "skill": "core_dump"
         },
         {
           "level": 16,

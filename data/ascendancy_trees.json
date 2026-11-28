@@ -87,19 +87,19 @@
   },
   "rastreadora_leaks": {
     "minors": [
-      {"name": "Watchpoint", "mods": ["poison_chance flat 3"]},
-      {"name": "Trampa lista", "mods": ["damage increased 10 trap"]},
-      {"name": "Paso a paso", "mods": ["evasion increased 10"]}
+      {"name": "Keyframe", "mods": ["cold_damage increased 10"]},
+      {"name": "Flexbox", "mods": ["area_of_effect increased 8"]},
+      {"name": "Transición", "mods": ["dodge_recovery flat 10"]}
     ],
     "notables": [
-      {"name": "Heap dump", "mods": ["evasion more 20", "poison_chance flat 10"]},
-      {"name": "Referencias débiles", "mods": ["chaos_damage more 20", "extra_devices flat 1"]},
-      {"name": "Profiler", "mods": ["dexterity flat 20", "ailing_damage more 15"]},
-      {"name": "Fuga encontrada", "mods": ["ailment_damage increased 30", "ailment_duration increased 20"]},
-      {"name": "Breakpoint condicional", "mods": ["interaction_effect increased 40", "damage increased 20 mine"]},
-      {"name": "Valgrind", "mods": ["chaos_res flat 20", "life more 6"]},
-      {"name": "Volcado de memoria", "mods": ["kill_explosion flat 25", "chaos_damage increased 20"]},
-      {"name": "Trampa de depuración", "mods": ["extra_devices flat 1", "skill_duration increased 30", "damage more 10 trap"]}
+      {"name": "CSS Grid", "mods": ["area_of_effect increased 25", "chill_chance flat 15"]},
+      {"name": "Congelar estado", "mods": ["cold_damage more 20", "freeze_chance flat 12"]},
+      {"name": "Media query", "mods": ["dodge_charges flat 1", "dodge_recovery flat 25"]},
+      {"name": "Render optimizado", "mods": ["skill_duration increased 30", "stunned_damage more 20"]},
+      {"name": "Animación GPU", "mods": ["interaction_effect increased 45", "cold_damage increased 25"]},
+      {"name": "Overflow hidden", "mods": ["evasion more 25", "cold_res flat 20"]},
+      {"name": "Zero Repaint", "mods": ["retaliation_nova flat 35", "freeze_chance flat 10"]},
+      {"name": "Layout perfecto", "mods": ["area_of_effect increased 30", "cold_damage more 15", "ailment_duration increased 25"]}
     ]
   },
   "asesina_sesiones": {
@@ -223,19 +223,19 @@
   },
   "devops_integral": {
     "minors": [
-      {"name": "Uno a uno", "mods": ["minion_damage increased 8"]},
-      {"name": "Code review", "mods": ["cooldown_recovery increased 5"]},
-      {"name": "Pairing", "mods": ["automaton_speed increased 5"]}
+      {"name": "Uno a uno", "mods": ["cooldown_recovery increased 6"]},
+      {"name": "Code review", "mods": ["attack_speed increased 4", "cast_speed increased 4"]},
+      {"name": "Sincronía", "mods": ["aura_effect increased 6"]}
     ],
     "notables": [
-      {"name": "Integración continua", "mods": ["cooldown_recovery increased 25", "automaton_speed increased 10"]},
-      {"name": "Infraestructura como código", "mods": ["extra_devices flat 1", "damage more 8"]},
-      {"name": "Delegar", "mods": ["extra_minions flat 1"]},
-      {"name": "Autoescalado", "mods": ["reservation_efficiency increased 15", "life_regen flat 15"]},
-      {"name": "Reunión de alineación", "mods": ["attack_speed increased 12", "cast_speed increased 12"]},
-      {"name": "Onboarding", "mods": ["minion_life increased 30", "minion_damage increased 20"]},
-      {"name": "Bot de despliegue", "mods": ["companion_robot flat 1", "automaton_speed increased 10"]},
-      {"name": "Equipo de alto rendimiento", "mods": ["static_pulse flat 6", "automaton_speed increased 15"]}
+      {"name": "Liderazgo técnico", "mods": ["aura_effect increased 30", "reservation_efficiency increased 20"]},
+      {"name": "Cambio de contexto", "mods": ["cooldown_recovery increased 30", "multihilo_charge_chance flat 18"]},
+      {"name": "Delegar bloqueo", "mods": ["max_multihilo_charges flat 1", "charge_spend_mana flat 4"]},
+      {"name": "Hoja de ruta", "mods": ["movement_speed increased 15", "dodge_charges flat 1"]},
+      {"name": "Reunión de alineación", "mods": ["attack_speed more 12", "cast_speed more 12"]},
+      {"name": "Hotfix coordinado", "mods": ["dodge_blast flat 16", "life_regen flat 20"]},
+      {"name": "Entrega en equipo", "mods": ["cooldown_recovery increased 25", "dodge_recovery flat 30", "life_on_kill flat 10"]},
+      {"name": "Equipo de alto rendimiento", "mods": ["static_pulse flat 8", "aura_effect increased 20", "life_leech flat 1.5"]}
     ]
   }
 }

@@ -29,6 +29,12 @@
     { "id": "teclado_rgb", "name": "Teclado RGB", "slot": "weapon", "level": 18, "tags": ["weapon", "mace"],
       "weapon": { "physical": [16, 30], "aps": 1.4, "crit": 5.5 },
       "implicits": [ { "stat": "damage", "type": "increased", "value": 12 } ] },
+    { "id": "ponchadora_utp", "name": "Ponchadora UTP reforzada", "slot": "weapon", "level": 1, "tags": ["weapon", "axe"],
+      "weapon": { "physical": [9, 16], "aps": 1.28, "crit": 5.0 },
+      "implicits": [ { "stat": "armour", "type": "increased", "value": 8 } ] },
+    { "id": "puntero_laser", "name": "Puntero láser de presentación", "slot": "weapon", "level": 1, "tags": ["weapon", "dagger"],
+      "weapon": { "physical": [6, 12], "aps": 1.5, "crit": 5.8 },
+      "implicits": [ { "stat": "projectile_speed", "type": "increased", "value": 12 } ] },
 
     { "id": "casco_de_hierro", "name": "Casco de hierro", "slot": "helmet", "level": 1, "tags": ["armour", "helmet", "str_armour"],
       "defences": { "armour": 18 } },
