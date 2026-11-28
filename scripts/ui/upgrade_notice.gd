@@ -133,9 +133,10 @@ func _process(delta: float) -> void:
 	_list_button.visible = pending and not blocked and not busy
 	if not _list_button.visible:
 		_list.visible = false
-	# Abajo, por encima de la barra: centrado en el PC; en táctil, a la izquierda de los botones.
-	var y := size.y - (200.0 if Touch.shown() else 230.0)   # justo encima de las pociones, sin tapar al personaje
-	var x := (size.x - WIDTH - 122.0) / 2.0 - (110.0 if Touch.shown() else 0.0)   # en táctil, sin pisar los botones de habilidad
+	# Abajo, centrado encima de las pociones: sin pisar el joystick, el menú ni las habilidades.
+	var total_w := WIDTH + 122.0
+	var y := size.y - (158.0 if Touch.shown() else 230.0)
+	var x := clampf((size.x - total_w) * 0.5 - (36.0 if Touch.shown() else 0.0), 14.0, maxf(14.0, size.x - total_w - 14.0))
 	_list_button.position = Vector2(x, y)
 	_button.position = Vector2(x + 122.0, y)
 	_list.position = Vector2(x, y - 8.0 - _list.size.y)

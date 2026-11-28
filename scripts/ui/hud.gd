@@ -26,8 +26,8 @@ const TEXT_COLOR := UiStyle.TEXT
 const MUTED := UiStyle.MUTED
 
 ## Línea de FPS y depuración arriba a la izquierda (T144, Pausa → Gráficos; en el
-## celular, apagada por defecto).
-static var show_fps := bool(GameSettings.get_value("interface", "show_fps", true))
+## celular, apagada por defecto para no ensuciar la pantalla).
+static var show_fps := bool(GameSettings.get_value("interface", "show_fps", not OS.has_feature("mobile")))
 
 var player: Player
 var enemies: EnemyManager
@@ -53,6 +53,11 @@ var _touch_setup := []
 ## dorado que late hasta que se abre (p. ej. al desbloquear una habilidad).
 var attention := {}
 const MENU_IDS := ["character", "inventory", "skills", "passives", "catalog"]
+const MENU_PC_LABELS := ["C", "I", "K", "P", "B"]
+const MENU_TOUCH_LABELS := ["Perfil", "Mochila", "Skills", "Árbol", "Catálogo"]
+## Tarjeta compacta de vida/maná/XP arriba a la izquierda en modo táctil (libera las esquinas inferiores).
+const TOUCH_VITALS_POS := Vector2(14.0, 12.0)
+const TOUCH_VITALS_SIZE := Vector2(276.0, 76.0)
 ## Destello de cada ranura de la barra al usarla (segundos restantes).
 var _slot_flash: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 ## Respuesta de los botones táctiles (T148): los que tiene un dedo encima (se hunden),
@@ -81,8 +86,11 @@ func _ready() -> void:
 
 	_message = Label.new()
 	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_message.add_theme_color_override("font_color", Color("e06c6c"))
 	_message.add_theme_font_size_override("font_size", 18)
+	_message.add_theme_constant_override("outline_size", 5)
+	_message.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	add_child(_message)
 	_message.anchor_right = 1.0
 	_message.anchor_top = 1.0   # avisos sobre las cajas de estado, lejos de los marcos de arriba
@@ -154,10 +162,13 @@ func flash(text: String, color := Color("e06c6c"), hold := 2.0) -> void:
 ## ¿Está el ratón sobre la placa o los orbes? (para no tirar objetos ahí)
 func is_over_hud(pos: Vector2) -> bool:
 	if touch_layout:
-		return not touch_button_at(pos).is_empty() or pos.distance_to(_life_center()) <= ORB_RADIUS + 10.0 \
-			or pos.distance_to(_mana_center()) <= ORB_RADIUS + 10.0
+		return not touch_button_at(pos).is_empty() or _touch_vitals_rect().grow(6.0).has_point(pos)
 	return pos.y >= _plate_rect().position.y - 12.0 or pos.distance_to(_life_center()) <= ORB_RADIUS + 10.0 \
 		or pos.distance_to(_mana_center()) <= ORB_RADIUS + 10.0
+
+
+func _touch_vitals_rect() -> Rect2:
+	return Rect2(TOUCH_VITALS_POS, TOUCH_VITALS_SIZE)
 
 
 # --- Geometría ---
@@ -169,29 +180,28 @@ func is_over_hud(pos: Vector2) -> bool:
 ## registro de misiones ni con la interfaz al 140 %.
 const TOUCH_SLOT := 66.0
 const TOUCH_MAIN_SLOT := 76.0
-## [radio, grados] de cada habilidad alrededor del centro del orbe de maná (T147: algo
-## más separados que en T108, donde las esquinas de las casillas se tocaban).
-const TOUCH_RING := [[170.0, 185.0], [170.0, 214.0], [170.0, 245.0], [255.0, 180.0], [255.0, 200.0], [255.0, 222.0]]
+## [radio, grados] de cada habilidad alrededor de la esquina inferior derecha en «dos arcos».
+const TOUCH_RING := [[148.0, 182.0], [148.0, 214.0], [148.0, 246.0], [232.0, 178.0], [232.0, 200.0], [232.0, 224.0]]
 ## El texto de «Usar» (Recoger, Hablar...) va encima del botón, a esta distancia.
 const USE_LABEL_GAP := 6.0
 const USE_LABEL_H := 18.0
-## En táctil, los avisos van a esta altura (fracción de la pantalla): bajo el marco
-## del objetivo y la barra de jefe, lejos de los botones.
-const MESSAGE_TOUCH_AT := 0.26
+## En táctil, los avisos van a esta altura (fracción de la pantalla): arriba al centro,
+## lejos del minimapa, de los vitals y de los botones de abajo.
+const MESSAGE_TOUCH_AT := 0.16
 ## La racha de bajas (T153), arriba en el centro, por encima de los avisos.
-const STREAK_AT := 0.17
+const STREAK_AT := 0.11
 const TOUCH_DODGE := 64.0
-const TOUCH_FLASK := Vector2(60, 68)
-const TOUCH_MENU := Vector2(48, 42)
-## Botón de usar (T134): [radio, grados] desde el orbe de maná, más allá de los arcos.
-const TOUCH_USE := 74.0
+const TOUCH_FLASK := Vector2(58, 64)
+const TOUCH_MENU := Vector2(82, 40)
+## Botón de usar (T134): [radio, grados] en «dos arcos».
+const TOUCH_USE := 72.0
 ## Interruptor «AUTO» del ataque principal (T151).
 const TOUCH_AUTO := 40.0
-const TOUCH_USE_AT := [335.0, 200.0]
-## Distribución «esquina» (T136): ataque principal y [radio, grados] (desde él) de las
-## otras 5: tres cerca (izquierda, diagonal, arriba) y dos más lejos entre ellas.
-const TOUCH_CORNER_MAIN := 100.0
-const TOUCH_CORNER_RING := [[120.0, 180.0], [120.0, 225.0], [120.0, 270.0], [205.0, 202.0], [205.0, 248.0]]
+const TOUCH_USE_AT := [315.0, 198.0]
+## Distribución «esquina» (Fase 1): ataque principal libre en la esquina inferior derecha
+## (sin orbe de maná estorbando al pulgar) y las otras 5 en dos arcos ergonómicos.
+const TOUCH_CORNER_MAIN := 102.0
+const TOUCH_CORNER_RING := [[122.0, 175.0], [122.0, 210.0], [122.0, 245.0], [204.0, 192.0], [204.0, 222.0]]
 var touch_layout := false
 ## Lo que usaría el botón (World.touch_use_target): {kind, pos, text} o vacío.
 var use_target: Callable
@@ -334,8 +344,8 @@ func _press_transform(r: Rect2, held: bool, shake: float) -> void:
 	_ci.draw_set_transform(c - c * s + jolt, 0.0, Vector2(s, s))
 
 
-## Lo que no debe taparse en táctil (T146): los botones (con su texto debajo) y el
-## orbe de maná, en coordenadas del HUD.
+## Lo que no debe taparse en táctil (T146): los botones (con su texto encima) y la tarjeta
+## de vida/maná arriba a la izquierda (las esquinas inferiores quedan libres de orbes).
 func touch_obstacles() -> Array:
 	var out: Array = []
 	if not touch_layout:
@@ -343,7 +353,7 @@ func touch_obstacles() -> Array:
 	for r: Rect2 in touch_rects().values():
 		out.append(r.grow(6.0))
 	out.append(use_rect().grow_individual(0.0, USE_LABEL_GAP + USE_LABEL_H, 0.0, 6.0))   # «Recoger» va encima
-	out.append(Rect2(_mana_center() - Vector2.ONE * (ORB_RADIUS + 10.0), Vector2.ONE * (ORB_RADIUS + 10.0) * 2.0))
+	out.append(_touch_vitals_rect().grow(6.0))
 	return out
 
 
@@ -398,9 +408,9 @@ func _corner() -> bool:
 	return Touch.layout == "esquina"
 
 
-## Distribución «esquina» (T136): centro del ataque principal, abajo y pegado al orbe de maná.
+## Distribución «esquina» (Fase 1): ataque principal libre en la esquina inferior derecha.
 func _raw_main_center() -> Vector2:
-	return Vector2(_raw_mana_center().x - ORB_RADIUS - 22.0 - TOUCH_CORNER_MAIN * 0.5 * _ts(), size.y - TOUCH_CORNER_MAIN * 0.5 * _ts() - 16.0)
+	return Vector2(size.x - TOUCH_CORNER_MAIN * 0.5 * _ts() - 30.0, size.y - TOUCH_CORNER_MAIN * 0.5 * _ts() - 26.0)
 
 
 func _slot_rect(i: int) -> Rect2:
@@ -412,8 +422,7 @@ func _raw_slot_rect(i: int) -> Rect2:
 		var c: Vector2
 		var s: float
 		if _corner():
-			# La 1, grande en la esquina; las otras 5 en dos anillos a su alrededor
-			# (de la izquierda hasta arriba), al alcance del pulgar.
+			# La 1, grande en la esquina inferior derecha; las otras 5 en dos arcos ergonómicos.
 			var main := _raw_main_center()
 			if i == 0:
 				c = main
@@ -422,7 +431,8 @@ func _raw_slot_rect(i: int) -> Rect2:
 				c = main + Vector2.from_angle(deg_to_rad(TOUCH_CORNER_RING[i - 1][1])) * float(TOUCH_CORNER_RING[i - 1][0]) * _ts()
 				s = TOUCH_SLOT * _ts()
 		else:
-			c = _raw_mana_center() + Vector2.from_angle(deg_to_rad(TOUCH_RING[i][1])) * float(TOUCH_RING[i][0]) * _ts()
+			var anchor := Vector2(size.x - 42.0, size.y - 42.0)
+			c = anchor + Vector2.from_angle(deg_to_rad(TOUCH_RING[i][1])) * float(TOUCH_RING[i][0]) * _ts()
 			s = (TOUCH_MAIN_SLOT if i == 0 else TOUCH_SLOT) * _ts()
 		return Touch.customized("skill_%d" % i, Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)))
 	var plate := _plate_rect()
@@ -441,13 +451,11 @@ func _raw_flask_rect(i: int) -> Rect2:
 	if touch_layout:
 		var w := TOUCH_FLASK.x * _ts()
 		var h := TOUCH_FLASK.y * _ts()
-		var left := _raw_life_center().x + ORB_RADIUS + 24.0
-		if _corner():
-			# En una fila corta a la izquierda del arco de habilidades.
-			var arc_left := _raw_main_center().x - (float(TOUCH_CORNER_RING[0][0]) + TOUCH_SLOT * 0.5) * _ts()
-			left = maxf(left, arc_left - 24.0 - Inventory.FLASK_SLOTS * (w + 6.0))
-		# La fila entera se mueve y escala con el editor (T137).
-		var row := Rect2(left, size.y - h - 30.0, Inventory.FLASK_SLOTS * (w + 6.0) - 6.0, h)
+		# Centro-abajo: a la derecha del joystick inferior izquierdo y a la izquierda del abanico.
+		var arc_left := _raw_main_center().x - (float(TOUCH_CORNER_RING[0][0]) + TOUCH_SLOT * 0.5) * _ts()
+		var row_w := Inventory.FLASK_SLOTS * (w + 6.0) - 6.0
+		var left := clampf(arc_left - 24.0 - row_w, 250.0, maxf(250.0, size.x * 0.5 - row_w * 0.5))
+		var row := Rect2(left, size.y - h - 18.0, row_w, h)
 		var moved := Touch.customized("flasks", row)
 		var k := moved.size.x / row.size.x
 		return Rect2(moved.position + Vector2(i * (w + 6.0) * k, 0.0), Vector2(w, h) * k)
@@ -455,9 +463,7 @@ func _raw_flask_rect(i: int) -> Rect2:
 	return Rect2(plate.position.x + 16.0 + i * (FLASK_SIZE.x + 6.0), plate.position.y + 8.0, FLASK_SIZE.x, FLASK_SIZE.y)
 
 
-## Interruptor del ataque automático (T151): un círculo chico al alcance del pulgar;
-## en «esquina», encima de la esquiva (junto al botón grande no queda hueco entre los
-## anillos y el orbe), y en «dos arcos», debajo de la habilidad 1.
+## Interruptor del ataque automático (T151): encima de la esquiva en «esquina».
 func auto_rect() -> Rect2:
 	return _mr(_raw_auto_rect())
 
@@ -467,14 +473,13 @@ func _raw_auto_rect() -> Rect2:
 	var c: Vector2
 	if _corner():
 		var dodge := _raw_dodge_rect()
-		c = dodge.get_center() - Vector2(0.0, dodge.size.y * 0.5 + 8.0 + s * 0.5)
+		c = dodge.get_center() - Vector2(0.0, dodge.size.y * 0.5 + 10.0 + s * 0.5)
 	else:
 		c = _raw_slot_rect(0).get_center() + Vector2(10.0, 62.0) * _ts()
 	return Touch.customized("auto", Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)))
 
 
-## Botón táctil de usar (T134). En «esquina», a la izquierda de la esquiva (T136;
-## encima pisaba el registro de misiones).
+## Botón táctil de usar (T134): a la izquierda de la esquiva, libre de habilidades.
 func use_rect() -> Rect2:
 	return _mr(_raw_use_rect())
 
@@ -483,18 +488,15 @@ func _raw_use_rect() -> Rect2:
 	var s := TOUCH_USE * _ts()
 	var c: Vector2
 	if _corner():
-		# Entre la habilidad de arriba del anillo cercano y la esquiva (más arriba pisaría
-		# las misiones); con botones grandes, tan ancho como quepa.
 		var dodge := _raw_dodge_rect()
-		var left := _raw_slot_rect(3).end.x + 5.0
-		s = clampf(dodge.position.x - 5.0 - left, 56.0, s)
-		c = Vector2(left + s * 0.5, dodge.get_center().y - 10.0)
+		c = dodge.get_center() + Vector2(-94.0 * _ts(), -34.0 * _ts())
 	else:
-		c = _raw_mana_center() + Vector2.from_angle(deg_to_rad(TOUCH_USE_AT[1])) * float(TOUCH_USE_AT[0]) * _ts()
+		var anchor := Vector2(size.x - 42.0, size.y - 42.0)
+		c = anchor + Vector2.from_angle(deg_to_rad(TOUCH_USE_AT[1])) * float(TOUCH_USE_AT[0]) * _ts()
 	return Touch.customized("use", Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)))
 
 
-## Casilla de la esquiva, a la derecha de la barra de habilidades.
+## Casilla de la esquiva: en táctil «esquina», al borde derecho sobre el ataque principal.
 func _dodge_rect() -> Rect2:
 	return _mr(_raw_dodge_rect()) if touch_layout else _raw_dodge_rect()
 
@@ -502,7 +504,11 @@ func _dodge_rect() -> Rect2:
 func _raw_dodge_rect() -> Rect2:
 	if touch_layout:
 		var d := TOUCH_DODGE * _ts()
-		var c := _raw_mana_center() + Vector2(0.0, -ORB_RADIUS - d * 0.5 - 14.0)
+		var c: Vector2
+		if _corner():
+			c = _raw_main_center() + Vector2.from_angle(deg_to_rad(282.0)) * 122.0 * _ts()
+		else:
+			c = Vector2(size.x - d * 0.5 - 24.0, size.y - d * 0.5 - 120.0 * _ts())
 		return Touch.customized("dodge", Rect2(c - Vector2(d, d) * 0.5, Vector2(d, d)))
 	var last := _raw_slot_rect(SkillController.ACTIONS.size() - 1)
 	return Rect2(last.end.x + 14.0, last.position.y, 34.0, SLOT)
@@ -510,11 +516,8 @@ func _raw_dodge_rect() -> Rect2:
 
 func _xp_rect() -> Rect2:
 	if touch_layout:
-		var left := _raw_life_center().x + ORB_RADIUS + 24.0
-		var right := _raw_flask_rect(0).position.x - 20.0 if _corner() else _raw_slot_rect(3).position.x - 20.0
-		if _corner() and right - left < 200.0:
-			right = _raw_flask_rect(Inventory.FLASK_SLOTS - 1).end.x   # (pantalla estrecha: debajo de las pociones)
-		return _mr(Rect2(left, size.y - 11.0, maxf(200.0, right - left), 6.0))
+		var v := _touch_vitals_rect()
+		return Rect2(v.position.x + 74.0, v.position.y + 11.0, v.size.x - 118.0, 6.0)
 	var plate := _plate_rect()
 	return Rect2(plate.position.x, plate.position.y - 9.0, plate.size.x, 7.0)
 
@@ -534,10 +537,12 @@ func set_message_avoid(r: Rect2) -> void:
 func _place_message() -> void:
 	_message.anchor_top = MESSAGE_TOUCH_AT if touch_layout else 1.0
 	_message.anchor_bottom = _message.anchor_top
-	_message.offset_top = -15.0 if touch_layout else -245.0
-	_message.offset_bottom = 15.0 if touch_layout else -215.0
-	_message.offset_left = 0.0
-	_message.offset_right = 0.0
+	_message.offset_top = -18.0 if touch_layout else -245.0
+	_message.offset_bottom = 26.0 if touch_layout else -215.0
+	# En táctil deja margen lateral para no pisar la tarjeta de vitals ni el minimapa.
+	var margin := minf(300.0, size.x * 0.24) if touch_layout else 0.0
+	_message.offset_left = margin
+	_message.offset_right = -margin
 	if not message_avoid.has_area() or _message.text == "":
 		return
 	var w := _message.get_minimum_size().x   # el texto va centrado
@@ -547,7 +552,7 @@ func _place_message() -> void:
 	# Primero, un poco a la derecha (si cabe); si no, debajo del panel.
 	var right := message_avoid.end.x + 6.0 - text.position.x
 	if text.end.x + right <= size.x - 14.0:
-		_message.offset_left = right
+		_message.offset_left = maxf(margin, right)
 		_message.offset_right = right
 	else:
 		var below := message_avoid.end.y + 6.0 - text.position.y
@@ -563,11 +568,15 @@ func target_frame_rect() -> Rect2:
 
 func _layout() -> void:
 	var r := ORB_RADIUS
-	# Avisos: en el PC, sobre las cajas de estado; en táctil (T147), arriba, porque
-	# abajo caen sobre los botones (y con botones grandes, sobre las habilidades).
+	# Avisos: en el PC, sobre las cajas de estado; en táctil, arriba al centro sin tocar minimapa.
 	_place_message()
-	_place("life", Rect2(_life_center() - Vector2(r, r), Vector2(r, r) * 2.0))
-	_place("mana", Rect2(_mana_center() - Vector2(r, r), Vector2(r, r) * 2.0))
+	if touch_layout:
+		var v := _touch_vitals_rect()
+		_place("life", Rect2(v.position.x, v.position.y + 24.0, v.size.x, 24.0))
+		_place("mana", Rect2(v.position.x, v.position.y + 50.0, v.size.x, 22.0))
+	else:
+		_place("life", Rect2(_life_center() - Vector2(r, r), Vector2(r, r) * 2.0))
+		_place("mana", Rect2(_mana_center() - Vector2(r, r), Vector2(r, r) * 2.0))
 	_place("xp", _xp_rect().grow(3.0))
 	for i in Inventory.FLASK_SLOTS:
 		_place("flask_%d" % i, _flask_rect(i))
@@ -576,34 +585,35 @@ func _layout() -> void:
 	_place("dodge", _dodge_rect())
 	var origin := _raw_menu_origin()
 	var button := TOUCH_MENU if touch_layout else Vector2(34, 30)
-	# En táctil (T136), un botón ☰ que despliega los menús a su lado.
+	# En táctil: «☰ Menú» debajo de los vitals, despliega botones con etiqueta clara (sin letras PC).
 	_menu_toggle.visible = touch_layout
+	_menu_toggle.text = "✕" if _menu_open else "☰ Menú"
 	var first := 0
 	if touch_layout:
-		var tr := _mr(Rect2(origin + Vector2(0, 8.0), button))
+		var tr := Rect2(origin, button)
 		_menu_toggle.position = tr.position
 		_menu_toggle.size = button
 		_menu_toggle.custom_minimum_size = button
 		first = 1
 	for i in _menu_buttons.size():
+		_menu_buttons[i].text = MENU_TOUCH_LABELS[i] if touch_layout else MENU_PC_LABELS[i]
 		_menu_buttons[i].custom_minimum_size = button
-		var br := Rect2(origin + Vector2((i + first) * (button.x + 6.0), 8.0), button)
-		_menu_buttons[i].position = (_mr(br) if touch_layout else br).position
+		var br := Rect2(origin + Vector2((i + first) * (button.x + 6.0), 0.0 if touch_layout else 8.0), button)
+		_menu_buttons[i].position = br.position
 		_menu_buttons[i].size = button
 		_menu_buttons[i].visible = not touch_layout or _menu_open
 
 
-## Esquina de los botones de menú (C, I, K, P) y del "Nivel N": a la derecha de la
-## barra; si no caben junto a las habilidades (interfaz grande), encima de la barra.
+## Esquina de los botones de menú (C, I, K, P) y del "Nivel N".
 func _menu_origin() -> Vector2:
-	return _menu_toggle.position - Vector2(0, 8.0) if touch_layout else _raw_menu_origin()
+	return _menu_toggle.position if touch_layout else _raw_menu_origin()
 
 
 func _raw_menu_origin() -> Vector2:
-	if touch_layout:   # encima de las pociones (debajo de la zona del joystick)
-		var left := _raw_life_center().x + ORB_RADIUS + 24.0
-		var origin := Vector2(left, size.y - TOUCH_FLASK.y * _ts() - 30.0 - TOUCH_MENU.y - 22.0)
-		return Touch.customized("menu", Rect2(origin, TOUCH_MENU)).position   # (el editor solo lo mueve)
+	if touch_layout:
+		var v := _touch_vitals_rect()
+		var origin := Vector2(v.position.x, v.end.y + 8.0)
+		return Touch.customized("menu", Rect2(origin, TOUCH_MENU)).position
 	var plate := _plate_rect()
 	var x := plate.end.x - _menu_buttons.size() * 40.0 - 12.0
 	var skills_end := _raw_dodge_rect().end.x + 10.0
@@ -652,12 +662,13 @@ func _process__body(delta: float) -> void:
 		return
 	_info_timer = 0.25
 	_info.visible = show_fps
-	_info.text = "FPS %d  ·  Enemigos %d  ·  Simulación %.2f ms  ·  F1-F4: depuración" % [
-		Engine.get_frames_per_second(), enemies.count(), enemies.last_simulation_ms]
-	if touch_layout:   # diagnóstico del parpadeo en el celular: márgenes y recolocaciones
-		var m := UiStyle.safe_margins(get_viewport())
-		_info.text += "\nZona segura %d/%d/%d/%d · interfaz recolocada %d veces · %s" % [m.x, m.y, m.z, m.w, GameUI.ui_relayouts,
-			RenderingServer.get_current_rendering_method()]
+	if touch_layout:
+		_info.position = Vector2(_touch_vitals_rect().end.x + 12.0, 12.0)
+		_info.text = "FPS %d · %d enemigos" % [Engine.get_frames_per_second(), enemies.count()]
+	else:
+		_info.position = Vector2(12, 10)
+		_info.text = "FPS %d  ·  Enemigos %d  ·  Simulación %.2f ms  ·  F1-F4: depuración" % [
+			Engine.get_frames_per_second(), enemies.count(), enemies.last_simulation_ms]
 	_update_tooltips()
 
 
@@ -791,58 +802,52 @@ func _draw__body() -> void:
 	if player == null:
 		return
 	var font := get_theme_default_font()
-	if not touch_layout:
-		_draw_plate()
-
-	# Medidores (T167; antes, orbes).
-	var life_center := _life_center()
-	var mana_center := _mana_center()
-	_draw_orb(life_center, player.life / player.max_life(), LIFE_COLOR, 0.0, "integridad")
-	var max_es := player.max_energy_shield()
-	if max_es > 0.0 and player.energy_shield > 0.0:
-		draw_arc(life_center, ORB_RADIUS + 13.0, -PI / 2.0, -PI / 2.0 + TAU * player.energy_shield / max_es,
-			64, ES_COLOR, 4.0, true)
-	if player.barrier > 0.0:
-		# Barrera: aro blanco-azulado por fuera del medidor de vida.
-		var frac := player.barrier / maxf(1.0, player.barrier_max)
-		draw_arc(life_center, ORB_RADIUS + 18.0, -PI / 2.0, -PI / 2.0 + TAU * frac, 64, Color("cfe8ff"), 3.0, true)
-		draw_string(font, life_center + Vector2(-80.0, -ORB_RADIUS - 24.0), "Barrera %d" % player.barrier, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 12, Color("cfe8ff"))
-	_draw_orb(mana_center, player.mana / maxf(1.0, player.unreserved_mana_max()), MANA_COLOR, player.mana_reserved, "memoria")
-	_draw_player_states(life_center, font)
-	# Cifras de los medidores, con sombra.
-	var digits := PixelFont.font()
-	var life_text := "%d / %d" % [player.life, player.max_life()]
-	_pixel_string(digits, life_center + Vector2(-80.0, 8.0), life_text, TEXT_COLOR)
-	if max_es > 0.0:
-		_pixel_string(digits, life_center + Vector2(-80.0, 30.0), "+%d ES" % player.energy_shield, ES_COLOR.lightened(0.3))
-	# Maná disponible / utilizable. Con invocaciones persistentes, debajo: reservado y total.
-	var reserved_amount := player.unreserved_mana_max() * player.mana_reserved
-	_pixel_string(digits, mana_center + Vector2(-80.0, 8.0 if reserved_amount <= 0.0 else 0.0), "%d / %d" % [player.mana, player.max_mana()], TEXT_COLOR)
-	if reserved_amount > 0.0:
-		draw_string(font, mana_center + Vector2(-80.0, 16.0), "reservado %d de %d" % [reserved_amount, player.unreserved_mana_max()],
-			HORIZONTAL_ALIGNMENT_CENTER, 160.0, 11, Color("9ad0ff"))
-
-	# Experiencia.
-	var xp := _xp_rect()
 	var progress := float(character.experience) / float(character.experience_to_next())
-	# Al subir de nivel (T97), la barra brilla un par de segundos.
 	if character.level != _seen_level:
 		if _seen_level > 0 and character.level > _seen_level:
 			_level_glow_at = Time.get_ticks_msec() / 1000.0
 		_seen_level = character.level
 	var glow := UiMotion.level_glow(Time.get_ticks_msec() / 1000.0 - _level_glow_at)
-	if glow > 0.0:
-		for k in 4:
-			draw_rect(xp.grow(3.0 + k * 3.0), Color(1.0, 0.85, 0.35, Accessibility.flash(glow) * 0.22 * (1.0 - k / 4.0)), false, 3.0)
-	# Barra de progreso redondeada con su porcentaje (T167).
-	_round_rect(xp, UiStyle.BG, TRIM)
-	if progress > 0.0:
-		_round_rect(Rect2(xp.position, Vector2(maxf(xp.size.y, xp.size.x * progress), xp.size.y)), XP_COLOR)
-	var level_text := "Nivel %d" % character.level
-	draw_string(font, _menu_origin(), level_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, TEXT_COLOR)
-	# El porcentaje de la barra de progreso, al lado del nivel (T167).
-	var level_w := font.get_string_size(level_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	draw_string(UiStyle.mono_font(), _menu_origin() + Vector2(level_w + 6.0, 0), "%d %%" % floori(progress * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, XP_COLOR.lightened(0.25))
+	if touch_layout:
+		_draw_touch_vitals(font, progress, glow)
+		_draw_player_states(Vector2(TOUCH_VITALS_POS.x, _menu_toggle.position.y + _menu_toggle.size.y + 8.0), font)
+	else:
+		_draw_plate()
+		# Medidores circulares en PC (estilo PoE / panel de datos).
+		var life_center := _life_center()
+		var mana_center := _mana_center()
+		_draw_orb(life_center, player.life / player.max_life(), LIFE_COLOR, 0.0, "integridad")
+		var max_es := player.max_energy_shield()
+		if max_es > 0.0 and player.energy_shield > 0.0:
+			draw_arc(life_center, ORB_RADIUS + 13.0, -PI / 2.0, -PI / 2.0 + TAU * player.energy_shield / max_es,
+				64, ES_COLOR, 4.0, true)
+		if player.barrier > 0.0:
+			var frac := player.barrier / maxf(1.0, player.barrier_max)
+			draw_arc(life_center, ORB_RADIUS + 18.0, -PI / 2.0, -PI / 2.0 + TAU * frac, 64, Color("cfe8ff"), 3.0, true)
+			draw_string(font, life_center + Vector2(-80.0, -ORB_RADIUS - 24.0), "Barrera %d" % player.barrier, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 12, Color("cfe8ff"))
+		_draw_orb(mana_center, player.mana / maxf(1.0, player.unreserved_mana_max()), MANA_COLOR, player.mana_reserved, "memoria")
+		_draw_player_states(life_center, font)
+		var digits := PixelFont.font()
+		var life_text := "%d / %d" % [player.life, player.max_life()]
+		_pixel_string(digits, life_center + Vector2(-80.0, 8.0), life_text, TEXT_COLOR)
+		if max_es > 0.0:
+			_pixel_string(digits, life_center + Vector2(-80.0, 30.0), "+%d ES" % player.energy_shield, ES_COLOR.lightened(0.3))
+		var reserved_amount := player.unreserved_mana_max() * player.mana_reserved
+		_pixel_string(digits, mana_center + Vector2(-80.0, 8.0 if reserved_amount <= 0.0 else 0.0), "%d / %d" % [player.mana, player.max_mana()], TEXT_COLOR)
+		if reserved_amount > 0.0:
+			draw_string(font, mana_center + Vector2(-80.0, 16.0), "reservado %d de %d" % [reserved_amount, player.unreserved_mana_max()],
+				HORIZONTAL_ALIGNMENT_CENTER, 160.0, 11, Color("9ad0ff"))
+		var xp := _xp_rect()
+		if glow > 0.0:
+			for k in 4:
+				draw_rect(xp.grow(3.0 + k * 3.0), Color(1.0, 0.85, 0.35, Accessibility.flash(glow) * 0.22 * (1.0 - k / 4.0)), false, 3.0)
+		_round_rect(xp, UiStyle.BG, TRIM)
+		if progress > 0.0:
+			_round_rect(Rect2(xp.position, Vector2(maxf(xp.size.y, xp.size.x * progress), xp.size.y)), XP_COLOR)
+		var level_text := "Nivel %d" % character.level
+		draw_string(font, _menu_origin(), level_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, TEXT_COLOR)
+		var level_w := font.get_string_size(level_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		draw_string(UiStyle.mono_font(), _menu_origin() + Vector2(level_w + 6.0, 0), "%d %%" % floori(progress * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, XP_COLOR.lightened(0.25))
 	# «!» sobre los botones de menú con novedades.
 	var marked: Array[Control] = []
 	for k in _menu_buttons.size():
@@ -982,7 +987,7 @@ func _player_buffs() -> Array[Dictionary]:
 	return out
 
 
-func _draw_player_states(life_center: Vector2, font: Font) -> void:
+func _draw_player_states(anchor: Vector2, font: Font) -> void:
 	var debuffs := _player_states()
 	var buffs := _player_buffs()
 	_states_rect = Rect2()
@@ -990,8 +995,8 @@ func _draw_player_states(life_center: Vector2, font: Font) -> void:
 	if debuffs.is_empty() and buffs.is_empty() and charge_types.is_empty():
 		return
 	var side := 26.0
-	var x0 := 24.0
-	var y := life_center.y - ORB_RADIUS - 56.0 - (16.0 if player.barrier > 0.0 else 0.0)
+	var x0 := anchor.x if touch_layout else 24.0
+	var y := anchor.y if touch_layout else (anchor.y - ORB_RADIUS - 56.0 - (16.0 if player.barrier > 0.0 else 0.0))
 	var x := x0
 	for s in debuffs:
 		var r := Rect2(x, y, side, side)
@@ -1248,6 +1253,63 @@ func _draw_status_boxes(font: Font) -> void:
 		draw_string_outline(font, r.position + Vector2(-gap / 2.0, -4.0), label, HORIZONTAL_ALIGNMENT_CENTER, r.size.x + gap, 10, 4, Color.BLACK)
 		draw_string(font, r.position + Vector2(-gap / 2.0, -4.0), label, HORIZONTAL_ALIGNMENT_CENTER, r.size.x + gap, 10, color)
 		x += box + gap
+
+
+## Tarjeta compacta de vida/escudo/maná/XP arriba a la izquierda en modo táctil (Fase 1).
+## Libera las dos esquinas inferiores para el joystick izquierdo y el abanico de habilidades.
+func _draw_touch_vitals(font: Font, progress: float, glow: float) -> void:
+	var box := _touch_vitals_rect()
+	_round_rect(box, Color(PLATE, 0.92), TRIM, 10.0, 2)
+	var mono := UiStyle.mono_font()
+	var accent_col := Color(String(character.class_def.get("color", "2dd4bf")))
+	draw_rect(Rect2(box.position + Vector2(0, 6), Vector2(4, box.size.y - 12)), accent_col)
+	# Fila 1: Nivel + barra XP + porcentaje.
+	var lv := "Nv.%d" % character.level
+	draw_string(mono, box.position + Vector2(12, 18), lv, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TEXT_COLOR)
+	var xp := _xp_rect()
+	if glow > 0.0:
+		draw_rect(xp.grow(3.0), Color(1.0, 0.85, 0.35, Accessibility.flash(glow) * 0.45), false, 2.5)
+	_round_rect(xp, UiStyle.BG, TRIM.darkened(0.25), 3.0)
+	if progress > 0.0:
+		_round_rect(Rect2(xp.position, Vector2(maxf(xp.size.y, xp.size.x * progress), xp.size.y)), XP_COLOR, Color(0, 0, 0, 0), 3.0)
+	draw_string(mono, Vector2(xp.end.x + 6.0, box.position.y + 18.0), "%d%%" % floori(progress * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, XP_COLOR.lightened(0.2))
+	# Fila 2: Integridad (vida + escudo + barrera).
+	var life_r := Rect2(box.position.x + 12.0, box.position.y + 26.0, box.size.x - 22.0, 20.0)
+	var life_frac := clampf(player.life / player.max_life(), 0.0, 1.0)
+	_round_rect(life_r, UiStyle.BG, TRIM.darkened(0.2), 5.0)
+	if life_frac > 0.0:
+		_round_rect(Rect2(life_r.position, Vector2(maxf(8.0, life_r.size.x * life_frac), life_r.size.y)), LIFE_COLOR, Color(0, 0, 0, 0), 5.0)
+		draw_rect(Rect2(life_r.position + Vector2(2, 2), Vector2(maxf(0.0, life_r.size.x * life_frac - 4.0), 4.0)), Color(1, 1, 1, 0.2))
+	var max_es := player.max_energy_shield()
+	if max_es > 0.0 and player.energy_shield > 0.0:
+		var es_frac := clampf(player.energy_shield / max_es, 0.0, 1.0)
+		draw_rect(Rect2(life_r.position.x, life_r.position.y, life_r.size.x * es_frac, 4.0), ES_COLOR)
+	if player.barrier > 0.0:
+		var bar_frac := clampf(player.barrier / maxf(1.0, player.barrier_max), 0.0, 1.0)
+		draw_rect(Rect2(life_r.position.x, life_r.end.y - 3.0, life_r.size.x * bar_frac, 3.0), Color("cfe8ff"))
+	var life_txt := "%d / %d" % [player.life, player.max_life()]
+	if max_es > 0.0:
+		life_txt += "  +%d ES" % player.energy_shield
+	draw_string_outline(mono, life_r.position + Vector2(0, 15.0), life_txt, HORIZONTAL_ALIGNMENT_CENTER, life_r.size.x, 12, 3, Color.BLACK)
+	draw_string(mono, life_r.position + Vector2(0, 15.0), life_txt, HORIZONTAL_ALIGNMENT_CENTER, life_r.size.x, 12, TEXT_COLOR)
+	# Fila 3: Memoria (maná + segmento reservado).
+	var mana_r := Rect2(box.position.x + 12.0, box.position.y + 50.0, box.size.x - 22.0, 18.0)
+	var unres := maxf(1.0, player.unreserved_mana_max())
+	var mana_frac := clampf(player.mana / unres, 0.0, 1.0)
+	_round_rect(mana_r, UiStyle.BG, TRIM.darkened(0.2), 5.0)
+	if mana_frac > 0.0:
+		_round_rect(Rect2(mana_r.position, Vector2(maxf(8.0, mana_r.size.x * mana_frac), mana_r.size.y)), MANA_COLOR, Color(0, 0, 0, 0), 5.0)
+		draw_rect(Rect2(mana_r.position + Vector2(2, 2), Vector2(maxf(0.0, mana_r.size.x * mana_frac - 4.0), 3.0)), Color(1, 1, 1, 0.22))
+	if player.mana_reserved > 0.005:
+		var rw := mana_r.size.x * clampf(player.mana_reserved, 0.0, 1.0)
+		draw_rect(Rect2(mana_r.end.x - rw, mana_r.position.y + 1.0, rw, mana_r.size.y - 2.0), Color(0.14, 0.16, 0.26, 0.92))
+		var stripes := maxi(2, int(rw / 8.0))
+		for k in stripes:
+			var sx := mana_r.end.x - rw + k * 8.0
+			draw_line(Vector2(sx, mana_r.end.y - 2.0), Vector2(minf(mana_r.end.x, sx + 6.0), mana_r.position.y + 2.0), Color(0.6, 0.8, 1.0, 0.35), 1.5)
+	var mana_txt := "%d / %d" % [player.mana, player.max_mana()]
+	draw_string_outline(mono, mana_r.position + Vector2(0, 13.5), mana_txt, HORIZONTAL_ALIGNMENT_CENTER, mana_r.size.x, 11, 3, Color.BLACK)
+	draw_string(mono, mana_r.position + Vector2(0, 13.5), mana_txt, HORIZONTAL_ALIGNMENT_CENTER, mana_r.size.x, 11, TEXT_COLOR)
 
 
 func _draw_plate() -> void:

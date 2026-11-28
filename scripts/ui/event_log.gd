@@ -23,6 +23,9 @@ var _time := 0.0
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	custom_minimum_size.x = WIDTH
+	# En táctil arranca plegado para no tapar la esquina izquierda del combate.
+	if Touch.shown():
+		collapsed = true
 	add_theme_constant_override("separation", 2)
 	_header = UiStyle.button("", toggle, WIDTH)
 	_header.add_theme_font_size_override("font_size", 12)

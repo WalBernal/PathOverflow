@@ -349,12 +349,46 @@ func _slot_card(board: Motherboard, d: int, ram_sel: RamModule) -> Control:
 	var card := PanelContainer.new()
 	var style := UiStyle.inset_style(col.darkened(0.2))
 	style.bg_color = Color(col, 0.10)
-	style.content_margin_left = 6   # el margen del recuadro no deja caber 5 ranuras en una fila
+	style.content_margin_left = 6
 	style.content_margin_right = 6
 	if d == _sel_slot:
 		style.set_border_width_all(3)
 		style.border_color = UiStyle.ACCENT
 	card.add_theme_stylebox_override("panel", style)
+	var cell := _make_cell({"kind": "dimm", "board": _sel_board, "dimm": d})
+	cell.slot_color = col
+	cell.placeholder = gen
+	cell.dimm_socket = true
+	_mark_slot(cell, board, d, ram_sel)
+	_slot_cells.append(cell)
+	var name_text := ram.display_name() if ram else "Ranura libre"
+	var clean_name := name_text.trim_suffix(" (%s)" % gen)
+	if _big():
+		# En táctil: tarjetas horizontales de 2 columnas (~215 px), legibles sin partir palabras.
+		card.custom_minimum_size = Vector2(215.0, 74.0)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		card.add_child(row)
+		cell.custom_minimum_size = Vector2(54.0, 54.0)
+		cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(cell)
+		var text_col := VBoxContainer.new()
+		text_col.add_theme_constant_override("separation", 2)
+		text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(text_col)
+		text_col.add_child(UiStyle.label("%s · %d" % [gen, d + 1], 11, col.lightened(0.35)))
+		var name_label := UiStyle.label(clean_name, 12, UiStyle.TEXT if ram else UiStyle.MUTED)
+		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_label.custom_minimum_size.x = 136.0
+		text_col.add_child(name_label)
+		if ram:
+			var eff := UiStyle.label(SkillAdvice.short_effect(ram) if ram.supports(board.skill_def) else "No funciona con esta habilidad.", 11,
+				UiStyle.MUTED if ram.supports(board.skill_def) else BAD_COLOR)
+			eff.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			eff.custom_minimum_size.x = 136.0
+			eff.max_lines_visible = 2
+			text_col.add_child(eff)
+		return card
 	card.custom_minimum_size = Vector2(_slot_w(board), 0)
 	var col_box := VBoxContainer.new()
 	col_box.add_theme_constant_override("separation", 3)
@@ -362,18 +396,11 @@ func _slot_card(board: Motherboard, d: int, ram_sel: RamModule) -> Control:
 	var head := UiStyle.label("%s · %d" % [gen, d + 1], 11, col.lightened(0.35))
 	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col_box.add_child(head)
-	var cell := _make_cell({"kind": "dimm", "board": _sel_board, "dimm": d})
-	cell.slot_color = col
-	cell.placeholder = gen
-	cell.dimm_socket = true
 	var tile := minf(_tile(), _slot_w(board) - 34.0)   # con muchas ranuras, casillas más chicas
 	cell.custom_minimum_size = Vector2(tile, tile)
 	cell.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_mark_slot(cell, board, d, ram_sel)
-	_slot_cells.append(cell)
 	col_box.add_child(cell)
-	var name_text := ram.display_name() if ram else "libre"
-	var name_label := UiStyle.label(name_text.trim_suffix(" (%s)" % gen), 11, UiStyle.TEXT if ram else UiStyle.MUTED)
+	var name_label := UiStyle.label(clean_name if ram else "libre", 11, UiStyle.TEXT if ram else UiStyle.MUTED)
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.custom_minimum_size.x = card.custom_minimum_size.x - 12

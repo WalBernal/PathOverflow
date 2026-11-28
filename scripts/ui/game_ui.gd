@@ -279,19 +279,25 @@ func setup(player: Player, enemies: EnemyManager, character: CharacterData, loot
 		_waypoint_panel.visible = false
 		waypoint_selected.emit(zone_id))
 
-	_zone_banner = UiStyle.label("", 34, UiStyle.ACCENT)
+	_zone_banner = UiStyle.label("", 30, UiStyle.ACCENT)
 	_zone_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_zone_banner.add_theme_constant_override("outline_size", 8)
+	_zone_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_zone_banner.add_theme_constant_override("outline_size", 7)
 	_zone_banner.add_theme_color_override("font_outline_color", Color.BLACK)
 	_zone_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_zone_banner)
+	# Debajo de los modales (inventario, habilidades, árbol...) para no tapar nunca una ventana abierta.
+	_root.move_child(_zone_banner, hud.get_index() + 1)
 	_zone_banner.anchor_right = 1.0
-	_zone_banner.offset_top = 165.0
+	_zone_banner.offset_left = 260.0
+	_zone_banner.offset_right = -260.0
+	_zone_banner.offset_top = 86.0
 	_zone_banner.modulate.a = 0.0
 
 	event_log = EventLog.new()   # registro de sucesos, a la izquierda (T128)
 	event_log.position = Vector2(14, EVENT_LOG_Y)
 	_root.add_child(event_log)
+	_root.move_child(event_log, hud.get_index() + 1)
 
 	training_panel = TrainingPanel.new()   # muñeco de prácticas (T212): arriba al centro
 	training_panel.visible = false
@@ -535,8 +541,17 @@ func _process__body(_delta: float) -> void:
 			if node != null:
 				node.modulate.a = 1.0 - cine
 	hud.tutorial_point = tutorial.touch_point() if Touch.shown() and tutorial else ""   # T138
-	if event_log and tutorial:   # el registro de sucesos, debajo del tutorial si está a la vista (T147)
-		event_log.position.y = (tutorial.position.y + tutorial.size.y + 6.0) if tutorial.visible else EVENT_LOG_Y
+	if tutorial:
+		tutorial.position.y = 144.0 if Touch.shown() else 34.0
+	if event_log and tutorial:   # el registro de sucesos, debajo del tutorial o de los vitals en táctil
+		var base_y := 144.0 if Touch.shown() else EVENT_LOG_Y
+		event_log.position.y = (tutorial.position.y + tutorial.size.y + 6.0) if tutorial.visible else base_y
+	if _zone_banner:
+		var z_margin := minf(290.0, _root.size.x * 0.24) if Touch.shown() else 220.0
+		_zone_banner.offset_left = z_margin
+		_zone_banner.offset_right = -z_margin
+		_zone_banner.offset_top = 64.0 if Touch.shown() else 145.0
+		_zone_banner.add_theme_font_size_override("font_size", 24 if Touch.shown() else 32)
 	# Al girar el celular, la muesca cambia de lado sin cambiar el tamaño (T142). Antes se
 	# miraba cada medio segundo; ahora solo cada 3 s y solo si el cambio dura (si la zona
 	# segura bailaba entre dos valores, la interfaz entera saltaba: posible parpadeo).

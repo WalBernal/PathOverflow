@@ -9,9 +9,9 @@ extends Control
 ## llega al juego como un clic (ir, recoger, hablar). Cada dedo va por su lado.
 ## Se ve solo con pantalla táctil y si no se apagó en Pausa → Controles.
 
-## Zona donde puede empezar el joystick, en fracción de la pantalla (deja libres el
-## registro de arriba a la izquierda y el orbe de vida de abajo).
-const ZONE := Rect2(0.0, 0.22, 0.42, 0.56)
+## Zona donde puede empezar el joystick, en fracción de la pantalla (toda la mitad
+## inferior izquierda libre ahora que los vitals van arriba a la izquierda).
+const ZONE := Rect2(0.0, 0.24, 0.44, 0.76)
 const BASE_COLOR := Color(1.0, 1.0, 1.0, 0.10)
 const RING_COLOR := Color(1.0, 0.85, 0.45, 0.55)
 const KNOB_COLOR := Color(1.0, 0.85, 0.45, 0.75)
@@ -44,16 +44,13 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
-## Joystick fijo (T149): su base, justo encima del orbe de vida (que el HUD pone en
-## espejo en zurdo); sin HUD (el prólogo), abajo en la zona del joystick.
+## Joystick fijo (Fase 1): cómodamente en la esquina inferior izquierda (en espejo si zurdo),
+## libre de orbes.
 func fixed_base() -> Vector2:
-	if hud:
-		var life: Vector2 = hud.call("_life_center")
-		var p := hud.get_global_transform_with_canvas() * (life - Vector2(0.0, Hud.ORB_RADIUS + 16.0 + Touch.STICK_RADIUS))
-		return get_global_transform_with_canvas().affine_inverse() * p
 	var r := Rect2(ZONE.position * size, ZONE.size * size)
-	var x := r.position.x + FIXED_INSET
-	return Vector2(size.x - x if Touch.left_handed else x, r.end.y - Touch.STICK_RADIUS - 10.0)
+	var x := r.position.x + minf(FIXED_INSET, Touch.STICK_RADIUS + 46.0)
+	var y := size.y - Touch.STICK_RADIUS - 34.0
+	return Vector2(size.x - x if Touch.left_handed else x, y)
 
 
 ## ¿Empieza aquí el joystick? `p` en coordenadas de este control.
