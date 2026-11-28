@@ -149,14 +149,31 @@ func set_search(ids: Array) -> void:
 	queue_redraw()
 
 
-func _process(_delta: float) -> void:
+const ANIM_REDRAW_HZ := 20.0
+var _anim_redraw_in := 0.0
+
+
+func _process(delta: float) -> void:
 	var now := _now()
 	for k in _edge_glow.keys():
 		if now - float(_edge_glow[k]) > GLOW_TIME:
 			_edge_glow.erase(k)
 	_cluster_flashes = _cluster_flashes.filter(func(f: Dictionary) -> bool: return now - float(f["t0"]) <= CLUSTER_FLASH_TIME)
 	if is_visible_in_tree() and allocation != null:
-		queue_redraw()  # el flujo de luz de las líneas asignadas (T94), la búsqueda y los destellos están animados
+		# Fase 4: limita el redibujo pasivo a 20 Hz (ahorra ~66% de CPU/GPU en móvil).
+		_anim_redraw_in -= delta
+		if _anim_redraw_in <= 0.0 or not _edge_glow.is_empty() or not _cluster_flashes.is_empty():
+			_anim_redraw_in = 1.0 / ANIM_REDRAW_HZ
+			queue_redraw()
+
+
+## Zoom centrado en el centro de la vista (para los botones + / − en móvil, Fase 4).
+func zoom_by(factor: float) -> void:
+	var center := size * 0.5
+	var before := _to_tree(center)
+	zoom = clampf(zoom * factor, MIN_ZOOM, MAX_ZOOM)
+	offset = center - before * zoom
+	queue_redraw()
 
 
 ## Detrás del inicio de la clase (hacia el centro, donde no hay pasivas); para

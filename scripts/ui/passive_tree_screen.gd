@@ -39,20 +39,34 @@ var _clear_plan_button: Button
 var _undo_button: Button
 var _redo_button: Button
 var _plan_label: Label
+## Fase 4 (UI móvil): panel de stats colapsable, barra de plan plegable, botones de zoom,
+## ruta sugerida para novatos y tarjeta inferior (bottom sheet) al tocar un nodo.
+var _side_panel: PanelContainer
+var _plan_row: HBoxContainer
+var _hint_label: Label
+var _stats_toggle: Button
+var _plan_toggle: Button
+var _guide_button: Button
+var _zoom_box: HBoxContainer
+var _touch_sheet: PanelContainer
+var _touch_sheet_label: RichTextLabel
+var _touch_assign_btn: Button
+var _touch_refund_btn: Button
+var _touch_node_id := -1
 
 
 func _ready() -> void:
 	_build_ui()
 	# Al cerrar el árbol se acaba la visita: lo asignado ya cuesta quitarlo y no se puede deshacer.
 	visibility_changed.connect(func() -> void:
-		if visible and Touch.shown() and _close_button.text != "✕ Cerrar":
-			# Con el dedo (fallo visto en el celular): «Cerrar» grande y dorado, que se vea y se toque.
-			_close_button.text = "✕ Cerrar"
-			_close_button.custom_minimum_size = Vector2(130, 44)
-			TouchPointer.gold(_close_button)
+		if visible:
+			_apply_touch_mode()
 		if not visible and _plan:
 			_plan.clear_history()
 			_session_nodes.clear()
+			_touch_node_id = -1
+			if _touch_sheet:
+				_touch_sheet.visible = false
 			if _character.flags.has("free_respec") and _character.passives.spent_points() > 0:
 				_character.flags.erase("free_respec"))   # se acabó la reasignación gratis
 	for control in _standalone_controls:
@@ -64,8 +78,34 @@ func _ready() -> void:
 		_select_class(0)
 
 
+func _apply_touch_mode() -> void:
+	var touch := Touch.shown()
+	if touch and _close_button.text != "✕ Cerrar":
+		_close_button.text = "✕ Cerrar"
+		_close_button.custom_minimum_size = Vector2(124, 44)
+		TouchPointer.gold(_close_button)
+	if _side_panel:
+		_side_panel.visible = not touch
+	if _plan_row:
+		_plan_row.visible = not touch
+	if _stats_toggle:
+		_stats_toggle.visible = touch
+	if _plan_toggle:
+		_plan_toggle.visible = touch
+	if _zoom_box:
+		_zoom_box.visible = touch
+	if _hint_label:
+		_hint_label.text = "Toca un nodo para verlo  ·  Arrastra: mover  ·  + / − o dos dedos: zoom  ·  ★ Ruta sugerida para guiarte" if touch else \
+			"Click izq.: asignar  ·  Click der.: quitar (cuesta tokens)  ·  Arrastrar: mover  ·  Rueda: zoom  ·  Enter: siguiente resultado"
+	if touch and _tooltip:
+		_tooltip.visible = false
+
+
 func _process(_delta: float) -> void:
 	if _tooltip.visible:
+		if Touch.shown():
+			_tooltip.visible = false
+			return
 		var pos := get_local_mouse_position() + Vector2(20, 20)
 		pos.x = minf(pos.x, size.x - _tooltip.size.x - 8.0)
 		pos.y = minf(pos.y, size.y - _tooltip.size.y - 8.0)
@@ -93,10 +133,11 @@ func _build_ui() -> void:
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 12)
 	rows.add_child(bar)
-	# Segunda fila: planificador (T83).
-	var plan_row := HBoxContainer.new()
-	plan_row.add_theme_constant_override("separation", 8)
-	rows.add_child(plan_row)
+	# Segunda fila: planificador (T83); plegable en móvil (Fase 4).
+	_plan_row = HBoxContainer.new()
+	_plan_row.add_theme_constant_override("separation", 8)
+	rows.add_child(_plan_row)
+	var plan_row := _plan_row
 	_plan_button = Button.new()
 	_plan_button.text = "Modo plan"
 	_plan_button.toggle_mode = true
@@ -162,6 +203,30 @@ func _build_ui() -> void:
 	_points_label = _make_label("")
 	bar.add_child(_points_label)
 
+	_guide_button = Button.new()
+	_guide_button.text = "★ Ruta sugerida"
+	_guide_button.tooltip_text = "Marca un camino recomendado hacia los notables clave de tu clase (ideal para empezar)."
+	_guide_button.pressed.connect(plan_suggested_route)
+	bar.add_child(_guide_button)
+
+	_stats_toggle = Button.new()
+	_stats_toggle.text = "Stats"
+	_stats_toggle.visible = false
+	_stats_toggle.custom_minimum_size = Vector2(78, 40)
+	_stats_toggle.pressed.connect(func() -> void:
+		if _side_panel:
+			_side_panel.visible = not _side_panel.visible)
+	bar.add_child(_stats_toggle)
+
+	_plan_toggle = Button.new()
+	_plan_toggle.text = "⋯ Plan"
+	_plan_toggle.visible = false
+	_plan_toggle.custom_minimum_size = Vector2(82, 40)
+	_plan_toggle.pressed.connect(func() -> void:
+		if _plan_row:
+			_plan_row.visible = not _plan_row.visible)
+	bar.add_child(_plan_toggle)
+
 	var reset := Button.new()
 	reset.text = "Reiniciar árbol"
 	reset.pressed.connect(reset_tree)
@@ -169,7 +234,7 @@ func _build_ui() -> void:
 
 	_search_edit = LineEdit.new()
 	_search_edit.placeholder_text = "Buscar: vida, fuego, crítico..."
-	_search_edit.custom_minimum_size.x = 240
+	_search_edit.custom_minimum_size.x = 220
 	_search_edit.clear_button_enabled = true
 	_search_edit.text_changed.connect(_on_search_changed)
 	_search_edit.text_submitted.connect(func(_t: String) -> void: _focus_next_match())
@@ -182,13 +247,14 @@ func _build_ui() -> void:
 	_status_label.add_theme_color_override("font_color", Color("e06c6c"))
 	bar.add_child(_status_label)
 
-	var hint := _make_label("Click izq.: asignar  ·  Click der.: quitar (cuesta tokens)  ·  Arrastrar: mover  ·  Rueda: zoom  ·  Enter: siguiente resultado")
-	add_child(hint)
-	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	hint.position += Vector2(12, -12)
-	hint.add_theme_color_override("font_color", UiStyle.MUTED)
+	_hint_label = _make_label("Click izq.: asignar  ·  Click der.: quitar (cuesta tokens)  ·  Arrastrar: mover  ·  Rueda: zoom  ·  Enter: siguiente resultado")
+	add_child(_hint_label)
+	_hint_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_hint_label.position += Vector2(12, -12)
+	_hint_label.add_theme_color_override("font_color", UiStyle.MUTED)
 
-	var side := PanelContainer.new()
+	_side_panel = PanelContainer.new()
+	var side := _side_panel
 	add_child(side)
 	side.anchor_left = 1.0
 	side.anchor_right = 1.0
@@ -206,6 +272,82 @@ func _build_ui() -> void:
 	_stats_label.fit_content = true
 	_stats_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_stats_label)
+
+	# Controles rápidos de zoom y centrado para un pulgar en móvil (Fase 4).
+	_zoom_box = HBoxContainer.new()
+	_zoom_box.add_theme_constant_override("separation", 6)
+	_zoom_box.visible = false
+	add_child(_zoom_box)
+	_zoom_box.anchor_left = 1.0
+	_zoom_box.anchor_right = 1.0
+	_zoom_box.anchor_top = 1.0
+	_zoom_box.anchor_bottom = 1.0
+	_zoom_box.offset_left = -210.0
+	_zoom_box.offset_right = -14.0
+	_zoom_box.offset_top = -60.0
+	_zoom_box.offset_bottom = -14.0
+	for spec in [["−", func() -> void: _view.zoom_by(0.8)], ["+", func() -> void: _view.zoom_by(1.25)], ["◎", func() -> void:
+		if _character:
+			_view.center_on(GameData.passive_tree.get_node_data(_character.passives.start_node_id).position)]]:
+		var zb := Button.new()
+		zb.text = spec[0]
+		zb.custom_minimum_size = Vector2(58, 44)
+		zb.pressed.connect(spec[1])
+		_zoom_box.add_child(zb)
+
+	# Tarjeta inferior fija (bottom sheet) para asignar/quitar nodos en táctil (Fase 4).
+	_touch_sheet = PanelContainer.new()
+	_touch_sheet.visible = false
+	_touch_sheet.add_theme_stylebox_override("panel", _make_panel_style())
+	add_child(_touch_sheet)
+	_touch_sheet.anchor_left = 0.0
+	_touch_sheet.anchor_right = 1.0
+	_touch_sheet.anchor_top = 1.0
+	_touch_sheet.anchor_bottom = 1.0
+	_touch_sheet.offset_left = 14.0
+	_touch_sheet.offset_right = -224.0
+	_touch_sheet.offset_top = -188.0
+	_touch_sheet.offset_bottom = -14.0
+	var sheet_box := HBoxContainer.new()
+	sheet_box.add_theme_constant_override("separation", 12)
+	_touch_sheet.add_child(sheet_box)
+	var sheet_scroll := ScrollContainer.new()
+	sheet_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sheet_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sheet_box.add_child(sheet_scroll)
+	_touch_sheet_label = RichTextLabel.new()
+	_touch_sheet_label.bbcode_enabled = true
+	_touch_sheet_label.fit_content = true
+	_touch_sheet_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sheet_scroll.add_child(_touch_sheet_label)
+	var sheet_btns := VBoxContainer.new()
+	sheet_btns.add_theme_constant_override("separation", 6)
+	sheet_btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	sheet_box.add_child(sheet_btns)
+	_touch_assign_btn = Button.new()
+	_touch_assign_btn.text = "Asignar"
+	_touch_assign_btn.custom_minimum_size = Vector2(150, 44)
+	TouchPointer.gold(_touch_assign_btn)
+	_touch_assign_btn.pressed.connect(func() -> void:
+		if _touch_node_id != -1:
+			_on_node_clicked(_touch_node_id, MOUSE_BUTTON_LEFT)
+			_update_touch_sheet(_touch_node_id))
+	sheet_btns.add_child(_touch_assign_btn)
+	_touch_refund_btn = Button.new()
+	_touch_refund_btn.text = "Quitar"
+	_touch_refund_btn.custom_minimum_size = Vector2(150, 42)
+	_touch_refund_btn.pressed.connect(func() -> void:
+		if _touch_node_id != -1:
+			_on_node_clicked(_touch_node_id, MOUSE_BUTTON_RIGHT)
+			_update_touch_sheet(_touch_node_id))
+	sheet_btns.add_child(_touch_refund_btn)
+	var sheet_close := Button.new()
+	sheet_close.text = "Ocultar"
+	sheet_close.custom_minimum_size = Vector2(150, 38)
+	sheet_close.pressed.connect(func() -> void:
+		_touch_node_id = -1
+		_touch_sheet.visible = false)
+	sheet_btns.add_child(sheet_close)
 
 	_tooltip = PanelContainer.new()
 	_tooltip.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -502,9 +644,70 @@ func _on_node_hovered(id: int) -> void:
 	if id == -1:
 		_tooltip.hide()
 		return
+	if Touch.shown():
+		_tooltip.hide()
+		_update_touch_sheet(id)
+		return
 	_tooltip_label.text = _build_tooltip(GameData.passive_tree.get_node_data(id))
 	_tooltip.reset_size()
 	_tooltip.show()
+
+
+## Actualiza la tarjeta inferior táctil (Fase 4) con los datos del nodo tocado.
+func _update_touch_sheet(id: int) -> void:
+	if _touch_sheet == null or _character == null or id == -1:
+		return
+	_touch_node_id = id
+	var alloc := _character.passives
+	var node := alloc.tree.get_node_data(id)
+	_touch_sheet_label.text = _build_tooltip(node)
+	var on := alloc.is_allocated(id)
+	var path := alloc.find_path(id) if not on else []
+	_touch_assign_btn.visible = not on and path.size() > 0
+	if _touch_assign_btn.visible:
+		var enough := path.size() <= _character.passive_points_available()
+		_touch_assign_btn.text = "Asignar (%d pt%s)" % [path.size(), "" if path.size() == 1 else "s"]
+		_touch_assign_btn.disabled = not enough
+	_touch_refund_btn.visible = on and alloc.can_refund(id)
+	if on and (node.is_mastery() or alloc.tree.is_socket(id)):
+		_touch_assign_btn.visible = true
+		_touch_assign_btn.disabled = false
+		_touch_assign_btn.text = "Elegir maestría" if node.is_mastery() else "Chip de expansión"
+	_touch_sheet.visible = true
+
+
+## ★ Ruta sugerida (Fase 4): traza automáticamente un plan guiado hacia los 3 notables
+## más cercanos al inicio de tu clase (ideal para estudiantes que abren el árbol por primera vez).
+func plan_suggested_route() -> int:
+	if _character == null or _plan == null:
+		return 0
+	var alloc := _character.passives
+	var tree := alloc.tree
+	var start_pos := tree.get_node_data(alloc.start_node_id).position
+	var candidates: Array = []
+	for id in tree.nodes:
+		var n: PassiveNode = tree.nodes[id]
+		if (n.kind == PassiveNode.Kind.NOTABLE or n.kind == PassiveNode.Kind.KEYSTONE) and not alloc.is_allocated(n.id):
+			candidates.append({"id": n.id, "dist": n.position.distance_squared_to(start_pos), "pos": n.position, "title": n.title})
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist"]) < float(b["dist"]))
+	_plan.clear_plan()
+	var added := 0
+	var first_pos := start_pos
+	for k in mini(3, candidates.size()):
+		var n_added := _plan.plan_path(int(candidates[k]["id"]))
+		if n_added > 0:
+			if added == 0:
+				first_pos = candidates[k]["pos"]
+			added += n_added
+	if added > 0:
+		_view.center_on(first_pos)
+		_flash("★ Ruta sugerida marcada en cian (%d nodos). Toca «Aplicar plan» o sigue los nodos." % added)
+		if _plan_row and Touch.shown():
+			_plan_row.visible = true
+	else:
+		_flash("Ya tienes asignados los notables cercanos.")
+	_refresh()
+	return added
 
 
 func _flash(message: String) -> void:
