@@ -338,6 +338,10 @@ var _cache_hit := {}
 ## Golpes de este fotograma para los números de daño (T97): [pos, daño, crítico, id].
 ## Los consume DamageNumbers; sin él, se quedan en 200 y no crecen más.
 var number_events: Array = []
+## Avisos de combos elementales y de estados (Bloque 1: Rotura, Sobrecarga, Choque térmico, Superconductor).
+## Cada entrada: [pos, text, color]; los lee y limpia DamageNumbers.
+var callout_events: Array = []
+var _last_callout_at := {}   # texto -> reloj, para no saturar con multitudes
 
 var ids := PackedInt32Array()
 var positions := PackedVector2Array()
@@ -1478,6 +1482,16 @@ func hit_index(i: int, min_damage: float, max_damage: float, crit_chance: float,
 
 
 ## Para la telemetría: el daño suma al total y mantiene «en combate» 2 s más.
+func _emit_callout(pos: Vector2, text: String, color: Color) -> void:
+	if callout_events.size() >= 24:
+		return
+	var last := float(_last_callout_at.get(text, -9.0))
+	if _clock - last < 0.28:
+		return
+	_last_callout_at[text] = _clock
+	callout_events.append([pos, text, color])
+
+
 func _count_damage(amount: float) -> void:
 	damage_total += amount
 	_hurt_recently = 2.0
@@ -1548,21 +1562,25 @@ func _damage(i: int, min_damage: float, max_damage: float, crit_chance: float, c
 		freeze_time[i] = 0.0
 		_flashes_fx.append({"type": "circle", "pos": positions[i], "radius": radii[i] * 2.0, "time": 0.0, "color": Color("bfe8ff")})
 		_state_sfx("shatter")
+		_emit_callout(positions[i], "¡ROTURA!", Color("bfe8ff"))
 	elif burn_time[i] > 0.0 and dmg_type == "cold":
 		# Choque térmico: el frío sobre un enemigo en llamas hace un 40 % más y apaga la quemadura.
 		damage *= 1.0 + 0.4 * power
 		burn_time[i] = 0.0
 		_flashes_fx.append({"type": "circle", "pos": positions[i], "radius": radii[i] * 1.8, "time": 0.0, "color": Color("c8e8ff")})
 		_state_sfx("chill")
+		_emit_callout(positions[i], "¡CHOQUE TÉRMICO!", Color("ff9e64"))
 	elif shock_time[i] > 0.0 and dmg_type == "fire":
 		# Sobrecarga: el fuego sobre un enemigo electrocutado hace saltar una explosión y gasta la descarga.
 		_booms.append({"pos": positions[i], "damage": damage * 0.5 * power, "radius": 85.0})
 		shock_time[i] = 0.0
+		_emit_callout(positions[i], "¡SOBRECARGA!", Color("ffd84a"))
 	elif chill_time[i] > 0.0 and dmg_type == "lightning":
 		# Superconductor: el rayo sobre un enemigo helado salta en arcos a 2 enemigos
 		# cercanos (40 % del golpe) y gasta el frío.
 		_arcs.append({"from": i, "id": ids[i], "damage": damage * SUPERCONDUCTOR_DAMAGE * power})
 		chill_time[i] = 0.0
+		_emit_callout(positions[i], "¡SUPERCONDUCTOR!", Color("7fe8ff"))
 	var traits_i: Dictionary = traits[i]
 	if traits_i.has("shield") and float(traits_i["shield"]) > 0.0:
 		var absorbed := minf(float(traits_i["shield"]), damage)

@@ -5,6 +5,7 @@ shader_type canvas_item;
 uniform vec4 tint = vec4(0.0);
 
 void fragment() {
-	vec4 c = texture(TEXTURE, UV);
+	// COLOR ya incluye texture(TEXTURE, UV) * color del vértice (mantiene sombras y estelas tintadas).
+	vec4 c = COLOR;
 	COLOR = vec4(mix(c.rgb, tint.rgb, tint.a), c.a);
 }

@@ -91,6 +91,7 @@ var _move_held := false
 var _since_kill := 99.0
 var _since_damage := 99.0
 var _hurt_time := 0.0
+var _shield_flash := 0.0
 var _facing := Vector2.RIGHT
 var _walk_phase := -1.0
 ## Pisadas del cosmético de pasos (Achievements): {pos (global), t}.
@@ -738,6 +739,11 @@ func _physics_process__body(delta: float) -> void:
 		if int(before / PI) != int(_walk_phase / PI):
 			if not puppet:
 				SoundMap.play_step()   # cada pisada, según el suelo (T77)
+			if moved > BASE_MOVE_SPEED * RUN_SPEED_FACTOR and _dust.size() < 24:
+				# Polvo ligero al correr rápido (Bloque 1).
+				_dust.append({"pos": global_position + Vector2(Sim.fx.randf_range(-4, 4), RADIUS * 0.65),
+					"vel": -velocity.normalized() * Sim.fx.randf_range(16.0, 34.0) + Vector2(0, -8.0),
+					"t": DUST_TIME * 0.55, "r": Sim.fx.randf_range(2.2, 3.6)})
 			if character and Achievements.equipped(character, "steps") != "":
 				_step_marks.append({"pos": global_position + Vector2(Sim.fx.randf_range(-5.0, 5.0), RADIUS * 0.6), "t": STEP_MARK_TIME})   # una pisada
 	else:
@@ -796,6 +802,7 @@ func _process__body(delta: float) -> void:
 	_update_crowd_mark(delta)
 	_ensure_sprite()
 	_hurt_time = maxf(0.0, _hurt_time - delta)
+	_shield_flash = maxf(0.0, _shield_flash - delta)
 	_tick_anim(delta)
 	_stash_label = maxf(0.0, _stash_label - delta)
 	for g in _ghosts:
@@ -876,12 +883,17 @@ func _tick_dots(delta: float) -> void:
 		return
 	_since_damage = 0.0
 	var amount := total
+	var shielded := 0.0
 	if barrier > 0.0:
 		var blocked := minf(barrier, amount)
 		barrier -= blocked
 		amount -= blocked
+		shielded += blocked
 	var absorbed := minf(energy_shield, amount)
 	energy_shield -= absorbed
+	shielded += absorbed
+	if shielded > 0.0:
+		_shield_flash = 0.28
 	life -= _mana_takes(amount - absorbed)
 	if life <= 0.0 and not _safe_mode_saves():
 		life = 0.0
@@ -922,12 +934,17 @@ func take_damage(amount: float) -> void:
 		enemies.attacker = self
 		enemies.hit_in_radius(global_position, 110.0, thorns, thorns * 1.3, 0.0, 100.0)
 		enemies.attacker = was
+	var shielded := 0.0
 	if barrier > 0.0:
 		var blocked := minf(barrier, amount)
 		barrier -= blocked
 		amount -= blocked
+		shielded += blocked
 	var absorbed := minf(energy_shield, amount)
 	energy_shield -= absorbed
+	shielded += absorbed
+	if shielded > 0.0:
+		_shield_flash = 0.28
 	life -= _mana_takes(amount - absorbed)
 	if life <= 0.0 and not _safe_mode_saves():
 		life = 0.0
@@ -992,13 +1009,34 @@ func _safe_mode_saves() -> bool:
 
 
 func _draw__body() -> void:
-	# Figura provisional con la apariencia elegida en el creador, hasta tener sprites.
-	# Esquiva: siluetas translúcidas por donde pasó y el "git stash" encima.
+	# Esquiva: siluetas translúcidas con estela de velocidad (Bloque 1).
 	for g in _ghosts:
 		var gp: Vector2 = to_local(g["pos"])
-		var ga: float = g["t"] / 0.25 * 0.4
-		draw_rect(Rect2(gp + Vector2(-8.0, -30.0), Vector2(16.0, 30.0)), Color(0.55, 0.85, 1.0, ga))
-		draw_circle(gp + Vector2(0.0, -38.0), 8.0, Color(0.55, 0.85, 1.0, ga))
+		var frac: float = clampf(float(g["t"]) / 0.25, 0.0, 1.0)
+		var ga: float = frac * 0.45
+		var col := Color(0.35, 0.88, 1.0, ga)
+		if _sprite != null and not _sprite._parts.is_empty():
+			var dparts: Dictionary = _sprite._parts[_sprite._dir]
+			var s := HeroSprite.HERO_SCALE
+			var cell := Vector2(StudentHero.CELL)
+			var feet := Vector2(StudentHero.FEET)
+			var sx := -s if _sprite._flip else s
+			draw_set_transform(gp + Vector2(0.0, RADIUS * 0.6), 0.0, Vector2(sx, s))
+			for part_key in ["torso", "head"]:
+				var ptex: Texture2D = dparts.get(part_key, null)
+				if ptex != null:
+					draw_texture_rect(ptex, Rect2(-feet, cell), false, col)
+			draw_set_transform(Vector2.ZERO)
+		else:
+			draw_rect(Rect2(gp + Vector2(-8.0, -30.0), Vector2(16.0, 30.0)), col)
+			draw_circle(gp + Vector2(0.0, -38.0), 8.0, col)
+		draw_line(gp + Vector2(0, -18), gp - _dodge_dir * 16.0 + Vector2(0, -18), Color(0.55, 0.92, 1.0, ga * 0.7), 2.5, true)
+	# Destello de absorción de Escudo de energía / Barrera (Bloque 1).
+	if _shield_flash > 0.0 and is_alive():
+		var sf := _shield_flash / 0.28
+		var r := 24.0 + (1.0 - sf) * 14.0
+		draw_arc(Vector2(0.0, -18.0), r, 0.0, TAU, 28, Color(0.65, 0.90, 1.0, 0.75 * Accessibility.flash(sf)), 3.0, true)
+		draw_circle(Vector2(0.0, -18.0), r * 0.85, Color(0.45, 0.82, 1.0, 0.14 * Accessibility.flash(sf)))
 	# (T285) Entre la multitud: un aro claro a sus pies y una flecha sobre la cabeza, para no perderse.
 	if _crowd_mark > 0.02 and is_alive():
 		var mark_t := Time.get_ticks_msec() / 1000.0

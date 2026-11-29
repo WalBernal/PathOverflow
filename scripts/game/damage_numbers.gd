@@ -23,6 +23,10 @@ static var enabled := mode != "no"
 
 var enemies: EnemyManager
 var _numbers: Array[Dictionary] = []
+## Callouts de combos elementales/estados (Bloque 1: ¡SOBRECARGA!, ¡ROTURA!, etc.).
+var _callouts: Array[Dictionary] = []
+const CALLOUT_LIFETIME := 1.05
+const MAX_CALLOUTS := 18
 var _time := 0.0
 
 
@@ -103,9 +107,20 @@ func _process__body(delta: float) -> void:
 					continue
 				merge(_numbers, e[3], e[0], e[1], e[2], _time, window, e.size() > 5 and bool(e[5]))
 		enemies.number_events.clear()
+	if enemies != null and not enemies.callout_events.is_empty():
+		for c in enemies.callout_events:
+			add_callout(_callouts, c[0], String(c[1]), c[2], _time)
+		enemies.callout_events.clear()
 	_numbers = _numbers.filter(func(n: Dictionary) -> bool: return _time - float(n["t0"]) <= LIFETIME)
-	if not _numbers.is_empty() or visible:
+	_callouts = _callouts.filter(func(c: Dictionary) -> bool: return _time - float(c["t0"]) <= CALLOUT_LIFETIME)
+	if not _numbers.is_empty() or not _callouts.is_empty() or visible:
 		queue_redraw()
+
+
+static func add_callout(list: Array, pos: Vector2, text: String, color: Color, now: float) -> void:
+	list.append({"pos": pos, "text": text, "color": color, "t0": now})
+	if list.size() > MAX_CALLOUTS:
+		list.remove_at(0)
 
 
 ## Todas las cifras se dibujan con la letra a este tamaño y se escalan con la transformación
@@ -135,6 +150,18 @@ func _draw__body() -> void:
 		draw_set_transform(p, 0.0, Vector2(k, k))
 		draw_string_outline(font, Vector2(-w / 2.0, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, base, BASE_OUTLINE, Color(0, 0, 0, color.a * 0.9))
 		draw_string(font, Vector2(-w / 2.0, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, base, color)
+	for c in _callouts:
+		var age := _time - float(c["t0"])
+		var pop := 1.0 if still else (1.0 + 0.35 * pow(clampf(1.0 - age / 0.18, 0.0, 1.0), 2.0))
+		var k := 16.0 * pop * touch / BASE_SIZE
+		var p: Vector2 = c["pos"] + Vector2(0.0, -54.0 - age * (24.0 if still else 42.0))
+		var col: Color = c["color"]
+		col.a = clampf((CALLOUT_LIFETIME - age) / 0.32, 0.0, 1.0)
+		var text: String = c["text"]
+		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, base).x
+		draw_set_transform(p, 0.0, Vector2(k, k))
+		draw_string_outline(font, Vector2(-w / 2.0, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, base, BASE_OUTLINE + 2, Color(0, 0, 0, col.a * 0.95))
+		draw_string(font, Vector2(-w / 2.0, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, base, col)
 	draw_set_transform(Vector2.ZERO)
 
 # --- Medida de rendimiento (Prof, T278): envoltorios de las funciones de arriba ---

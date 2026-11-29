@@ -801,6 +801,7 @@ func _update_target(delta: float) -> void:
 func _draw__body() -> void:
 	if player == null:
 		return
+	_draw_low_life_vignette()
 	var font := get_theme_default_font()
 	var progress := float(character.experience) / float(character.experience_to_next())
 	if character.level != _seen_level:
@@ -1290,8 +1291,8 @@ func _draw_touch_vitals(font: Font, progress: float, glow: float) -> void:
 	var life_txt := "%d / %d" % [player.life, player.max_life()]
 	if max_es > 0.0:
 		life_txt += "  +%d ES" % player.energy_shield
-	draw_string_outline(mono, life_r.position + Vector2(0, 15.0), life_txt, HORIZONTAL_ALIGNMENT_CENTER, life_r.size.x, 12, 3, Color.BLACK)
-	draw_string(mono, life_r.position + Vector2(0, 15.0), life_txt, HORIZONTAL_ALIGNMENT_CENTER, life_r.size.x, 12, TEXT_COLOR)
+	draw_string_outline(mono, life_r.position + Vector2(0, 15.0), life_txt, HORIZONTAL_ALIGNMENT_CENTER, life_r.size.x, 13, 2, Color(0, 0, 0, 0.85))
+	draw_string(mono, life_r.position + Vector2(0, 15.0), life_txt, HORIZONTAL_ALIGNMENT_CENTER, life_r.size.x, 13, Color.WHITE)
 	# Fila 3: Memoria (maná + segmento reservado).
 	var mana_r := Rect2(box.position.x + 12.0, box.position.y + 50.0, box.size.x - 22.0, 18.0)
 	var unres := maxf(1.0, player.unreserved_mana_max())
@@ -1308,8 +1309,31 @@ func _draw_touch_vitals(font: Font, progress: float, glow: float) -> void:
 			var sx := mana_r.end.x - rw + k * 8.0
 			draw_line(Vector2(sx, mana_r.end.y - 2.0), Vector2(minf(mana_r.end.x, sx + 6.0), mana_r.position.y + 2.0), Color(0.6, 0.8, 1.0, 0.35), 1.5)
 	var mana_txt := "%d / %d" % [player.mana, player.max_mana()]
-	draw_string_outline(mono, mana_r.position + Vector2(0, 13.5), mana_txt, HORIZONTAL_ALIGNMENT_CENTER, mana_r.size.x, 11, 3, Color.BLACK)
-	draw_string(mono, mana_r.position + Vector2(0, 13.5), mana_txt, HORIZONTAL_ALIGNMENT_CENTER, mana_r.size.x, 11, TEXT_COLOR)
+	draw_string_outline(mono, mana_r.position + Vector2(0, 14.0), mana_txt, HORIZONTAL_ALIGNMENT_CENTER, mana_r.size.x, 12, 2, Color(0, 0, 0, 0.85))
+	draw_string(mono, mana_r.position + Vector2(0, 14.0), mana_txt, HORIZONTAL_ALIGNMENT_CENTER, mana_r.size.x, 12, Color.WHITE)
+
+
+## Viñeta roja suave en los bordes de la pantalla cuando la vida baja del 25 % (Bloque 1).
+func _draw_low_life_vignette() -> void:
+	if player == null or not player.is_alive():
+		return
+	var frac := player.life / maxf(1.0, player.max_life())
+	if frac >= 0.25:
+		return
+	var severity := clampf((0.25 - frac) / 0.25, 0.0, 1.0)
+	var pulse := 0.72 + 0.28 * sin(Time.get_ticks_msec() / 220.0) if Accessibility.can_blink() else 0.85
+	var alpha := Accessibility.flash(0.32 * severity * pulse)
+	if alpha <= 0.005:
+		return
+	var edge := 42.0 + 26.0 * severity
+	for k in 3:
+		var t := edge * (1.0 - float(k) / 3.0)
+		var a := alpha * (0.42 if k == 2 else (0.28 if k == 1 else 0.16))
+		var col := Color(0.85, 0.12, 0.16, a)
+		draw_rect(Rect2(0.0, 0.0, size.x, t), col)
+		draw_rect(Rect2(0.0, size.y - t, size.x, t), col)
+		draw_rect(Rect2(0.0, t, t, size.y - t * 2.0), col)
+		draw_rect(Rect2(size.x - t, t, t, size.y - t * 2.0), col)
 
 
 func _draw_plate() -> void:
