@@ -205,8 +205,8 @@ func _build_ui() -> void:
 
 	_guide_button = Button.new()
 	_guide_button.text = "★ Ruta sugerida"
-	_guide_button.tooltip_text = "Marca un camino recomendado hacia los notables clave de tu clase (ideal para empezar)."
-	_guide_button.pressed.connect(plan_suggested_route)
+	_guide_button.tooltip_text = "Elige entre 2 rutas recomendadas por ascendencia para tu clase."
+	_guide_button.pressed.connect(_open_route_picker)
 	bar.add_child(_guide_button)
 
 	_stats_toggle = Button.new()
@@ -676,20 +676,49 @@ func _update_touch_sheet(id: int) -> void:
 	_touch_sheet.visible = true
 
 
-## ★ Ruta sugerida (Fase 4): traza automáticamente un plan guiado hacia los 3 notables
-## más cercanos al inicio de tu clase (ideal para estudiantes que abren el árbol por primera vez).
-func plan_suggested_route() -> int:
+## Muestra las 2 rutas sugeridas de la clase (una por ascendencia) para elegir con un toque.
+func _open_route_picker() -> void:
+	if _character == null:
+		return
+	var routes := PassivePlan.routes_for_class(String(_character.class_def.get("id", "")))
+	var menu := PopupMenu.new()
+	menu.theme = UiStyle.make_theme()
+	for k in routes.size():
+		menu.add_item("★ %s" % String(routes[k]["name"]), k)
+	add_child(menu)
+	menu.id_pressed.connect(func(k: int) -> void: plan_suggested_route(k))
+	menu.popup_hide.connect(menu.queue_free)
+	var pos := _guide_button.get_screen_position() + Vector2(0, _guide_button.size.y + 4.0)
+	menu.position = Vector2i(pos)
+	menu.popup()
+
+
+## ★ Ruta sugerida (Fase 4 + Bloque 3): traza automáticamente un plan guiado hacia los
+## 3 notables afines a la ascendencia elegida + la piedra angular más cercana.
+func plan_suggested_route(route_index := 0) -> int:
 	if _character == null or _plan == null:
 		return 0
 	var alloc := _character.passives
 	var tree := alloc.tree
 	var start_pos := tree.get_node_data(alloc.start_node_id).position
+	var routes := PassivePlan.routes_for_class(String(_character.class_def.get("id", "")))
+	var route: Dictionary = routes[clampi(route_index, 0, routes.size() - 1)]
+	var wanted: Array = route.get("themes", [])
 	var candidates: Array = []
+	var keystones: Array = []
 	for id in tree.nodes:
 		var n: PassiveNode = tree.nodes[id]
-		if (n.kind == PassiveNode.Kind.NOTABLE or n.kind == PassiveNode.Kind.KEYSTONE) and not alloc.is_allocated(n.id):
-			candidates.append({"id": n.id, "dist": n.position.distance_squared_to(start_pos), "pos": n.position, "title": n.title})
-	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist"]) < float(b["dist"]))
+		if alloc.is_allocated(n.id):
+			continue
+		var dist := n.position.distance_squared_to(start_pos)
+		if n.kind == PassiveNode.Kind.NOTABLE:
+			# Prioriza las temáticas de la ascendencia elegida; si no hay afines cerca, cae a distancia pura.
+			var score := dist * (0.25 if (not wanted.is_empty() and wanted.has(n.theme)) else 1.0)
+			candidates.append({"id": n.id, "score": score, "pos": n.position})
+		elif n.kind == PassiveNode.Kind.KEYSTONE:
+			keystones.append({"id": n.id, "score": dist, "pos": n.position})
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["score"]) < float(b["score"]))
+	keystones.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["score"]) < float(b["score"]))
 	_plan.clear_plan()
 	var added := 0
 	var first_pos := start_pos
@@ -699,13 +728,18 @@ func plan_suggested_route() -> int:
 			if added == 0:
 				first_pos = candidates[k]["pos"]
 			added += n_added
+	# Añade la piedra angular más cercana si queda dentro de un presupuesto razonable (≤ 18 nodos extra).
+	if not keystones.is_empty():
+		var kpath := _plan.shadow.find_path(int(keystones[0]["id"]))
+		if kpath.size() > 0 and kpath.size() <= 18:
+			added += _plan.plan_path(int(keystones[0]["id"]))
 	if added > 0:
 		_view.center_on(first_pos)
-		_flash("★ Ruta sugerida marcada en cian (%d nodos). Toca «Aplicar plan» o sigue los nodos." % added)
+		_flash("★ %s marcada en cian (%d nodos). Toca «Aplicar plan» o sigue la ruta." % [route["name"], added])
 		if _plan_row and Touch.shown():
 			_plan_row.visible = true
 	else:
-		_flash("Ya tienes asignados los notables cercanos.")
+		_flash("Ya tienes asignados los notables de esta ruta.")
 	_refresh()
 	return added
 

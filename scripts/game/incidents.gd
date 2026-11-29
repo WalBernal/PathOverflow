@@ -19,6 +19,12 @@ const MODS := {
 	"maldito": {"name": "Configuración por defecto", "text": "−20 a todas tus resistencias", "loot": 0.3,
 		"player": [{"stat": "fire_res", "type": "flat", "value": -20}, {"stat": "cold_res", "type": "flat", "value": -20},
 			{"stat": "lightning_res", "type": "flat", "value": -20}, {"stat": "chaos_res", "type": "flat", "value": -20}]},
+	"entrega_1159": {"name": "Entrega a las 11:59 PM", "text": "Todo corre contra el reloj: enemigos veloces y +25 % grupos (+50 % botín)",
+		"loot": 0.5, "affix": "veloz", "packs": 1.25},
+	"viernes_5pm": {"name": "Viernes 5 PM (Sin Rollback)", "text": "Deploy en fin de semana: +60 % élites y enemigos ardientes (+45 % botín)",
+		"loot": 0.45, "affix": "ardiente", "elite": 1.6},
+	"wifi_campus": {"name": "Wi-Fi del Campus en Parciales", "text": "Paquetes erráticos: enemigos aislados y tus proyectiles rebotan al azar (+35 % botín)",
+		"loot": 0.35, "affix": "aislado", "player": [{"stat": "spaghetti_code", "type": "flat", "value": 1}]},
 }
 
 

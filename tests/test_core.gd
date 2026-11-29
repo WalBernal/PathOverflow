@@ -284,6 +284,7 @@ func _initialize() -> void:
 	_test_journal()
 	_test_auto_equip()
 	_test_skill_advice()
+	_test_v7_improvements()
 	OS.remove_logger(_script_errors)
 	for e in _script_errors.errors:
 		_check(false, "SCRIPT ERROR durante las pruebas: " + e)
@@ -4664,7 +4665,7 @@ func _test_incidents() -> void:
 	var src: Dictionary = zones[def["incident"]["from"]]
 	_check(src["id"] != Incidents.ZONE_ID and zones[src["id"]].get("name", "") == src.get("name", ""), "no cambia la zona original")
 	# Cada modificador hace algo.
-	var dense := Incidents.build(zones, 30, "campamento", rng, 7)   # todos
+	var dense := Incidents.build(zones, 30, "campamento", rng, Incidents.MODS.size())   # todos
 	_check(int(dense["enemies"]["packs"]) > int(zones[dense["incident"]["from"]]["enemies"]["packs"]), "Pico de tráfico: más grupos")
 	_check(Incidents.forced_affixes(dense).has("explosivo") and Incidents.forced_affixes(dense).has("veloz"), "afijos que llevan todos los enemigos")
 	_check(Incidents.player_mods(dense).size() >= 5, "mods para el jugador (sin regeneración, resistencias)")
@@ -12240,3 +12241,42 @@ func _test_skill_advice() -> void:
 			break
 	_check(useless, "consejo: «no le sirve» cuando la habilidad no admite esa RAM")
 	_check(SkillAdvice.short_effect(pasta).length() < String(pasta.def["description"]).length() + 1, "consejo: el efecto en una frase")
+
+
+## Mejoras v7 (Bloques 1-3): fusión de RAM, callouts de combos, incidentes UAO y 2 rutas por clase.
+func _test_v7_improvements() -> void:
+	# 1. Fusión de RAM (3 Menor → Normal → Mayor) respetando bloqueadas.
+	var rams: Dictionary = _db.skills.rams
+	_check(RamFusion.next_tier_id("overclock_menor", rams) == "overclock", "fusión RAM: menor → normal")
+	_check(RamFusion.next_tier_id("overclock", rams) == "overclock_mayor", "fusión RAM: normal → mayor")
+	_check(RamFusion.next_tier_id("overclock_mayor", rams) == "", "fusión RAM: mayor ya es tope")
+	var c := _new_character()
+	for k in 3:
+		c.inventory.add_item(RamModule.new(rams["overclock_menor"]))
+	var cands := RamFusion.candidates(c.inventory, rams)
+	_check(cands.size() == 1 and String(cands[0]["to_id"]) == "overclock", "fusión RAM: detecta 3 copias iguales")
+	var fused := RamFusion.fuse(c.inventory, "overclock_menor", rams)
+	_check(fused != null and String(fused.def["id"]) == "overclock", "fusión RAM: crea el módulo de grado superior")
+	var remaining := 0
+	for it in c.inventory.bag:
+		if it is RamModule:
+			remaining += 1
+	_check(remaining == 1, "fusión RAM: consume las 3 copias y deja 1 mejorada")
+	# Bloqueadas no se fusionan.
+	for k in 3:
+		var r := RamModule.new(rams["ecc_menor"])
+		r.locked = (k == 0)
+		c.inventory.add_item(r)
+	_check(RamFusion.fuse(c.inventory, "ecc_menor", rams) == null, "fusión RAM: respeta módulos bloqueados")
+	# 2. Callouts de combos.
+	var callouts: Array = []
+	DamageNumbers.add_callout(callouts, Vector2(10, 20), "¡SOBRECARGA!", Color.YELLOW, 1.0)
+	_check(callouts.size() == 1 and callouts[0]["text"] == "¡SOBRECARGA!", "callout de combo registrado")
+	# 3. Incidentes UAO / Ingeniería.
+	for mid in ["entrega_1159", "viernes_5pm", "wifi_campus"]:
+		_check(Incidents.MODS.has(mid), "incidente UAO presente: %s" % mid)
+	# 4. 2 rutas sugeridas por clase en el árbol pasivo.
+	for cdef in _classes:
+		var routes := PassivePlan.routes_for_class(String(cdef["id"]))
+		_check(routes.size() == 2 and String(routes[0]["name"]) != String(routes[1]["name"]),
+			"%s tiene 2 rutas sugeridas distintas" % cdef["id"])

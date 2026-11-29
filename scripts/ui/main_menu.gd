@@ -202,6 +202,7 @@ func _build() -> void:
 	_status = UiStyle.label("", 16, UiStyle.DANGER)
 	footer.add_child(_status)
 	footer.add_child(UiStyle.button("◀ Inicio", to_title, 140))   # «Salir» está en la pantalla de inicio
+	footer.add_child(UiStyle.button("⚡ Reto de Aula", open_classroom_mode, 190))
 	footer.add_child(UiStyle.button("Jugar con alguien", open_party, 210))   # T251
 	var mute := UiStyle.button("Música: no" if MusicPlayer.muted else "Música: sí", func() -> void: pass, 140)
 	mute.pressed.connect(func() -> void: mute.text = "Música: no" if MusicPlayer.toggle_mute() else "Música: sí")
@@ -269,6 +270,42 @@ func _refresh_account() -> void:
 		if int(auto.last.get("downloaded", 0)) > 0:
 			_reload(true)
 			_status.text = ""
+
+
+## «Reto de Aula (Nv. 15)» (Bloque 3): selector rápido para que un estudiante en clase
+## pruebe cualquier clase ya armada en nivel 15 sin esperar toda la campaña ni tocar guardados.
+func open_classroom_mode() -> void:
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	var modal: UiModal
+	var start_class := func(cid: StringName) -> void:
+		if _leaving:
+			return
+		_leaving = true
+		if modal != null and is_instance_valid(modal):
+			modal.cancel()
+		GameData.current_character = GameData.create_classroom_character(cid)
+		ScreenTransition.change_scene(get_tree(), GameData.WORLD_SCENE)
+	for cdef in GameData.classes:
+		var cid := StringName(cdef["id"])
+		var cname := String(cdef["name"])
+		var btn := UiStyle.button("%s\n%s" % [cname, String(cdef.get("playstyle", "")).left(56) + "…"], start_class.bind(cid), 265)
+		btn.custom_minimum_size.y = 62
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.add_theme_font_size_override("font_size", 12)
+		btn.add_theme_color_override("font_color", Color(String(cdef.get("color", "e6edf3"))).lightened(0.2))
+		grid.add_child(btn)
+	modal = UiModal.open(self, {
+		"title": "⚡ Reto de Aula · Nivel 15",
+		"text": "Elige una clase arriba para entrar directo al campamento con equipo raro, habilidades hasta nivel 12 y 15 puntos de pasiva. No toca tus guardados.",
+		"content": grid,
+		"cancel": "Cerrar",
+		"ok": "Clase aleatoria",
+	}, func() -> void:
+		var pick: Dictionary = GameData.classes[randi() % GameData.classes.size()]
+		start_class.call(StringName(pick["id"])))
 
 
 func open_account() -> void:

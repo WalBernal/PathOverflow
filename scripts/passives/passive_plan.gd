@@ -227,3 +227,42 @@ static func import_code(tree: PassiveTree, code: String) -> Dictionary:
 			if id != -1:
 				masteries[str(id)] = int(m[k])
 	return {"class": String(parsed.get("c", "")), "ids": ids, "masteries": masteries, "dropped": dropped}
+
+
+# --- Rutas sugeridas por clase / ascendencia (Bloque 3) ---
+
+## 2 arquetipos sugeridos por clase, alineados con sus 2 ascendencias y temáticas del árbol.
+const CLASS_ROUTES := {
+	"guerrero": [
+		{"name": "Ingeniero de Guardia (Sangrado y Vida)", "themes": ["hemorragia", "vida", "fisico", "robo"]},
+		{"name": "Ciberseguridad (Armadura y Resistencias)", "themes": ["armadura", "vida", "resistencias"]},
+	],
+	"duelista": [
+		{"name": "Revisor de Código (Críticos y Sangrado)", "themes": ["critico", "hemorragia", "fisico", "ataque"]},
+		{"name": "Scrum Master (Velocidad y Movilidad)", "themes": ["ataque", "movilidad", "evasion", "robo"]},
+	],
+	"exploradora": [
+		{"name": "Rendimiento (Proyectiles y Críticos)", "themes": ["proyectiles", "critico", "ataque", "evasion"]},
+		{"name": "Arquitecta UI / CSS (Frío, Área y Esquiva)", "themes": ["frio", "criogenia", "movilidad", "tiempos", "evasion"]},
+	],
+	"hacker": [
+		{"name": "Red Team (Críticos y Rayo)", "themes": ["critico", "rayo", "sobrecarga", "lanzamiento"]},
+		{"name": "Analista de Malware (Caos y Veneno)", "themes": ["caos", "toxinas", "tiempos", "evasion"]},
+	],
+	"hechicero": [
+		{"name": "Machine Learning (Velocidad y Maná)", "themes": ["lanzamiento", "mana", "escudo", "area"]},
+		{"name": "Big Data (Elementos y Estados)", "themes": ["ignicion", "criogenia", "sobrecarga", "fuego", "frio", "rayo"]},
+	],
+	"templario": [
+		{"name": "Robótica (Autómatas y Torretas)", "themes": ["automatizacion", "legion", "tiempos", "area"]},
+		{"name": "SRE (Auras, Escudo y Fuego/Rayo)", "themes": ["legion", "mana", "armadura", "fuego", "resistencias"]},
+	],
+	"full_stack": [
+		{"name": "Arquitecto de Soluciones (Atributos y Vida)", "themes": ["vida", "atributos", "versatilidad", "resistencias"]},
+		{"name": "Líder Técnico (Tiempos, Área y Movilidad)", "themes": ["tiempos", "movilidad", "area", "mana", "robo"]},
+	],
+}
+
+
+static func routes_for_class(class_id: String) -> Array:
+	return CLASS_ROUTES.get(class_id, [{"name": "Notables cercanos", "themes": []}])
