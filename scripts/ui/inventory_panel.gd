@@ -13,8 +13,11 @@ signal close_requested
 ## Click en la bolsa con el alijo abierto: guardar ahí (lo conecta GameUI).
 var bag_click_override: Callable
 
+const ItemUpgrade := preload("res://scripts/items/item_upgrade.gd")
 const CELL := 46.0
+const TOUCH_CELL := 64.0
 const BAG_COLUMNS := 10
+const TOUCH_BAG_COLUMNS := 6
 ## Posición y tamaño de cada ranura de equipo (en múltiplos de CELL).
 const EQUIP_LAYOUT := {
 	"weapon": Rect2(0.0, 0.5, 1.6, 3.0),
@@ -38,6 +41,12 @@ var _bag_header: Control
 var _scroll: ScrollContainer
 var _content: VBoxContainer
 var _box: VBoxContainer
+## Bloque 2 (móvil): pestañas Equipo / Bolsa y rejilla más grande para el dedo.
+var _touch_tabs: HBoxContainer
+var _touch_tab := "all"   # all | equip | bag
+var _equip_section: Control
+var _bag_grid: GridContainer
+var _applied_touch_grid := false
 ## Pie con la ayuda (cambia con el ratón, el dedo o el mando: T213).
 var _help: Label
 ## Silueta de lo que va en cada ranura vacía.
@@ -77,13 +86,32 @@ func _ready() -> void:
 	_scroll.add_child(box)
 	_content = box
 	_box = header_box
+	visibility_changed.connect(_apply_touch_layout)
 	visibility_changed.connect(fit_height)
 	get_viewport().size_changed.connect(fit_height.call_deferred)
+
+	# Pestañas rápidas en modo táctil (Bloque 2): separan Equipo y Bolsa para celdas más grandes.
+	_touch_tabs = HBoxContainer.new()
+	_touch_tabs.add_theme_constant_override("separation", 6)
+	_touch_tabs.visible = false
+	box.add_child(_touch_tabs)
+	for entry in [["all", "Todo"], ["equip", "Equipo y Pociones"], ["bag", "Bolsa grande"]]:
+		var tid: String = entry[0]
+		var tb := UiStyle.button(entry[1], func() -> void:
+			_touch_tab = tid
+			_apply_touch_layout(), 0)
+		tb.custom_minimum_size.y = 40
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_touch_tabs.add_child(tb)
+
+	_equip_section = VBoxContainer.new()
+	_equip_section.add_theme_constant_override("separation", 8)
+	box.add_child(_equip_section)
 
 	# Muñeco: silueta del personaje detrás de las ranuras de equipo.
 	var doll := Control.new()
 	doll.custom_minimum_size = Vector2(CELL * BAG_COLUMNS, CELL * 5.3)
-	box.add_child(doll)
+	_equip_section.add_child(doll)
 	var doll_offset := Vector2((BAG_COLUMNS - 8.2) * CELL / 2.0, 0.0)
 	_silhouette = AppearancePreview.new()
 	_silhouette.modulate = Color(1, 1, 1, 0.13)
@@ -105,11 +133,11 @@ func _ready() -> void:
 		_equip_cells[slot] = cell
 
 	# Cinturón de pociones.
-	box.add_child(UiStyle.section_header("Pociones  (teclas 1-5)"))
+	_equip_section.add_child(UiStyle.section_header("Pociones  (teclas 1-5)"))
 	var belt := HBoxContainer.new()
 	belt.add_theme_constant_override("separation", 6)
 	belt.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_child(belt)
+	_equip_section.add_child(belt)
 	for i in Inventory.FLASK_SLOTS:
 		var cell := _make_cell({"kind": "flask", "index": i})
 		cell.placeholder = str(i + 1)
@@ -138,18 +166,21 @@ func _ready() -> void:
 	_bag_header = UiStyle.section_header("Bolsa")
 	_bag_header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bag_row.add_child(_bag_header)
+	var junk_button := UiStyle.button("Basura auto", mark_inferior_junk, 0)
+	junk_button.tooltip_text = "Marca como basura el equipo normal o mágico peor que el que llevas puesto (respeta únicos y bloqueados)."
+	bag_row.add_child(junk_button)
 	var sort_button := UiStyle.button("Ordenar", sort_bag, 0)
 	sort_button.tooltip_text = "Ordena y compacta la bolsa: equipo por ranura y rareza, luego pociones, placas y RAM; la basura, al final."
 	bag_row.add_child(sort_button)
-	var grid := GridContainer.new()
-	grid.columns = BAG_COLUMNS
-	grid.add_theme_constant_override("h_separation", 2)
-	grid.add_theme_constant_override("v_separation", 2)
-	box.add_child(grid)
+	_bag_grid = GridContainer.new()
+	_bag_grid.columns = BAG_COLUMNS
+	_bag_grid.add_theme_constant_override("h_separation", 2)
+	_bag_grid.add_theme_constant_override("v_separation", 2)
+	box.add_child(_bag_grid)
 	for i in Inventory.BAG_SIZE:
 		var cell := _make_cell({"kind": "bag", "index": i})
 		cell.custom_minimum_size = Vector2(CELL - 2.0, CELL - 2.0)
-		grid.add_child(cell)
+		_bag_grid.add_child(cell)
 		_bag_cells.append(cell)
 
 	_help = UiStyle.label(help_text(Touch.shown(), Gamepad.active), 11, UiStyle.MUTED)
@@ -316,6 +347,53 @@ func _on_cell_dropped(target: ItemCell, payload: Dictionary) -> void:
 	elif target.location["kind"] == "equip" or payload["from"].get("kind", "") == "equip":
 		item_equipped.emit()
 	_on_cell_hovered(target, true)
+
+
+## En táctil (Bloque 2): pestañas y celdas más grandes (6 columnas × 64 px) para el dedo.
+func _apply_touch_layout() -> void:
+	var touch := Touch.shown()
+	if _touch_tabs:
+		_touch_tabs.visible = touch
+		var ids := ["all", "equip", "bag"]
+		for k in mini(ids.size(), _touch_tabs.get_child_count()):
+			(_touch_tabs.get_child(k) as Control).modulate.a = 1.0 if _touch_tab == ids[k] else 0.55
+	if _equip_section:
+		_equip_section.visible = not touch or _touch_tab != "bag"
+	var show_bag := not touch or _touch_tab != "equip"
+	if _bag_grid:
+		_bag_grid.visible = show_bag
+		var big_grid := touch and _touch_tab != "equip"
+		if big_grid != _applied_touch_grid:
+			_applied_touch_grid = big_grid
+			_bag_grid.columns = TOUCH_BAG_COLUMNS if big_grid else BAG_COLUMNS
+			var side := (TOUCH_CELL if big_grid else CELL) - 2.0
+			for cell in _bag_cells:
+				cell.custom_minimum_size = Vector2(side, side)
+	fit_height.call_deferred()
+
+
+## Marca como basura el equipo normal/mágico de la bolsa que empeora lo equipado (Bloque 2).
+func mark_inferior_junk() -> int:
+	if character == null:
+		return 0
+	var count := 0
+	for it in character.inventory.bag:
+		if it == null or not (it is Item):
+			continue
+		var item := it as Item
+		if not item.is_equipment() or item.locked or item.junk or item.rarity >= Rarity.Item.RARE:
+			continue
+		var verdict := ItemUpgrade.evaluate(item, character)
+		if not bool(verdict["better"]) and float(verdict["score"]) < -0.02:
+			item.junk = true
+			count += 1
+	if count > 0:
+		character.inventory.changed.emit()
+		Sfx.play("pickup", -10.0, 0.85)
+		message.emit("Marcados %d objetos inferiores como basura." % count)
+	else:
+		message.emit("No hay equipo normal o mágico inferior por marcar.")
+	return count
 
 
 ## Ordena y compacta la bolsa (T79).

@@ -515,6 +515,34 @@ func _build_right() -> void:
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 5)
 	_right.add_child(list)
+	# Bloque 2: tarjeta rápida de fusión de RAM (3 iguales → siguiente grado) si hay candidatas.
+	var ram_defs: Dictionary = GameData.items.skills.rams if GameData and GameData.items else {}
+	var fusions := RamFusion.candidates(character.inventory, ram_defs)
+	if not fusions.is_empty():
+		var fcard := PanelContainer.new()
+		fcard.add_theme_stylebox_override("panel", UiStyle.inset_style(UiStyle.GOLD))
+		var fbox := VBoxContainer.new()
+		fbox.add_theme_constant_override("separation", 4)
+		fcard.add_child(fbox)
+		fbox.add_child(UiStyle.label("⚡ Fusión de RAM (3 → grado superior)", 12, UiStyle.GOLD))
+		for fc in fusions:
+			var frow := HBoxContainer.new()
+			frow.add_theme_constant_override("separation", 6)
+			var flbl := UiStyle.label("3× %s → %s" % [fc["from_name"], fc["to_name"]], 11, RamModule.GENERATION_COLORS.get(fc["generation"], UiStyle.TEXT).lightened(0.3))
+			flbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			flbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			flbl.custom_minimum_size.x = 180
+			frow.add_child(flbl)
+			var from_id := String(fc["from_id"])
+			var from_name := String(fc["from_name"])
+			var to_name := String(fc["to_name"])
+			var fb := _action("Fusionar", func() -> void:
+				if RamFusion.fuse(character.inventory, from_id, ram_defs) != null:
+					Sfx.play("coin", -6.0, 1.35)
+					message.emit("⚡ Fusionado: 3× %s → %s" % [from_name, to_name]))
+			frow.add_child(fb)
+			fbox.add_child(frow)
+		list.add_child(fcard)
 	var bag := character.inventory.bag
 	var board := _board()
 	var shown := 0
