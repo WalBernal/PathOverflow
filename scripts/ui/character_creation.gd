@@ -137,40 +137,43 @@ func _unhandled_input(event: InputEvent) -> void:
 func _build() -> void:
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 14)
+	var touch := Touch.shown()
+	var safe := Touch.current_safe_insets(get_viewport_rect().size)
 	add_child(root)
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.offset_left = 28.0
-	root.offset_right = -28.0
-	root.offset_top = 22.0
-	root.offset_bottom = -22.0
+	root.offset_left = (16.0 if touch else 28.0) + float(safe["left"])
+	root.offset_right = -(16.0 if touch else 28.0) - float(safe["right"])
+	root.offset_top = (12.0 if touch else 22.0) + float(safe["top"])
+	root.offset_bottom = -(12.0 if touch else 22.0) - float(safe["bottom"])
 
 	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 18)
+	header.add_theme_constant_override("separation", 12 if touch else 18)
 	root.add_child(header)
 	var logo := GameLogo.new()
-	logo.logo_scale = 0.3
-	logo.custom_minimum_size = Vector2(300, 84)
+	logo.logo_scale = 0.24 if touch else 0.3
+	logo.custom_minimum_size = Vector2(220, 68) if touch else Vector2(300, 84)
 	header.add_child(logo)
 	var titles := VBoxContainer.new()
 	titles.alignment = BoxContainer.ALIGNMENT_CENTER
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(titles)
-	titles.add_child(UiStyle.label("Recién egresado", 36, UiStyle.ACCENT))
+	titles.add_child(UiStyle.label("Recién egresado", 28 if touch else 36, UiStyle.ACCENT))
 	# Con ajuste de línea: de una sola línea, ensanchaba toda la pantalla y la columna de
 	# Apariencia (con sus botones «>» y «Comenzar») se salía por la derecha en PC y tableta.
-	var subtitle := UiStyle.label("$ git init personaje  —  elige cara y un nombre que no dé vergüenza en los logs. El puesto ya te lo darán... más o menos.", 15, UiStyle.MUTED)
+	var subtitle := UiStyle.label("$ git init personaje  —  elige cara y un nombre que no dé vergüenza en los logs. El puesto ya te lo darán... más o menos.", 13 if touch else 15, UiStyle.MUTED)
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	subtitle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	titles.add_child(subtitle)
 
 	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 16)
+	columns.add_theme_constant_override("separation", 10 if touch else 16)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(columns)
 
 	# --- Expediente del egresado ---
+	var col_w := 285.0 if touch else 430.0
 	var record_panel := PanelContainer.new()
-	record_panel.custom_minimum_size = Vector2(430, 0)
+	record_panel.custom_minimum_size = Vector2(col_w, 0)
 	columns.add_child(record_panel)
 	var record_box := VBoxContainer.new()
 	record_box.add_theme_constant_override("separation", 8)
@@ -211,9 +214,14 @@ func _build() -> void:
 	rotate_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	rotate_row.add_theme_constant_override("separation", 12)
 	preview_box.add_child(rotate_row)
-	rotate_row.add_child(UiStyle.button("<", _rotate.bind(-1), 48))
+	var rot_l := UiStyle.button("<", _rotate.bind(-1), 52 if touch else 48)
+	var rot_r := UiStyle.button(">", _rotate.bind(1), 52 if touch else 48)
+	if touch:
+		rot_l.custom_minimum_size.y = 44
+		rot_r.custom_minimum_size.y = 44
+	rotate_row.add_child(rot_l)
 	rotate_row.add_child(UiStyle.label("Girar", 14, UiStyle.MUTED))
-	rotate_row.add_child(UiStyle.button(">", _rotate.bind(1), 48))
+	rotate_row.add_child(rot_r)
 	# T180: y así se verá dentro del servidor (desde el acto I), en pixel art.
 	var server_row := HBoxContainer.new()
 	server_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -228,7 +236,7 @@ func _build() -> void:
 
 	# --- Apariencia ---
 	var look_panel := PanelContainer.new()
-	look_panel.custom_minimum_size = Vector2(430, 0)
+	look_panel.custom_minimum_size = Vector2(col_w, 0)
 	columns.add_child(look_panel)
 	var look_box := VBoxContainer.new()
 	look_box.add_theme_constant_override("separation", 10)

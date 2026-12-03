@@ -48,20 +48,48 @@ func _process(delta: float) -> void:
 	_rect.queue_redraw()
 
 
+## Geometría proporcional al ancho/alto del viewport (T301: legible en móvil y a escala >120%).
+static func layout_for(view: Vector2) -> Dictionary:
+	var scale := clampf(minf(view.x / 1280.0, view.y / 720.0), 0.62, 1.15)
+	var band_h := roundf(144.0 * scale)
+	var fig_s := roundf(200.0 * scale)
+	var fig_x := clampf(view.x * 0.12, 20.0, 260.0)
+	var text_x := fig_x + fig_s + roundf(24.0 * scale)
+	var max_w := maxf(180.0, view.x - text_x - 24.0)
+	return {
+		"band_h": band_h,
+		"band_y": view.y * 0.24,
+		"fig_size": fig_s,
+		"fig_x": fig_x,
+		"text_x": text_x,
+		"max_w": max_w,
+		"sub_size": maxi(13, int(round(17.0 * scale))),
+		"title_size": maxi(22, int(round(42.0 * scale))),
+	}
+
+
 func _draw_band() -> void:
 	var view := _rect.size
 	var k := slide_at(_t)
-	var band := Rect2(Vector2((1.0 - k) * -view.x * 0.6, view.y * 0.24), Vector2(view.x, 150.0))
+	var lay := layout_for(view)
+	var band_h: float = lay["band_h"]
+	var band := Rect2(Vector2((1.0 - k) * -view.x * 0.6, float(lay["band_y"])), Vector2(view.x, band_h))
 	_rect.draw_rect(band, Color(0, 0, 0, 0.72 * k))
 	_rect.draw_rect(Rect2(band.position, Vector2(band.size.x, 3.0)), Color(color, 0.9 * k))
 	_rect.draw_rect(Rect2(band.position + Vector2(0, band.size.y - 3.0), Vector2(band.size.x, 3.0)), Color(color, 0.9 * k))
 	# La figura del jefe, grande, en su cuadro de embestida (pose de amenaza), de lado.
 	var row := EnemySheet.type_of(region)
 	var cell := EnemySheet.region(row, EnemySheet.Dir.SIDE, EnemySheet.ATTACK + 1 if fmod(_t, 0.5) < 0.25 else EnemySheet.ATTACK)
-	var fig := Rect2(band.position + Vector2(view.x * 0.18, -70.0), Vector2(220, 220))
+	var fig_s: float = lay["fig_size"]
+	var fig := Rect2(band.position + Vector2(float(lay["fig_x"]), (band_h - fig_s) * 0.5 - fig_s * 0.12), Vector2(fig_s, fig_s))
 	_rect.draw_texture_rect_region(ATLAS, fig, cell, Color(1, 1, 1, k))
 	var font := _rect.get_theme_default_font()
-	var text_x := fig.end.x + 30.0
-	_rect.draw_string(font, Vector2(text_x, band.position.y + 52.0), "JEFE", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(color, k))
-	_rect.draw_string_outline(font, Vector2(text_x, band.position.y + 102.0), boss_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 44, 8, Color(0, 0, 0, k))
-	_rect.draw_string(font, Vector2(text_x, band.position.y + 102.0), boss_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 44, Color(UiStyle.TEXT, k))
+	var text_x := band.position.x + float(lay["text_x"])
+	var max_w: float = lay["max_w"]
+	var sub_sz: int = lay["sub_size"]
+	var title_sz: int = lay["title_size"]
+	while title_sz > 18 and font.get_string_size(boss_name, HORIZONTAL_ALIGNMENT_LEFT, -1, title_sz).x > max_w:
+		title_sz -= 2
+	_rect.draw_string(font, Vector2(text_x, band.position.y + band_h * 0.34), "JEFE", HORIZONTAL_ALIGNMENT_LEFT, max_w, sub_sz, Color(color, k))
+	_rect.draw_string_outline(font, Vector2(text_x, band.position.y + band_h * 0.70), boss_name, HORIZONTAL_ALIGNMENT_LEFT, max_w, title_sz, 7, Color(0, 0, 0, k))
+	_rect.draw_string(font, Vector2(text_x, band.position.y + band_h * 0.70), boss_name, HORIZONTAL_ALIGNMENT_LEFT, max_w, title_sz, Color(UiStyle.TEXT, k))

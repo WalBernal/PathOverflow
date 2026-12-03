@@ -73,16 +73,26 @@ func _option_pos(i: int) -> Vector2:
 
 
 func _close_rect() -> Rect2:
-	return Rect2(Vector2(size.x - 64, 18), Vector2(40, 40))
+	var s := Touch.current_safe_insets(size)
+	var side := 48.0 if Touch.shown() else 40.0
+	return Rect2(Vector2(size.x - float(s["right"]) - side - 18.0, 16.0 + float(s["top"])), Vector2(side, side))
 
 
 func _confirm_rect() -> Rect2:
-	var y := _option_pos(0).y + _option_radius() + 22.0 if character.ascendancy_def.is_empty() else _center().y + _radius() + 20.0
-	return Rect2(Vector2(size.x / 2.0 - 160, y), Vector2(320, 42))
+	var s := Touch.current_safe_insets(size)
+	var h := 48.0 if Touch.shown() else 42.0
+	var raw_y := _option_pos(0).y + _option_radius() + 22.0 if character.ascendancy_def.is_empty() else _center().y + _radius() + 20.0
+	var y := minf(raw_y, size.y - float(s["bottom"]) - h - 10.0)
+	var w := minf(320.0, size.x - 40.0)
+	return Rect2(Vector2(size.x / 2.0 - w * 0.5, y), Vector2(w, h))
 
 
 func _change_rect() -> Rect2:
-	return Rect2(Vector2(size.x / 2.0 - 150, _center().y + _radius() + 22.0), Vector2(300, 32))
+	var s := Touch.current_safe_insets(size)
+	var h := 44.0 if Touch.shown() else 32.0
+	var y := minf(_center().y + _radius() + 22.0, size.y - float(s["bottom"]) - h - 10.0)
+	var w := minf(300.0, size.x - 40.0)
+	return Rect2(Vector2(size.x / 2.0 - w * 0.5, y), Vector2(w, h))
 
 
 func _node_pos(i: int) -> Vector2:
@@ -103,9 +113,10 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.01, 0.03, 0.94))
 	var cr := _close_rect()
-	draw_circle(cr.get_center(), 19.0, Color("2c2735") if _close_hover else Color("1a1620"))
-	draw_arc(cr.get_center(), 19.0, 0.0, TAU, 24, UiStyle.GOLD, 2.0, true)
-	draw_string(font, cr.position + Vector2(0, 27), "✕", HORIZONTAL_ALIGNMENT_CENTER, cr.size.x, 17, UiStyle.TEXT)
+	var cr_r := cr.size.x * 0.46
+	draw_circle(cr.get_center(), cr_r, Color("2c2735") if _close_hover else Color("1a1620"))
+	draw_arc(cr.get_center(), cr_r, 0.0, TAU, 24, UiStyle.GOLD, 2.0, true)
+	draw_string(font, cr.position + Vector2(0, cr.size.y * 0.66), "✕", HORIZONTAL_ALIGNMENT_CENTER, cr.size.x, 18, UiStyle.TEXT)
 	if character.ascendancy_def.is_empty():
 		_draw_choice(font)
 	else:
