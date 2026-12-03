@@ -959,7 +959,7 @@ func _start_phase(i: int, ph: Dictionary) -> void:
 		_flashes_fx.append({"type": "circle", "pos": positions[i], "radius": radius, "time": 0.0, "color": color})
 		for victim in foes():
 			if positions[i].distance_to(victim.global_position) <= radius + Player.RADIUS:
-				victim.take_damage(damages[i] * 0.6)
+				victim.take_damage(damages[i] * 0.6, _hit_meta(i, "fire"))
 		_damage_allies_near(positions[i], radius, damages[i] * 0.6)
 	projectiles.clear()
 	phase_started.emit(ids[i], String(ph.get("name", "")), String(ph.get("text", "")), color)
@@ -1157,6 +1157,32 @@ func _note_hitter(i: int, victim: Player = null) -> void:
 var last_hitter_by := {}
 
 
+## Metadatos del golpe enemigo para el historial de daño y Post-Mortem (T294).
+func _hit_meta(i: int, dmg_type := "", fallback_name := "Enemigo") -> Dictionary:
+	var dt := dmg_type
+	if dt == "" and i >= 0 and i < types.size():
+		dt = _status_to_dmg_type(_status_of(i))
+	if dt == "":
+		dt = "physical"
+	if i < 0 or i >= names.size():
+		return {"source": fallback_name, "affixes": [], "damage_type": dt}
+	return {
+		"source": String(names[i]),
+		"affixes": (traits[i] as Dictionary).get("affixes", []).duplicate(),
+		"damage_type": dt,
+	}
+
+
+static func _status_to_dmg_type(st: Variant) -> String:
+	var id := String(st.get("id", "")) if st is Dictionary else String(st)
+	match id:
+		"burn": return "fire"
+		"chill", "freeze": return "cold"
+		"shock": return "lightning"
+		"poison": return "chaos"
+	return "physical"
+
+
 ## Golpe al jugador con los efectos de los afijos (veneno, quemadura).
 func _hit_player(i: int, amount: float, victim: Player = null) -> void:
 	if victim == null:
@@ -1169,11 +1195,11 @@ func _hit_player(i: int, amount: float, victim: Player = null) -> void:
 		if (traits[i] as Dictionary).get("heavy_on", false) or windups[i] > 0.0:
 			kind_t += " (con aviso)"
 		_tally(kind_t + (" de élite" if rarities[i] >= Rarity.Enemy.ELITE else ""), amount)
-	victim.take_damage(amount)
+	victim.take_damage(amount, _hit_meta(i))
 	for aid in traits[i].get("affixes", []):
 		var dot: Dictionary = affix_defs().get(aid, {}).get("on_hit", {}).get("dot", {})
 		if not dot.is_empty():
-			victim.apply_dot("afijo_" + String(aid), damages[i] * float(dot.get("dps_mult", 0.3)), float(dot.get("duration", 3.0)), String(dot.get("kind", "chaos")))
+			victim.apply_dot("afijo_" + String(aid), damages[i] * float(dot.get("dps_mult", 0.3)), float(dot.get("duration", 3.0)), String(dot.get("kind", "chaos")), String(names[i]))
 	apply_status_to_player(_status_of(i), victim)
 
 
@@ -1490,6 +1516,8 @@ func _emit_callout(pos: Vector2, text: String, color: Color) -> void:
 		return
 	_last_callout_at[text] = _clock
 	callout_events.append([pos, text, color])
+	SoundMap.play_combo(text)
+	Haptics.pulse("combo")
 
 
 func _count_damage(amount: float) -> void:
@@ -1597,7 +1625,11 @@ func _damage(i: int, min_damage: float, max_damage: float, crit_chance: float, c
 		for aid in traits_i["affixes"]:
 			var reflect := float(affix_defs().get(aid, {}).get("reflect", 0.0))
 			if reflect > 0.0 and hitter.is_alive():
-				hitter.take_damage(minf(damage * reflect, hitter.max_life() * 0.1))
+				hitter.take_damage(minf(damage * reflect, hitter.max_life() * 0.1), {
+					"source": "%s (Reflejo)" % String(names[i]),
+					"affixes": (traits_i.get("affixes", []) as Array).duplicate(),
+					"damage_type": dmg_type,
+				})
 	last_damage_dealt += minf(damage, lives[i])
 	_count_damage(minf(damage, lives[i]))
 	if number_events.size() < 200:
@@ -2555,11 +2587,15 @@ func _update_projectiles(delta: float) -> void:
 					_note_hitter(src, victim)
 				if tally_on:
 					_tally("proyectil", float(pr["damage"]))
-				victim.take_damage(pr["damage"])
+				var pr_dt := String(pr.get("dot_kind", ""))
+				if pr_dt == "" and pr.has("status"):
+					pr_dt = _status_to_dmg_type(pr["status"])
+				victim.take_damage(pr["damage"], _hit_meta(src, pr_dt, "Proyectil enemigo"))
 				if pr.has("status"):
 					apply_status_to_player(pr["status"], victim)
 				if pr.has("dot_dps"):
-					victim.apply_dot("golpe_%d" % (Sim.randi() % 3), pr["dot_dps"], pr["dot_time"], pr.get("dot_kind", "fire"))
+					var dot_src := String(names[src]) if src != -1 else "Proyectil enemigo"
+					victim.apply_dot("golpe_%d" % (Sim.randi() % 3), pr["dot_dps"], pr["dot_time"], pr.get("dot_kind", "fire"), dot_src)
 				_flashes_fx.append({"type": "circle", "pos": p, "radius": 16.0, "time": 0.0, "color": pr["color"]})
 				gone = true
 				break
@@ -2627,15 +2663,16 @@ func _update_hazards(delta: float) -> void:
 				_flashes_fx.append({"type": "circle", "pos": h["pos"], "radius": h["radius"], "time": 0.0, "color": h["color"]})
 				for victim in foes():
 					if h["pos"].distance_to(victim.global_position) <= h["radius"] + Player.RADIUS:
-						victim.take_damage(h["damage"])
+						victim.take_damage(h["damage"], {"source": "Grieta de arena", "damage_type": "chaos"})
 				_damage_allies_near(h["pos"], h["radius"], h["damage"])
 				pools.append({"pos": h["pos"], "radius": h["radius"], "life": h["hole_time"], "total": h["hole_time"], "dps": h["hole_dps"],
 					"kind": "chaos", "color": Color("0a0810"), "pit": true, "seed": h["seed"]})
 				continue
 		_flashes_fx.append({"type": "circle", "pos": h["pos"], "radius": h["radius"], "time": 0.0, "color": h["color"]})
+		var h_dt := String(h.get("pool", {}).get("kind", "fire"))
 		for victim in foes():
 			if h["pos"].distance_to(victim.global_position) <= h["radius"] + Player.RADIUS:
-				victim.take_damage(h["damage"])
+				victim.take_damage(h["damage"], {"source": String(h.get("source", "Ataque de área")), "damage_type": h_dt})
 		_damage_allies_near(h["pos"], h["radius"], h["damage"])
 		if h.has("pool"):
 			var pool: Dictionary = h["pool"]
@@ -2657,7 +2694,7 @@ func _resolve_safe_zones(h: Dictionary) -> void:
 	_flashes_fx.append({"type": "circle", "pos": h["pos"], "radius": h["radius"], "time": 0.0, "color": h["color"]})
 	for victim in foes():
 		if h["pos"].distance_to(victim.global_position) <= h["radius"] and not in_safe_zone(h, victim.global_position):
-			victim.take_damage(h["damage"])
+			victim.take_damage(h["damage"], {"source": "Descarga de jefe (fuera de zona segura)", "damage_type": "lightning"})
 			if victim == player:
 				player.camera_shake(6.0, 0.4)
 	for k in range(allies.size() - 1, -1, -1):
@@ -2696,7 +2733,7 @@ func _update_channels(delta: float) -> void:
 			"nova":
 				for victim in foes():
 					if positions[bi].distance_to(victim.global_position) <= float(ch["radius"]) + Player.RADIUS:
-						victim.take_damage(ch["damage"])
+						victim.take_damage(ch["damage"], _hit_meta(bi, "fire"))
 				_damage_allies_near(positions[bi], float(ch["radius"]), ch["damage"])
 		_flashes_fx.append({"type": "circle", "pos": positions[bi], "radius": radii[bi] * 2.5 if ch["effect"] != "nova" else float(ch["radius"]), "time": 0.0, "color": c})
 		Sfx.play("wave", -6.0)
@@ -2713,11 +2750,12 @@ func _resolve_beam(h: Dictionary) -> void:
 	var a: Vector2 = h["pos"]
 	var b: Vector2 = a + h["dir"] * h["length"]
 	_flashes_fx.append({"type": "beam", "pos": a, "end": b, "radius": h["radius"], "time": 0.0, "color": h["color"]})
+	var bi := index_of(h["boss_id"])
+	var beam_src := String(names[bi]) + " (Rayo)" if bi != -1 else "Rayo de jefe"
 	for victim in foes():
 		var p := Geometry2D.get_closest_point_to_segment(victim.global_position, a, b)
 		if p.distance_to(victim.global_position) <= h["radius"] + Player.RADIUS:
-			victim.take_damage(h["damage"])
-	var bi := index_of(h["boss_id"])
+			victim.take_damage(h["damage"], {"source": beam_src, "damage_type": "lightning"})
 	if bi != -1:
 		var q := Geometry2D.get_closest_point_to_segment(positions[bi], a, b)
 		if q.distance_to(positions[bi]) <= h["radius"] + radii[bi]:

@@ -154,9 +154,43 @@ func is_alive() -> bool:
 	return life > 0.0
 
 
+## Historial de daño recibido (T294): últimos golpes para el Post-Mortem real.
+const DAMAGE_LOG_MAX := 5
+var _damage_log: Array[Dictionary] = []
+var _was_low_life := false
+
+
+func record_damage(entry: Dictionary) -> void:
+	var item := {
+		"source": String(entry.get("source", "Enemigo")),
+		"affixes": (entry.get("affixes", []) as Array).duplicate(),
+		"damage_type": String(entry.get("damage_type", "physical")),
+		"amount": maxf(0.0, float(entry.get("amount", 0.0))),
+		"is_crit": bool(entry.get("is_crit", false)),
+		"is_dot": bool(entry.get("is_dot", false)),
+		"time": int(entry.get("time", Time.get_ticks_msec())),
+	}
+	_damage_log.append(item)
+	while _damage_log.size() > DAMAGE_LOG_MAX:
+		_damage_log.pop_front()
+
+
+func recent_damage_log() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for e in _damage_log:
+		out.append(e.duplicate(true))
+	return out
+
+
+func clear_damage_log() -> void:
+	_damage_log.clear()
+	_was_low_life = false
+
+
 func refill() -> void:
 	dots.clear()
 	statuses.clear()
+	clear_damage_log()
 	dodge_charges = float(max_dodge_charges())
 	life = max_life()
 	mana = max_mana()
@@ -219,6 +253,8 @@ func dodge() -> bool:
 	action_lock = 0.0
 	_has_auto_target = false
 	Sfx.play("blink", -8.0, 1.35)
+	if not puppet:
+		Haptics.pulse("dodge")
 	_add_dodge_dust()
 	dodged.emit()
 	return true
@@ -833,6 +869,7 @@ func _regenerate(delta: float) -> void:
 		deferred_damage -= due
 		life -= due
 		if life <= 0.0 and not _safe_mode_saves():
+			record_damage({"source": "Consistencia Eventual", "damage_type": "physical", "amount": due, "is_dot": true})
 			life = 0.0
 			deferred_damage = 0.0
 			_recoveries.clear()
@@ -847,6 +884,8 @@ func _regenerate(delta: float) -> void:
 		r["remaining"] -= delta
 	_recoveries.assign(_recoveries.filter(func(r: Dictionary) -> bool: return r["remaining"] > 0.0))
 	life = minf(max_life(), life + life_gain * delta)
+	if _was_low_life and life > max_life() * 0.32:
+		_was_low_life = false
 	mana = minf(max_mana(), mana + mana_gain * delta)
 	_since_damage += delta
 	_since_hit += delta
@@ -860,17 +899,21 @@ func _regenerate(delta: float) -> void:
 
 ## Daño degenerativo: no se esquiva, no se bloquea y la armadura no lo reduce,
 ## pero sí la resistencia de su tipo. La misma clave renueva (no acumula).
-func apply_dot(key: String, dps: float, duration: float, kind := "chaos") -> void:
+func apply_dot(key: String, dps: float, duration: float, kind := "chaos", source := "") -> void:
 	if not is_alive() or invulnerable or is_dodging() or dps <= 0.0:
 		return
 	var old: Dictionary = dots.get(key, {})
-	dots[key] = {"dps": maxf(dps, float(old.get("dps", 0.0))), "time": maxf(duration, float(old.get("time", 0.0))), "kind": kind}
+	var src := source if source != "" else String(old.get("source", ""))
+	dots[key] = {"dps": maxf(dps, float(old.get("dps", 0.0))), "time": maxf(duration, float(old.get("time", 0.0))), "kind": kind, "source": src}
 
 
 func _tick_dots(delta: float) -> void:
 	if dots.is_empty():
 		return
 	var total := 0.0
+	var top_dmg := 0.0
+	var top_kind := "chaos"
+	var top_source := ""
 	for key in dots.keys():
 		var d: Dictionary = dots[key]
 		d["time"] -= delta
@@ -878,7 +921,14 @@ func _tick_dots(delta: float) -> void:
 			dots.erase(key)
 			continue
 		var res := minf(Stat.RESISTANCE_CAP, _stat(DOT_RES.get(d["kind"], &"chaos_res")))
-		total += float(d["dps"]) * delta * (1.0 - res / 100.0)
+		var chunk := float(d["dps"]) * delta * (1.0 - res / 100.0)
+		total += chunk
+		if chunk >= top_dmg:
+			top_dmg = chunk
+			top_kind = String(d["kind"])
+			top_source = String(d.get("source", ""))
+			if top_source == "":
+				top_source = "Charco en el suelo" if String(key) == "charco" else "Daño prolongado"
 	if total <= 0.0 or not is_alive():
 		return
 	_since_damage = 0.0
@@ -896,13 +946,18 @@ func _tick_dots(delta: float) -> void:
 		_shield_flash = 0.28
 	life -= _mana_takes(amount - absorbed)
 	if life <= 0.0 and not _safe_mode_saves():
+		record_damage({"source": top_source, "damage_type": top_kind, "amount": maxf(total, 1.0), "is_dot": true})
 		life = 0.0
 		dots.clear()
 		_recoveries.clear()
 		died.emit()
+	elif life > 0.0 and life <= max_life() * 0.25 and not _was_low_life:
+		_was_low_life = true
+		if not puppet:
+			Haptics.pulse("low_life")
 
 
-func take_damage(amount: float) -> void:
+func take_damage(amount: float, meta: Dictionary = {}) -> void:
 	if not is_alive() or invulnerable or is_dodging():
 		return
 	var evasion := _stat(Stat.EVASION)
@@ -918,6 +973,9 @@ func take_damage(amount: float) -> void:
 	# Fórmula de armadura de PoE: protege mucho contra golpes pequeños, poco contra grandes.
 	var armour := _stat(Stat.ARMOUR)
 	amount *= 1.0 - minf(0.9, armour / (armour + 5.0 * amount))
+	var entry := meta.duplicate()
+	entry["amount"] = amount
+	record_damage(entry)
 	_since_damage = 0.0
 	_hurt_time = 0.12
 	_flinch = FLINCH_TIME
@@ -951,6 +1009,10 @@ func take_damage(amount: float) -> void:
 		_recoveries.clear()
 		deferred_damage = 0.0
 		died.emit()
+	elif life > 0.0 and life <= max_life() * 0.25 and not _was_low_life:
+		_was_low_life = true
+		if not puppet:
+			Haptics.pulse("low_life")
 
 
 ## Maná antes que vida: descuenta del maná su parte del daño y devuelve lo que va a la vida.

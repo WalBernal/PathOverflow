@@ -1768,7 +1768,31 @@ func toggle_passive_tree() -> void:
 ## `note`: una línea más bajo el volcado (en grupo: que un compañero puede reanimarte).
 func show_death(note := "") -> void:
 	var zone_title: String = minimap.zone.zone_name if minimap.zone != null else ""
-	_death_label.text = DeathDump.text(zone_title, _character.level if _character != null else 1, Touch.shown()) + ("\n\n" + note if note != "" else "")
+	var ctx := {}
+	if _player != null:
+		ctx["log"] = _player.recent_damage_log()
+		ctx["max_life"] = _player.max_life()
+	if _character != null:
+		var s := _character.stats
+		ctx["res"] = {
+			"fire": minf(Stat.RESISTANCE_CAP, s.get_value(Stat.FIRE_RES)),
+			"cold": minf(Stat.RESISTANCE_CAP, s.get_value(Stat.COLD_RES)),
+			"lightning": minf(Stat.RESISTANCE_CAP, s.get_value(Stat.LIGHTNING_RES)),
+			"chaos": minf(Stat.RESISTANCE_CAP, s.get_value(Stat.CHAOS_RES)),
+		}
+		var unused_life := false
+		for f in _character.inventory.flasks:
+			if f is Flask and (f as Flask).kind() == "life" and (f as Flask).charges >= (f as Flask).cost():
+				unused_life = true
+				break
+		ctx["unused_life_flask"] = unused_life
+	if is_inside_tree() and get_viewport() != null:
+		var vw := get_viewport().get_visible_rect().size.x
+		_death_label.custom_minimum_size.x = clampf(vw - 80.0, 320.0, 620.0)
+	var fsize := 14 if Touch.shown() else 15
+	_death_label.add_theme_font_size_override("normal_font_size", fsize)
+	_death_label.add_theme_font_size_override("bold_font_size", fsize)
+	_death_label.text = DeathDump.text(zone_title, _character.level if _character != null else 1, Touch.shown(), ctx) + ("\n\n" + note if note != "" else "")
 	_death_panel.visible = true
 	dialogue_box.close()
 	# Centrar tras calcular su tamaño.
