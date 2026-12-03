@@ -167,8 +167,13 @@ func is_over_hud(pos: Vector2) -> bool:
 		or pos.distance_to(_mana_center()) <= ORB_RADIUS + 10.0
 
 
+func _safe() -> Dictionary:
+	return Touch.current_safe_insets(size)
+
+
 func _touch_vitals_rect() -> Rect2:
-	return Rect2(TOUCH_VITALS_POS, TOUCH_VITALS_SIZE)
+	var s := _safe()
+	return Rect2(TOUCH_VITALS_POS + Vector2(float(s["left"]), float(s["top"])), TOUCH_VITALS_SIZE)
 
 
 # --- Geometría ---
@@ -408,9 +413,11 @@ func _corner() -> bool:
 	return Touch.layout == "esquina"
 
 
-## Distribución «esquina» (Fase 1): ataque principal libre en la esquina inferior derecha.
+## Distribución «esquina» (Fase 1 + T298 Safe Area): ataque principal libre en la esquina inferior derecha.
 func _raw_main_center() -> Vector2:
-	return Vector2(size.x - TOUCH_CORNER_MAIN * 0.5 * _ts() - 30.0, size.y - TOUCH_CORNER_MAIN * 0.5 * _ts() - 26.0)
+	var s := _safe()
+	return Vector2(size.x - float(s["right"]) - TOUCH_CORNER_MAIN * 0.5 * _ts() - 30.0,
+		size.y - float(s["bottom"]) - TOUCH_CORNER_MAIN * 0.5 * _ts() - 26.0)
 
 
 func _slot_rect(i: int) -> Rect2:
@@ -452,10 +459,12 @@ func _raw_flask_rect(i: int) -> Rect2:
 		var w := TOUCH_FLASK.x * _ts()
 		var h := TOUCH_FLASK.y * _ts()
 		# Centro-abajo: a la derecha del joystick inferior izquierdo y a la izquierda del abanico.
+		var s := _safe()
 		var arc_left := _raw_main_center().x - (float(TOUCH_CORNER_RING[0][0]) + TOUCH_SLOT * 0.5) * _ts()
 		var row_w := Inventory.FLASK_SLOTS * (w + 6.0) - 6.0
-		var left := clampf(arc_left - 24.0 - row_w, 250.0, maxf(250.0, size.x * 0.5 - row_w * 0.5))
-		var row := Rect2(left, size.y - h - 18.0, row_w, h)
+		var min_left := 250.0 + float(s["left"])
+		var left := clampf(arc_left - 24.0 - row_w, min_left, maxf(min_left, size.x * 0.5 - row_w * 0.5))
+		var row := Rect2(left, size.y - float(s["bottom"]) - h - 18.0, row_w, h)
 		var moved := Touch.customized("flasks", row)
 		var k := moved.size.x / row.size.x
 		return Rect2(moved.position + Vector2(i * (w + 6.0) * k, 0.0), Vector2(w, h) * k)

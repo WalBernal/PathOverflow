@@ -279,3 +279,40 @@ static func nearest_button(pos: Vector2, rects: Array) -> int:
 			best_ratio = ratio
 			best = k
 	return best
+
+
+## Recorte seguro simulado para pruebas y vistas previas 20:9 con notch (T298).
+static var safe_area_override := Rect2i()
+static var safe_screen_override := Vector2i()
+
+
+## Márgenes seguros {left, top, right, bottom} en coordenadas de viewport (T298).
+## Convierte el safe_area físico (píxeles de pantalla) a la escala del viewport.
+static func safe_insets(viewport_size: Vector2, screen_size: Vector2i, safe_rect: Rect2i) -> Dictionary:
+	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0 or screen_size.x <= 0 or screen_size.y <= 0 \
+			or safe_rect.size.x <= 0 or safe_rect.size.y <= 0:
+		return {"left": 0.0, "top": 0.0, "right": 0.0, "bottom": 0.0}
+	var sx := viewport_size.x / float(screen_size.x)
+	var sy := viewport_size.y / float(screen_size.y)
+	var max_x := viewport_size.x * 0.15
+	var max_y := viewport_size.y * 0.15
+	return {
+		"left": clampf(float(safe_rect.position.x) * sx, 0.0, max_x),
+		"top": clampf(float(safe_rect.position.y) * sy, 0.0, max_y),
+		"right": clampf(float(screen_size.x - safe_rect.end.x) * sx, 0.0, max_x),
+		"bottom": clampf(float(screen_size.y - safe_rect.end.y) * sy, 0.0, max_y),
+	}
+
+
+## Márgenes seguros actuales en este dispositivo (0 en PC salvo override).
+static func current_safe_insets(viewport_size: Vector2) -> Dictionary:
+	if safe_area_override.size != Vector2i.ZERO:
+		var scr := safe_screen_override if safe_screen_override != Vector2i.ZERO else DisplayServer.window_get_size()
+		return safe_insets(viewport_size, scr, safe_area_override)
+	if not (GameSettings.is_mobile() or force):
+		return {"left": 0.0, "top": 0.0, "right": 0.0, "bottom": 0.0}
+	var safe := DisplayServer.get_display_safe_area()
+	var win := DisplayServer.window_get_size()
+	if win.x <= 0 or win.y <= 0:
+		win = DisplayServer.screen_get_size()
+	return safe_insets(viewport_size, win, safe)

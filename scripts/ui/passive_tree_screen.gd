@@ -43,6 +43,7 @@ var _plan_label: Label
 ## ruta sugerida para novatos y tarjeta inferior (bottom sheet) al tocar un nodo.
 var _side_panel: PanelContainer
 var _plan_row: HBoxContainer
+var _top_bar: PanelContainer
 var _hint_label: Label
 var _stats_toggle: Button
 var _plan_toggle: Button
@@ -99,6 +100,29 @@ func _apply_touch_mode() -> void:
 			"Click izq.: asignar  ·  Click der.: quitar (cuesta tokens)  ·  Arrastrar: mover  ·  Rueda: zoom  ·  Enter: siguiente resultado"
 	if touch and _tooltip:
 		_tooltip.visible = false
+	_apply_safe_area()
+
+
+func _apply_safe_area() -> void:
+	var s := Touch.current_safe_insets(size)
+	var l := float(s["left"])
+	var t := float(s["top"])
+	var r := float(s["right"])
+	var b := float(s["bottom"])
+	if _top_bar:
+		_top_bar.offset_left = l
+		_top_bar.offset_right = -r
+		_top_bar.offset_top = t
+	if _zoom_box:
+		_zoom_box.offset_left = -210.0 - r
+		_zoom_box.offset_right = -14.0 - r
+		_zoom_box.offset_top = -60.0 - b
+		_zoom_box.offset_bottom = -14.0 - b
+	if _touch_sheet:
+		_touch_sheet.offset_left = 14.0 + l
+		_touch_sheet.offset_right = -224.0 - r
+		_touch_sheet.offset_top = -188.0 - b
+		_touch_sheet.offset_bottom = -14.0 - b
 
 
 func _process(_delta: float) -> void:
@@ -125,6 +149,7 @@ func _build_ui() -> void:
 		_ascendancy_panel.open(_character))
 
 	var top := PanelContainer.new()
+	_top_bar = top
 	add_child(top)
 	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	var rows := VBoxContainer.new()

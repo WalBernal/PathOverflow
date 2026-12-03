@@ -44,12 +44,14 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
-## Joystick fijo (Fase 1): cómodamente en la esquina inferior izquierda (en espejo si zurdo),
-## libre de orbes.
+## Joystick fijo (Fase 1 + T298 Safe Area): cómodamente en la esquina inferior izquierda (en espejo si zurdo),
+## libre de orbes y recortes de pantalla.
 func fixed_base() -> Vector2:
+	var s := Touch.current_safe_insets(size)
 	var r := Rect2(ZONE.position * size, ZONE.size * size)
-	var x := r.position.x + minf(FIXED_INSET, Touch.STICK_RADIUS + 46.0)
-	var y := size.y - Touch.STICK_RADIUS - 34.0
+	var edge := float(s["right"]) if Touch.left_handed else float(s["left"])
+	var x := r.position.x + edge + minf(FIXED_INSET, Touch.STICK_RADIUS + 46.0)
+	var y := size.y - float(s["bottom"]) - Touch.STICK_RADIUS - 34.0
 	return Vector2(size.x - x if Touch.left_handed else x, y)
 
 
