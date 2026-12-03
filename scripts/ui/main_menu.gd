@@ -286,6 +286,7 @@ func open_classroom_mode() -> void:
 		_leaving = true
 		if modal != null and is_instance_valid(modal):
 			modal.cancel()
+		SoundMap.play_classroom_start()
 		GameData.current_character = GameData.create_classroom_character(cid)
 		ScreenTransition.change_scene(get_tree(), GameData.WORLD_SCENE)
 	for cdef in GameData.classes:

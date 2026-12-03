@@ -199,3 +199,32 @@ static func step(style: String) -> String:
 
 static func play_step() -> void:
 	Sfx.play(step(floor_style), -18.0, randf_range(0.88, 1.12))
+
+
+## Capas sonoras para combos elementales v7 (T296): [[sfx, db, pitch]].
+static func combo_layers(callout_text: String) -> Array:
+	match callout_text:
+		"¡ROTURA!":
+			return [["shatter", -5.0, 1.06], ["hit_crystal", -8.0, 1.15]]
+		"¡CHOQUE TÉRMICO!":
+			return [["imp_ice", -5.0, 1.1], ["imp_fire", -7.0, 0.92]]
+		"¡SOBRECARGA!":
+			return [["explosion", -7.0, 1.18], ["imp_zap", -6.0, 1.1]]
+		"¡SUPERCONDUCTOR!":
+			return [["arc", -6.0, 1.15], ["lay_chime", -9.0, 1.25]]
+	return [["lay_chime", -8.0, 1.12]]
+
+
+static func play_combo(callout_text: String) -> void:
+	for layer in combo_layers(callout_text):
+		Sfx.play(String(layer[0]), float(layer[1]), float(layer[2]))
+
+
+static func play_ram_fusion() -> void:
+	Sfx.play("pick_board", -4.0, 1.08)
+	Sfx.play("lay_chime", -5.0, 1.24)
+
+
+static func play_classroom_start() -> void:
+	Sfx.play("ui_open", -4.0, 1.08)
+	Sfx.play("lay_click", -6.0, 1.18)

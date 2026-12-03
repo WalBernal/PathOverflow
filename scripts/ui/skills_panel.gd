@@ -538,7 +538,8 @@ func _build_right() -> void:
 			var to_name := String(fc["to_name"])
 			var fb := _action("Fusionar", func() -> void:
 				if RamFusion.fuse(character.inventory, from_id, ram_defs) != null:
-					Sfx.play("coin", -6.0, 1.35)
+					SoundMap.play_ram_fusion()
+					Haptics.pulse("button")
 					message.emit("⚡ Fusionado: 3× %s → %s" % [from_name, to_name]))
 			frow.add_child(fb)
 			fbox.add_child(frow)
