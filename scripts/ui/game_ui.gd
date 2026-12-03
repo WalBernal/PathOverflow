@@ -195,10 +195,13 @@ func setup(player: Player, enemies: EnemyManager, character: CharacterData, loot
 	_root.add_child(minimap)
 	minimap.anchor_left = 1.0
 	minimap.anchor_right = 1.0
-	minimap.offset_left = -Minimap.RADIUS * 2.0 - 18.0
-	minimap.offset_right = -18.0
-	minimap.offset_top = 14.0
-	minimap.offset_bottom = 14.0 + minimap.custom_minimum_size.y
+	var safe := Touch.current_safe_insets(get_viewport().get_visible_rect().size) if get_viewport() != null else {"left": 0.0, "top": 0.0, "right": 0.0, "bottom": 0.0}
+	var safe_r := float(safe["right"])
+	var safe_t := float(safe["top"])
+	minimap.offset_left = -Minimap.RADIUS * 2.0 - 18.0 - safe_r
+	minimap.offset_right = -18.0 - safe_r
+	minimap.offset_top = 14.0 + safe_t
+	minimap.offset_bottom = 14.0 + safe_t + minimap.custom_minimum_size.y
 
 	# Mapa grande (Tab), por encima del HUD y debajo de las ventanas.
 	world_map = WorldMap.new()
@@ -224,8 +227,8 @@ func setup(player: Player, enemies: EnemyManager, character: CharacterData, loot
 	_root.add_child(quest_tracker)
 	quest_tracker.anchor_left = 1.0
 	quest_tracker.anchor_right = 1.0
-	quest_tracker.offset_left = -QuestTracker.WIDTH - 10.0
-	quest_tracker.offset_right = -10.0
+	quest_tracker.offset_left = -QuestTracker.WIDTH - 10.0 - safe_r
+	quest_tracker.offset_right = -10.0 - safe_r
 	quest_tracker.offset_top = minimap.offset_bottom + 6.0
 	quest_tracker.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	if quests:
@@ -486,6 +489,8 @@ func open_shop(stock: Array[Item], vendor := "nacho") -> void:
 	dialogue_box.close()
 	_open_trade_panel(shop_panel)
 	shop_panel.open(stock, vendor)
+	if Touch.shown():
+		inventory_panel.bag_click_override = func(idx: int) -> void: shop_panel.select_bag_for_sell(idx)
 
 
 ## Alijo de la cuenta: click en la bolsa guarda, click en el alijo saca.

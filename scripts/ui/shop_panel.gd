@@ -15,7 +15,12 @@ signal close_requested
 signal refresh_requested
 
 const CELL := 54.0
+const TOUCH_CELL := 64.0
 const COLUMNS := 6
+
+
+static func cell_size() -> float:
+	return TOUCH_CELL if Touch.shown() else CELL
 const BUYBACK_SIZE := 5
 const FILTERS := ["todo", "str", "dex", "int", "ram", "flask"]
 const FILTER_NAMES := {"todo": "Todo", "str": "Placas FUE", "dex": "Placas DES", "int": "Placas INT", "ram": "RAM", "flask": "Pociones"}
@@ -51,7 +56,7 @@ var _grid: GridContainer
 var _pockets_box: VBoxContainer
 var _special: HBoxContainer
 var _buyback_row: HBoxContainer
-var _filter_row: HBoxContainer
+var _filter_row: HFlowContainer
 var _tokens_label: Label
 var _hint: Label
 var _sell_cell: ItemCell
@@ -59,6 +64,11 @@ var _refresh_button: Button
 var _bulk_normal: Button
 var _bulk_magic: Button
 var _bulk_junk: Button
+## Barra de confirmación en un toque para móvil (T299): evita depender de arrastrar o comprar por error.
+var _touch_bar: PanelContainer
+var _touch_bar_label: Label
+var _touch_bar_action: Button
+var _pending_touch: Dictionary = {}   # {kind: "shop"|"buyback"|"sell", index: int}
 ## Ayuda bajo «Vender», con el gesto de marcar del control que usas (T213).
 var _sell_help: Label
 var _scroll: ScrollContainer
@@ -117,13 +127,32 @@ func _ready() -> void:
 	scene.add_child(right)
 	_tokens_label = UiStyle.label("", 18, Economy.COLOR)
 	right.add_child(_tokens_label)
-	_filter_row = HBoxContainer.new()
-	_filter_row.add_theme_constant_override("separation", 4)
+	_filter_row = HFlowContainer.new()
+	_filter_row.add_theme_constant_override("h_separation", 6)
+	_filter_row.add_theme_constant_override("v_separation", 6)
 	right.add_child(_filter_row)
 	for f in FILTERS:
 		var b := UiStyle.button(FILTER_NAMES[f], _set_filter.bind(f), 0)
 		b.toggle_mode = true
 		_filter_row.add_child(b)
+	# Barra táctil de acción en un toque (T299): Comprar / Recomprar / Vender sin drag & drop.
+	_touch_bar = PanelContainer.new()
+	_touch_bar.visible = false
+	_touch_bar.add_theme_stylebox_override("panel", UiStyle.inset_style(UiStyle.ACCENT))
+	right.add_child(_touch_bar)
+	var tb_row := HBoxContainer.new()
+	tb_row.add_theme_constant_override("separation", 8)
+	_touch_bar.add_child(tb_row)
+	_touch_bar_label = UiStyle.label("", 13, UiStyle.TEXT)
+	_touch_bar_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_touch_bar_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tb_row.add_child(_touch_bar_label)
+	_touch_bar_action = UiStyle.button("Confirmar", _confirm_touch_action, 150)
+	_touch_bar_action.custom_minimum_size.y = 46
+	tb_row.add_child(_touch_bar_action)
+	var tb_cancel := UiStyle.button("✕", _clear_touch_action, 44)
+	tb_cancel.custom_minimum_size.y = 46
+	tb_row.add_child(tb_cancel)
 	_lining = PanelContainer.new()
 	right.add_child(_lining)
 	var lining_box := VBoxContainer.new()
@@ -153,13 +182,14 @@ func _ready() -> void:
 	_sell_cell.dropped.connect(_on_sell_dropped)
 	sell_row.add_child(_sell_cell)
 	var bulk := VBoxContainer.new()
+	bulk.add_theme_constant_override("separation", 6)
 	sell_row.add_child(bulk)
-	_bulk_normal = UiStyle.button("", sell_bulk.bind(Rarity.Item.NORMAL), 240)
-	_bulk_magic = UiStyle.button("", sell_bulk.bind(Rarity.Item.MAGIC), 240)
-	_bulk_junk = UiStyle.button("", sell_junk, 240)
+	_bulk_junk = UiStyle.button("", sell_junk, 260)
+	_bulk_normal = UiStyle.button("", sell_bulk.bind(Rarity.Item.NORMAL), 260)
+	_bulk_magic = UiStyle.button("", sell_bulk.bind(Rarity.Item.MAGIC), 260)
+	bulk.add_child(_bulk_junk)
 	bulk.add_child(_bulk_normal)
 	bulk.add_child(_bulk_magic)
-	bulk.add_child(_bulk_junk)
 	_sell_help = UiStyle.label("", 12, UiStyle.MUTED)
 	box.add_child(_sell_help)
 	box.add_child(UiStyle.section_header("Recomprar"))
@@ -295,13 +325,23 @@ func open_contraband() -> void:
 
 
 func _rebuild() -> void:
+	_clear_touch_action()
+	var touch := Touch.shown()
+	var side := cell_size()
+	if _sell_cell:
+		_sell_cell.custom_minimum_size = Vector2(side, side)
 	for row in [_grid, _special, _buyback_row]:
 		for c in row.get_children():
 			row.remove_child(c)
 			c.queue_free()
 	var f := filter if vendor == "nacho" else "todo"
 	for k in _filter_row.get_child_count():
-		(_filter_row.get_child(k) as Button).button_pressed = FILTERS[k] == f
+		var fb := _filter_row.get_child(k) as Button
+		fb.button_pressed = FILTERS[k] == f
+		fb.custom_minimum_size.y = 44.0 if touch else 0.0
+	for btn in [_bulk_junk, _bulk_normal, _bulk_magic, _refresh_button]:
+		if btn:
+			btn.custom_minimum_size.y = 44.0 if touch else 0.0
 	for i in stock.size():
 		var tag := Economy.shop_tag(stock[i])
 		if tag == Economy.TAG_DEAL:
@@ -311,6 +351,7 @@ func _rebuild() -> void:
 				_special.add_child(_pocket(_stock_cell(i, "Contrabando", Color("e06c6c")), "Bolsillo secreto", true))
 			else:
 				var b := UiStyle.button("Abrir el bolsillo secreto", open_contraband, 0)
+				b.custom_minimum_size.y = 44.0 if touch else 0.0
 				b.tooltip_text = "Nacho mira a los lados antes de enseñarlo."
 				_special.add_child(_pocket(b, "Bolsillo secreto (cerrado)", false))
 		elif passes_filter(stock[i], f) and stock[i] != null:
@@ -318,7 +359,7 @@ func _rebuild() -> void:
 	for k in buyback.size():
 		var cell := ItemCell.new()
 		cell.location = {"kind": "buyback", "index": k}
-		cell.custom_minimum_size = Vector2(CELL, CELL)
+		cell.custom_minimum_size = Vector2(side, side)
 		cell.show_skill_icon = true
 		cell.set_item(buyback[k]["item"])
 		cell.clicked.connect(_on_buyback_clicked)
@@ -358,9 +399,10 @@ func _stock_cell(i: int, caption := "", caption_color := UiStyle.MUTED) -> Contr
 		col.add_child(UiStyle.label(caption, 11, caption_color))
 	elif vendor == "nacho":
 		col.add_child(_hook())
+	var side := cell_size()
 	var cell := ItemCell.new()
 	cell.location = {"kind": "shop", "index": i}
-	cell.custom_minimum_size = Vector2(CELL, CELL)
+	cell.custom_minimum_size = Vector2(side, side)
 	cell.show_skill_icon = true
 	cell.set_item(stock[i])
 	cell.clicked.connect(_on_item_clicked)
@@ -374,11 +416,12 @@ func _stock_cell(i: int, caption := "", caption_color := UiStyle.MUTED) -> Contr
 
 ## Un gancho de metal del forro, encima de cada artículo.
 static func _hook() -> Control:
+	var side := cell_size()
 	var c := Control.new()
-	c.custom_minimum_size = Vector2(CELL, 10)
+	c.custom_minimum_size = Vector2(side, 10)
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	c.draw.connect(func() -> void:
-		var x := CELL * 0.5
+		var x := side * 0.5
 		c.draw_line(Vector2(x, 0), Vector2(x, 5), Color("9a9aa8"), 2.0)
 		c.draw_arc(Vector2(x - 3, 5), 3.0, 0.0, PI, 6, Color("9a9aa8"), 2.0))
 	return c
@@ -440,29 +483,98 @@ func buy(i: int) -> bool:
 func _on_item_clicked(cell: ItemCell, button: MouseButton) -> void:
 	if button != MOUSE_BUTTON_LEFT or cell.item == null:
 		return
-	buy(int(cell.location["index"]))
+	var idx := int(cell.location["index"])
+	if Touch.shown():
+		var price := Economy.shop_price(cell.item)
+		_show_touch_action("shop", idx, "%s" % cell.item.display_name(), "Comprar · %d" % price, price > character.tokens)
+		_on_item_hovered(cell, true)
+		return
+	buy(idx)
 
 
 func _on_buyback_clicked(cell: ItemCell, button: MouseButton) -> void:
 	if button != MOUSE_BUTTON_LEFT or cell.item == null:
 		return
 	var k: int = cell.location["index"]
+	if Touch.shown():
+		var entry_t: Dictionary = buyback[k]
+		var p_t := int(entry_t["price"])
+		_show_touch_action("buyback", k, (entry_t["item"] as Item).display_name(), "Recomprar · %d" % p_t, p_t > character.tokens)
+		_on_item_hovered(cell, true)
+		return
+	_buyback_at(k)
+
+
+func _buyback_at(k: int) -> bool:
+	if k < 0 or k >= buyback.size():
+		return false
 	var entry: Dictionary = buyback[k]
 	if character.inventory.free_bag_index() == -1:
 		message.emit("Inventario lleno. Como tu backlog.")
 		say("full")
-		return
+		return false
 	if not character.spend_tokens(int(entry["price"])):
 		message.emit("Para recomprarlo te faltan %d tokens." % (int(entry["price"]) - character.tokens))
 		say("broke")
-		return
+		return false
 	character.inventory.add_item(entry["item"])
 	buyback.remove_at(k)
 	Sfx.play("ui_buy")
 	message.emit("Recompraste %s." % (entry["item"] as Item).display_name())
 	say("buyback")
-	_tooltip.hide()
+	if _tooltip:
+		_tooltip.hide()
 	_rebuild()
+	return true
+
+
+## Selecciona un objeto de la bolsa para venderlo en un toque desde móvil (T299).
+func select_bag_for_sell(bag_index: int) -> void:
+	if character == null or bag_index < 0 or bag_index >= character.inventory.bag.size():
+		return
+	var item: Item = character.inventory.bag[bag_index]
+	if item == null:
+		return
+	if item is KeyItem:
+		message.emit("Eso no se vende: lo vas a necesitar.")
+		return
+	if item.locked:
+		message.emit("Está bloqueado. Quítale el candado si de verdad lo quieres vender.")
+		return
+	var val := Economy.sell_price(item)
+	_show_touch_action("sell", bag_index, item.display_name(), "Vender · +%d" % val, false)
+
+
+func _show_touch_action(kind: String, index: int, item_name: String, btn_text: String, disabled: bool) -> void:
+	_pending_touch = {"kind": kind, "index": index}
+	if _touch_bar == null:
+		return
+	_touch_bar_label.text = item_name
+	_touch_bar_action.text = btn_text
+	_touch_bar_action.disabled = disabled
+	_touch_bar.visible = true
+	_fit_height.call_deferred()
+
+
+func _clear_touch_action() -> void:
+	_pending_touch = {}
+	if _touch_bar:
+		_touch_bar.visible = false
+
+
+func _confirm_touch_action() -> void:
+	if _pending_touch.is_empty():
+		return
+	var kind := String(_pending_touch["kind"])
+	var idx := int(_pending_touch["index"])
+	_clear_touch_action()
+	match kind:
+		"shop":
+			buy(idx)
+		"buyback":
+			_buyback_at(idx)
+		"sell":
+			sell_bag_index(idx)
 
 
 func _on_item_hovered(cell: ItemCell, inside: bool) -> void:
@@ -507,15 +619,21 @@ func _on_sell_dropped(_target: ItemCell, payload: Dictionary) -> void:
 	if from.get("kind", "") != "bag":
 		message.emit("Solo se vende desde la bolsa. Quítatelo primero.")
 		return
+	sell_bag_index(int(from.get("index", -1)))
+
+
+## Vende un objeto de la bolsa por índice (usado al arrastrar y en un toque móvil, T299).
+func sell_bag_index(bag_index: int) -> bool:
+	var from := {"kind": "bag", "index": bag_index}
 	var item := ItemTransfer.get_at(character.inventory, from)
 	if item == null:
-		return
+		return false
 	if item is KeyItem:
 		message.emit("Eso no se vende: lo vas a necesitar.")
-		return
+		return false
 	if item.locked:
 		message.emit("Está bloqueado. Quítale el candado (%s en la bolsa) si de verdad lo quieres vender." % InventoryPanel.gesture_in_sentence(InventoryPanel.mark_gesture()))
-		return
+		return false
 	var value := Economy.sell_price(item)
 	ItemTransfer.take(character, from)
 	character.add_tokens(value)
@@ -523,8 +641,10 @@ func _on_sell_dropped(_target: ItemCell, payload: Dictionary) -> void:
 	Sfx.play("coin")
 	message.emit("Vendiste %s por %d tokens." % [item.display_name(), value])
 	say("sell")
-	_tooltip.hide()
+	if _tooltip:
+		_tooltip.hide()
 	_rebuild()
+	return true
 
 
 ## Vende de golpe el equipo de la bolsa hasta `max_rarity` (normal o mágico).
