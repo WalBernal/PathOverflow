@@ -12280,3 +12280,64 @@ func _test_v7_improvements() -> void:
 		var routes := PassivePlan.routes_for_class(String(cdef["id"]))
 		_check(routes.size() == 2 and String(routes[0]["name"]) != String(routes[1]["name"]),
 			"%s tiene 2 rutas sugeridas distintas" % cdef["id"])
+
+	# 5. Sprint 1 (T294): historial de daño recibido en Player.
+	var p := Player.new()
+	p.setup(c, null)
+	for k in 7:
+		p.record_damage({"source": "Bug #%d" % k, "affixes": ["veloz"], "damage_type": "fire", "amount": 10.0 + k})
+	var dlog := p.recent_damage_log()
+	_check(dlog.size() == Player.DAMAGE_LOG_MAX and String(dlog[0]["source"]) == "Bug #2" and String(dlog[4]["source"]) == "Bug #6",
+		"T294: historial de daño limitado a los últimos %d golpes en orden" % Player.DAMAGE_LOG_MAX)
+	p.refill()
+	_check(p.recent_damage_log().is_empty(), "T294: refill limpia el historial de daño")
+	p.take_damage(15.0, {"source": "Daemon de Frío", "affixes": ["gelido"], "damage_type": "cold", "is_crit": true})
+	var after_hit := p.recent_damage_log()
+	_check(after_hit.size() == 1 and String(after_hit[0]["source"]) == "Daemon de Frío" and String(after_hit[0]["damage_type"]) == "cold",
+		"T294: take_damage registra atacante y tipo de daño")
+	p.free()
+	# 6. Sprint 1 (T295): Post-Mortem real en DeathDump.
+	var pm_res := DeathDump.diagnose({
+		"log": [{"source": "Daemon de Frío", "damage_type": "cold", "amount": 90.0, "is_dot": false}],
+		"res": {"cold": 8.0}, "max_life": 300.0, "unused_life_flask": false,
+	}, 10)
+	_check(pm_res.contains("Frío") and pm_res.contains("8%"), "T295: diagnóstico detecta resistencia elemental baja")
+	var pm_dot := DeathDump.diagnose({
+		"log": [{"source": "Charco tóxico", "damage_type": "chaos", "amount": 12.0, "is_dot": true}],
+		"res": {"chaos": 40.0}, "max_life": 300.0, "unused_life_flask": true,
+	}, 10)
+	_check(pm_dot.contains("daño prolongado"), "T295: diagnóstico detecta muerte por DoT")
+	var pm_flask := DeathDump.diagnose({
+		"log": [{"source": "Bug", "damage_type": "physical", "amount": 40.0, "is_dot": false}],
+		"res": {}, "max_life": 300.0, "unused_life_flask": true,
+	}, 10)
+	_check(pm_flask.contains("poción de vida"), "T295: diagnóstico avisa de poción sin usar")
+	var pm_burst := DeathDump.diagnose({
+		"log": [{"source": "Jefe", "damage_type": "physical", "amount": 200.0, "is_dot": false}],
+		"res": {}, "max_life": 300.0, "unused_life_flask": false,
+	}, 10)
+	_check(pm_burst.contains("Golpe masivo"), "T295: diagnóstico detecta golpe masivo")
+	var pm_txt := DeathDump.text("Sala de Servidores", 12, true, {
+		"log": [
+			{"source": "Bug menor", "damage_type": "physical", "amount": 25.0},
+			{"source": "Daemon de Frío", "affixes": ["gelido"], "damage_type": "cold", "amount": 140.0, "is_crit": true},
+		],
+		"res": {"cold": 5.0}, "max_life": 280.0,
+	})
+	_check(pm_txt.contains("Daemon de Frío") and pm_txt.contains("CRÍTICO") and pm_txt.contains("POST-MORTEM:") and pm_txt.contains("previos:"),
+		"T295: DeathDump incluye golpe letal, previos y POST-MORTEM")
+	# 7. Sprint 1 (T296): háptica y capas sonoras v7.
+	var tf_was := Touch.force
+	var hv_was := Haptics.enabled()
+	Touch.force = true
+	Haptics.set_enabled(true)
+	Haptics._last = 500.0
+	Haptics._last_low_life = 500.0
+	_check(Haptics.would_pulse("combo", 500.5) and Haptics.would_pulse("dodge", 500.5),
+		"T296: háptica acepta combo y dodge")
+	_check(not Haptics.would_pulse("low_life", 501.0) and Haptics.would_pulse("low_life", 505.0),
+		"T296: low_life respeta su respiro de %.1f s" % Haptics.LOW_LIFE_GAP)
+	Haptics.set_enabled(hv_was)
+	Touch.force = tf_was
+	for callout in ["¡ROTURA!", "¡CHOQUE TÉRMICO!", "¡SOBRECARGA!", "¡SUPERCONDUCTOR!"]:
+		_check(SoundMap.combo_layers(callout).size() == 2, "T296: %s tiene 2 capas sonoras" % callout)

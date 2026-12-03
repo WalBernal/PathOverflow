@@ -47,14 +47,14 @@ Las tareas están organizadas por **Sprints** secuenciales. Dentro de cada Sprin
 
 **Meta del sprint:** que morir enseñe algo útil (sin perder el sarcasmo) y que los combos elementales, la esquiva y la fusión de RAM tengan respuesta táctil y sonora inmediata.
 
-### [ ] T294 · Historial de daño recibido (últimos golpes) · S
+### [x] T294 · Historial de daño recibido (últimos golpes) · S
 **Categoría:** Feature / Combate · **Archivos:** `scripts/game/player.gd`, `scripts/game/enemy_manager.gd`
 - Guardar un buffer circular con los últimos 5 eventos de daño recibidos por el jugador: `{source_name, affixes, damage_type, amount, is_crit, is_dot, time}`.
 - Registrar también la fuente del daño degenerativo (sangrado, ignición, veneno) cuando remata al jugador.
 - Limpiar el historial al reaparecer en campamento o cambiar de personaje.
 - **Hecho cuando:** `Player` expone `recent_damage_log()` con los últimos golpes ordenados del más antiguo al letal, validado con pruebas unitarias en `tests/test_core.gd`.
 
-### [ ] T295 · Pantalla de muerte «Post-Mortem» con diagnóstico real · M
+### [x] T295 · Pantalla de muerte «Post-Mortem» con diagnóstico real · M
 **Categoría:** Feature / UI / Humor · **Archivos:** `scripts/ui/death_dump.gd`, `scripts/ui/game_ui.gd`
 - Reemplazar el *stack trace* estático de `DeathDump.text()` por un volcado dinámico que conserve la estética de terminal/excepción pero muestre:
   1. Quién te mató (nombre del enemigo/jefe y sus afijos) y el golpe letal (`-142 Frío · CRÍTICO` o `Sangrado`).
@@ -63,13 +63,13 @@ Las tareas están organizadas por **Sprints** secuenciales. Dentro de cada Sprin
 - Asegurar legibilidad en pantalla móvil (fuente escalada y sin desbordar).
 - **Hecho cuando:** `DeathDump.text()` acepta los datos reales de muerte y genera diagnósticos distintos según la causa; probado en `tests/test_core.gd` y visible al morir en partida.
 
-### [ ] T296 · Háptica diferenciada y SFX para mecánicas v7 · S
+### [x] T296 · Háptica diferenciada y SFX para mecánicas v7 · S
 **Categoría:** Game Feel / Móvil / Audio · **Archivos:** `scripts/core/haptics.gd`, `scripts/core/retro_sfx.gd`, `scripts/core/sound_map.gd`, `scripts/game/enemy_manager.gd`, `scripts/game/player.gd`, `scripts/ui/skills_panel.gd`
 - Añadir nuevos patrones en `Haptics.PULSES`: `combo` (doble pulso breve para combos elementales), `dodge` (pulso ligero al esquivar) y `low_life` (latido suave con *cooldown* al cruzar < 25 % HP).
 - Conectar efectos sonoros distintivos en `RetroSfx`/`SoundMap` para: activación de combo elemental (`¡ROTURA!`, `¡SOBRECARGA!`, etc.), fusión de RAM exitosa y apertura del modo `⚡ Reto de Aula`.
 - **Hecho cuando:** los nuevos pulsos pasan pruebas en `tests/test_core.gd` (respetando `GAP` y ajuste de vibración) y todos los eventos disparan sonido sin errores en modo headless.
 
-### [ ] T297 · Cierre Sprint 1: pruebas y revisión de regresión · S
+### [x] T297 · Cierre Sprint 1: pruebas y revisión de regresión · S
 **Categoría:** QA · **Archivos:** `tests/test_core.gd`
 - Ejecutar `tools/check_scripts.gd`, `tests/test_core.gd` y `tools/play_mobile.tscn`.
 - Verificar que no haya regresiones de FPS ni solapes en el volcado de muerte táctil.
@@ -246,4 +246,5 @@ Las tareas están organizadas por **Sprints** secuenciales. Dentro de cada Sprin
 ## Registro
 
 - *2026-11-29* · Creación de `docs/Roadmap_7.md` con 6 Sprints (`T294`–`T318`) a partir del cierre de Fases 1–4 y Bloques 1–3 en `feature/rediseno-v7`.
+- *2026-12-02* · **Sprint 1 cerrado (`T294`–`T297`)**: historial circular de últimos 5 impactos en `Player` con metadatos reales desde `EnemyManager` (`T294`), pantalla de muerte *Post-Mortem* con golpe letal, historial previo y diagnóstico accionable en `DeathDump`/`GameUI` (`T295`), pulsos hápticos (`combo`, `dodge`, `low_life` con respiro de 4 s) y capas sonoras v7 en `Haptics`/`SoundMap` (`T296`), y validación verde (`check_scripts` 277/277, piloto móvil 3 zonas 117/95/84 FPS, `test_core` OK).
 
