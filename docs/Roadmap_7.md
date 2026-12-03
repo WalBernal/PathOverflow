@@ -81,32 +81,32 @@ Las tareas están organizadas por **Sprints** secuenciales. Dentro de cada Sprin
 
 **Meta del sprint:** eliminar los últimos rezagos de UI "solo PC" y proteger la interfaz contra *notches*, cámaras perforadas y barras de gestos en teléfonos modernos (20:9).
 
-### [ ] T298 · Soporte de *Safe Area* en HUD, controles táctiles y árbol · M
+### [x] T298 · Soporte de *Safe Area* en HUD, controles táctiles y árbol · M
 **Categoría:** UI / Móvil / Corrección · **Archivos:** `scripts/core/touch.gd`, `scripts/ui/hud.gd`, `scripts/ui/touch_controls.gd`, `scripts/ui/game_ui.gd`, `scripts/ui/passive_tree_screen.gd`
 - Crear helper puro `Touch.safe_insets(viewport_size, safe_rect)` (testeable sin pantalla real) que calcule márgenes izquierdo, derecho, superior e inferior seguros en coordenadas de viewport.
 - Aplicar estos márgenes a: tarjeta de vitals, barra de botones del HUD, minimapa, joystick fijo, arco de habilidades y barra superior del árbol de pasivas.
 - **Hecho cuando:** en simulación de teléfono 20:9 con *notch* lateral e indicador inferior, ningún control queda recortado ni encimado, y `Touch.safe_insets()` tiene pruebas unitarias.
 
-### [ ] T299 · Tienda táctil sin *drag & drop* obligatorio · M
+### [x] T299 · Tienda táctil sin *drag & drop* obligatorio · M
 **Categoría:** UI / Móvil · **Archivos:** `scripts/ui/shop_panel.gd`, `scripts/ui/inventory_panel.gd`
 - En modo táctil: subir celdas de `54 px` a `64 px`, organizar filtros (`Todo`, `Placas`, `RAM`, `Pociones`) en botones cómodos (`>= 44 px` de alto) y añadir botón directo **«Vender basura»** (vende en un toque todos los ítems marcados como basura con confirmación rápida y soporte de recompra).
 - Permitir comprar y vender con **toque → barra de acción inferior** («Comprar · X tokens» / «Vender · +Y tokens») sin exigir arrastrar al recuadro de venta.
 - **Hecho cuando:** un jugador móvil puede filtrar, comprar, vender basura y recomprar con una sola mano; verificado con pruebas lógicas y captura móvil.
 
-### [ ] T300 · Mesa de Crafteo responsiva y clara en móvil · M
+### [x] T300 · Mesa de Crafteo responsiva y clara en móvil · M
 **Categoría:** UI / Móvil · **Archivos:** `scripts/ui/crafting_panel.gd`
 - Quitar el ancho mínimo rígido de `620 px` cuando `Touch.shown()` está activo; adaptar el contenedor al ancho disponible con `ScrollContainer` vertical cómodo.
 - Agrandar `OptionButton` de ranura/afijo y botones de parches (`>= 46 px` de alto) con coste y efecto en dos líneas legibles.
 - Resaltar en **verde** los afijos añadidos/mejorados y en **ámbar** los sustituidos tras cada parche, comparando el estado previo vs actual del objeto.
 - **Hecho cuando:** la mesa de crafteo cabe íntegra en 960×540 / pantallas móviles escaladas sin recortar texto ni requerir scroll horizontal.
 
-### [ ] T301 · Ajuste responsivo de `BossIntro`, `CharacterCreation` y `AscendancyPanel` · M
+### [x] T301 · Ajuste responsivo de `BossIntro`, `CharacterCreation` y `AscendancyPanel` · M
 **Categoría:** UI / Corrección · **Archivos:** `scripts/ui/boss_intro.gd`, `scripts/ui/character_creation.gd`, `scripts/ui/ascendancy_panel.gd`
 - Corregir `BossIntro._draw_band()` para escalar la franja, retrato del jefe y tipografía proporcionalmente al `view.size` (evitando textos cortados en pantallas estrechas o con escala UI > 120 %).
 - Revisar `CharacterCreation` y `AscendancyPanel` en modo táctil para garantizar botones `>= 44 px` y cero solapamientos en la ficha del egresado.
 - **Hecho cuando:** las tres pantallas se leen completas a escala UI 100 % y 140 % en resolución móvil.
 
-### [ ] T302 · Cierre Sprint 2: pruebas y validación visual móvil · S
+### [x] T302 · Cierre Sprint 2: pruebas y validación visual móvil · S
 **Categoría:** QA · **Archivos:** `tests/test_core.gd`
 - Correr `tools/check_scripts.gd`, `tests/test_core.gd` y piloto móvil verificando Tienda, Crafteo y *Safe Area*.
 - **Hecho cuando:** 0 errores y capturas móviles limpias.
@@ -247,4 +247,5 @@ Las tareas están organizadas por **Sprints** secuenciales. Dentro de cada Sprin
 
 - *2026-11-29* · Creación de `docs/Roadmap_7.md` con 6 Sprints (`T294`–`T318`) a partir del cierre de Fases 1–4 y Bloques 1–3 en `feature/rediseno-v7`.
 - *2026-12-02* · **Sprint 1 cerrado (`T294`–`T297`)**: historial circular de últimos 5 impactos en `Player` con metadatos reales desde `EnemyManager` (`T294`), pantalla de muerte *Post-Mortem* con golpe letal, historial previo y diagnóstico accionable en `DeathDump`/`GameUI` (`T295`), pulsos hápticos (`combo`, `dodge`, `low_life` con respiro de 4 s) y capas sonoras v7 en `Haptics`/`SoundMap` (`T296`), y validación verde (`check_scripts` 277/277, piloto móvil 3 zonas 117/95/84 FPS, `test_core` OK).
+- *2026-12-02* · **Sprint 2 cerrado (`T298`–`T302`)**: soporte de *Safe Area* (`Touch.safe_insets()` / `current_safe_insets()`) en HUD, joystick, minimapa, misiones y árbol pasivo (`T298`), Tienda táctil con celdas de 64 px, filtros en `HFlowContainer`, barra de compra/recompra/venta en un toque y botón rápido «Vender basura» (`T299`), Mesa de Crafteo responsiva con tarjetas táctiles y diff verde/ámbar de afijos (`T300`), escalado responsivo en `BossIntro`, `CharacterCreation` y `AscendancyPanel` (`T301`), y validación verde (`check_scripts` 277/277, `test_core` OK).
 

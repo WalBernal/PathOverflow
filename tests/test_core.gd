@@ -12341,3 +12341,30 @@ func _test_v7_improvements() -> void:
 	Touch.force = tf_was
 	for callout in ["¡ROTURA!", "¡CHOQUE TÉRMICO!", "¡SOBRECARGA!", "¡SUPERCONDUCTOR!"]:
 		_check(SoundMap.combo_layers(callout).size() == 2, "T296: %s tiene 2 capas sonoras" % callout)
+
+	# 8. Sprint 2 (T298): Safe Area en pantallas 20:9 con notch.
+	var ins := Touch.safe_insets(Vector2(1600, 900), Vector2i(2400, 1080), Rect2i(120, 0, 2220, 1026))
+	_check(absf(float(ins["left"]) - 80.0) < 0.5 and absf(float(ins["right"]) - 40.0) < 0.5 and absf(float(ins["bottom"]) - 45.0) < 0.5 and float(ins["top"]) == 0.0,
+		"T298: safe_insets escala correctamente el recorte físico al viewport")
+	var ins_zero := Touch.safe_insets(Vector2(1600, 900), Vector2i(1600, 900), Rect2i(0, 0, 1600, 900))
+	_check(float(ins_zero["left"]) == 0.0 and float(ins_zero["right"]) == 0.0 and float(ins_zero["top"]) == 0.0 and float(ins_zero["bottom"]) == 0.0,
+		"T298: sin recorte físico los márgenes seguros son 0")
+	# 9. Sprint 2 (T299): celda táctil de ShopPanel.
+	var tf_shop := Touch.force
+	Touch.force = false
+	_check(ShopPanel.cell_size() == ShopPanel.CELL, "T299: ShopPanel usa 54 px en PC")
+	Touch.force = true
+	_check(ShopPanel.cell_size() == ShopPanel.TOUCH_CELL and ShopPanel.TOUCH_CELL >= 64.0, "T299: ShopPanel usa >=64 px en táctil")
+	Touch.force = tf_shop
+	# 10. Sprint 2 (T300): diff de afijos verde/ámbar en CraftingPanel.
+	var cdiff := CraftingPanel.diff_affix_lines(
+		PackedStringArray(["+10 Vida", "+5% Fuego"]),
+		PackedStringArray(["+10 Vida", "+12% Frío", "+4 Armadura"]))
+	_check((cdiff["added"] as PackedStringArray).size() == 2 and (cdiff["removed"] as PackedStringArray).size() == 1
+		and (cdiff["added"] as PackedStringArray).has("+12% Frío") and (cdiff["removed"] as PackedStringArray).has("+5% Fuego"),
+		"T300: CraftingPanel.diff_affix_lines separa afijos añadidos y sustituidos")
+	# 11. Sprint 2 (T301): layout responsivo de BossIntro.
+	var bi_mob := BossIntro.layout_for(Vector2(960, 540))
+	var bi_pc := BossIntro.layout_for(Vector2(1600, 900))
+	_check(float(bi_mob["fig_size"]) < float(bi_pc["fig_size"]) and int(bi_mob["title_size"]) < int(bi_pc["title_size"]) and float(bi_mob["max_w"]) > 200.0,
+		"T301: BossIntro.layout_for escala retrato, franja y texto en móvil")
