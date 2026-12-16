@@ -162,3 +162,16 @@ static func _save(action: StringName, kind: String, value: int) -> void:
 		saved = {}
 	saved[kind] = value
 	GameSettings.set_value(SECTION, String(action), saved)
+
+
+const DEBUG_ACTIONS: Array[StringName] = [&"debug_spawn_wave", &"debug_clear_enemies", &"debug_spawn_boss", &"debug_drop_items"]
+
+
+## La acción de depuración de este evento, o vacía. En la versión publicada, siempre vacía:
+## son trucos, y hay clasificación en línea (T320).
+static func debug_action(event: InputEvent, debug_build := OS.is_debug_build()) -> StringName:
+	if debug_build:
+		for a in DEBUG_ACTIONS:
+			if event.is_action_pressed(a):
+				return a
+	return &""

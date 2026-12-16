@@ -25,9 +25,8 @@ const GAUGE_WIDTH := 14.0
 const TEXT_COLOR := UiStyle.TEXT
 const MUTED := UiStyle.MUTED
 
-## Línea de FPS y depuración arriba a la izquierda (T144, Pausa → Gráficos; en el
-## celular, apagada por defecto para no ensuciar la pantalla).
-static var show_fps := bool(GameSettings.get_value("interface", "show_fps", not OS.has_feature("mobile")))
+## Línea de FPS arriba a la izquierda (T144, Pausa → Gráficos): apagada por defecto (T320).
+static var show_fps := bool(GameSettings.get_value("interface", "show_fps", false))
 
 var player: Player
 var enemies: EnemyManager
@@ -676,8 +675,9 @@ func _process__body(delta: float) -> void:
 		_info.text = "FPS %d · %d enemigos" % [Engine.get_frames_per_second(), enemies.count()]
 	else:
 		_info.position = Vector2(12, 10)
-		_info.text = "FPS %d  ·  Enemigos %d  ·  Simulación %.2f ms  ·  F1-F4: depuración" % [
-			Engine.get_frames_per_second(), enemies.count(), enemies.last_simulation_ms]
+		_info.text = "FPS %d  ·  Enemigos %d  ·  Simulación %.2f ms%s" % [
+			Engine.get_frames_per_second(), enemies.count(), enemies.last_simulation_ms,
+			"  ·  F1-F4: depuración" if OS.is_debug_build() else ""]
 	_update_tooltips()
 
 

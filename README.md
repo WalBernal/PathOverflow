@@ -32,7 +32,7 @@ Por ahora es solo para un jugador en local, pero la lógica está escrita para p
 | L | Plegar o desplegar el registro de misiones |
 | P | Árbol pasivo (pausa el juego) |
 | Esc | Cierra lo abierto; si no hay nada, menú de pausa |
-| F1 / F2 / F3 / F4 | Depuración: +30 enemigos / limpiar / jefe único / botín de prueba |
+| F1 / F2 / F3 / F4 | Depuración (no en la versión publicada): +30 enemigos / limpiar / jefe único / botín de prueba |
 | R | Reaparecer en el pueblo del acto tras morir |
 | Click en un waypoint | Viajar a otro waypoint descubierto |
 
