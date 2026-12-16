@@ -167,10 +167,11 @@ static func _save(action: StringName, kind: String, value: int) -> void:
 const DEBUG_ACTIONS: Array[StringName] = [&"debug_spawn_wave", &"debug_clear_enemies", &"debug_spawn_boss", &"debug_drop_items"]
 
 
-## La acción de depuración de este evento, o vacía. En la versión publicada, siempre vacía:
-## son trucos, y hay clasificación en línea (T320).
-static func debug_action(event: InputEvent, debug_build := OS.is_debug_build()) -> StringName:
-	if debug_build:
+## La acción de depuración de este evento, o vacía. En cualquier exportación, siempre vacía:
+## son trucos, y hay clasificación en línea (T320). No vale OS.is_debug_build(): el APK se
+## publica con --export-debug y ahí es cierto.
+static func debug_action(event: InputEvent, from_editor := OS.has_feature("editor")) -> StringName:
+	if from_editor:
 		for a in DEBUG_ACTIONS:
 			if event.is_action_pressed(a):
 				return a

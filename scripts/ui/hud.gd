@@ -677,7 +677,7 @@ func _process__body(delta: float) -> void:
 		_info.position = Vector2(12, 10)
 		_info.text = "FPS %d  ·  Enemigos %d  ·  Simulación %.2f ms%s" % [
 			Engine.get_frames_per_second(), enemies.count(), enemies.last_simulation_ms,
-			"  ·  F1-F4: depuración" if OS.is_debug_build() else ""]
+			"  ·  F1-F4: depuración" if OS.has_feature("editor") else ""]
 	_update_tooltips()
 
 

@@ -113,7 +113,7 @@ El orden importa: meter más objetos y mapas en un juego que no ataca con el rat
 - **Comprobado (16-12-2026):** las 31 escenas jugadas en el juego real, saltándolas y avanzándolas: 62 de 62 bien. Sin el arreglo, las 4 escenas de control fallan de las dos formas (8 de 8). El regreso del HUD queda en `_test_cutscene_direction`; la posición del diálogo solo la miró el robot temporal, que se hará fijo en T323.
 
 ### [x] T320 · Trucos fuera de la versión publicada · S
-- F1-F4 solo con `OS.is_debug_build()` (`Controls.debug_action`). La línea de FPS viene apagada, y «F1-F4: depuración» solo sale al desarrollar.
+- F1-F4 solo al ejecutar desde el editor, con `OS.has_feature("editor")` (`Controls.debug_action`). No vale `OS.is_debug_build()`: el APK se publica con `--export-debug` y ahí es cierto, así que la primera versión del arreglo solo cubría el `.exe`. La línea de FPS viene apagada, y «F1-F4: depuración» solo sale al desarrollar.
 - **Hecho cuando:** en el `.exe` exportado, F1-F4 no hacen nada.
 - **Comprobado (16-12-2026):** en un `.exe` exportado para la prueba, F1-F4 no cambian enemigos ni botín; desde el editor siguen funcionando.
 
