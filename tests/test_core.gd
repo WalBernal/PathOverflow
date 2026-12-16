@@ -821,6 +821,11 @@ func _test_input_map() -> void:
 	if InputMap.has_action(&"debug_drop_items"):
 		var ev := InputMap.action_get_events(&"debug_drop_items")[0] as InputEventKey
 		_check(ev != null and ev.physical_keycode == KEY_F4, "F4 = botín de prueba")
+	for action in Controls.DEBUG_ACTIONS:   # T320: trucos solo al desarrollar
+		var press := (InputMap.action_get_events(action)[0] as InputEventKey).duplicate() as InputEventKey
+		press.pressed = true
+		_check(Controls.debug_action(press, true) == action and Controls.debug_action(press, false) == &"",
+			"'%s' funciona al desarrollar y no en la versión publicada" % action)
 
 
 func _test_item_data() -> void:
@@ -7510,6 +7515,11 @@ func _test_cutscene_direction() -> void:
 	_check(cs._portrait.expression == "angry", "el retrato pone la cara de la línea")
 	cs.skip()
 	_check(done[0] and not cs.visible and cam.offset == Vector2.ZERO and is_equal_approx(cam.zoom.x, 1.0), "saltar la escena devuelve la cámara y su zoom")
+	_check(cs.bars() == 0.0, "al saltar la escena se quitan las bandas y vuelve el HUD (T319)")
+	cs.play({"steps": [{"effect": "shake", "time": 0.5}]}, func() -> void: pass)
+	for k in 60:
+		cs._process(1.0 / 60.0)
+	_check(not cs.visible and cs.bars() == 0.0, "y también cuando la escena acaba sola")
 	cs.queue_free()
 	zone.free()
 	player.queue_free()

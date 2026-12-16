@@ -4,8 +4,8 @@ extends Node2D
 ## habilidades y UI. Viaja entre zonas por las salidas y por waypoints; al
 ## morir se reaparece en el campamento. Juega con GameData.current_character y
 ## lo guarda automáticamente. Ejecutada sola (F6) usa un personaje temporal.
-## Teclas de depuración: F1 +30 enemigos, F2 limpiar, F3 jefe único,
-## F4 soltar botín de prueba, R reaparecer.
+## R reaparece. Teclas de depuración, solo fuera de la versión publicada (T320):
+## F1 +30 enemigos, F2 limpiar, F3 jefe único, F4 soltar botín de prueba.
 
 const PLAYER_SCENE := preload("res://scenes/game/player.tscn")
 ## Clase del personaje temporal al ejecutar esta escena sola.
@@ -2187,17 +2187,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			Gamepad.block_skill_1()
 			get_viewport().set_input_as_handled()
 			return
-	if event.is_action_pressed(&"debug_spawn_wave"):
-		for k in 30:
-			enemies.spawn(zone.free_spot_near(player.global_position + Vector2.from_angle(Sim.randf() * TAU) * Sim.randf_range(300, 600)),
-				Rarity.Enemy.NORMAL)
-	elif event.is_action_pressed(&"debug_clear_enemies"):
-		enemies.clear_all()
-	elif event.is_action_pressed(&"debug_spawn_boss"):
-		enemies.spawn(zone.free_spot_near(player.global_position + Vector2(450, 0)), Rarity.Enemy.UNIQUE)
-	elif event.is_action_pressed(&"debug_drop_items"):
-		drop_test_loot()
-	elif event.is_action_pressed(&"respawn") and not player.is_alive():
+	match Controls.debug_action(event):
+		&"debug_spawn_wave":
+			for k in 30:
+				enemies.spawn(zone.free_spot_near(player.global_position + Vector2.from_angle(Sim.randf() * TAU) * Sim.randf_range(300, 600)),
+					Rarity.Enemy.NORMAL)
+		&"debug_clear_enemies":
+			enemies.clear_all()
+		&"debug_spawn_boss":
+			enemies.spawn(zone.free_spot_near(player.global_position + Vector2(450, 0)), Rarity.Enemy.UNIQUE)
+		&"debug_drop_items":
+			drop_test_loot()
+	if event.is_action_pressed(&"respawn") and not player.is_alive():
 		respawn()
 
 

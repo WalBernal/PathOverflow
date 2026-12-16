@@ -275,6 +275,7 @@ func _show_line(step: Dictionary) -> void:
 	_waiting_input = true
 	_read_total = READ_BASE + READ_PER_CHAR * _total
 	_read_left = _read_total
+	_reposition.call_deferred()   # cada línea tiene su alto: se centra abajo con el suyo (T319)
 	_speak(style)
 
 
@@ -310,7 +311,6 @@ func _stop_voice() -> void:
 ## ¿Sigue hablando la línea actual (grabada o con la voz del sistema)?
 func _voice_busy() -> bool:
 	return VoiceLines.is_playing() or DialogueBox.voice_busy()
-	_reposition.call_deferred()
 
 
 func _reposition() -> void:
@@ -383,6 +383,8 @@ func _finish() -> void:
 	_movers.clear()
 	visible = false
 	_box.visible = false
+	_bars = 0.0   # oculta ya no corre _process: sin esto el HUD se quedaba invisible (T319)
+	_bars_target = 0.0
 	if player:
 		player.controls_locked = false
 		_set_camera_offset(Vector2.ZERO)
