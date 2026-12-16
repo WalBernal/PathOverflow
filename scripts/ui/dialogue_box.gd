@@ -65,14 +65,15 @@ var _voice_age := 0.0
 
 ## ¿Hay voz en español para el narrador? (Sin pantalla, como en las pruebas, no.)
 static func narrator_available() -> bool:
-	return voice_id() != ""
+	return NarratorVoice.has_spanish() if NarratorVoice.supported() else voice_id() != ""
 
 
-## Voz en español del sistema (se busca una sola vez: enumerarlas es lento).
+## Voz de Godot en español (se busca una sola vez: enumerarlas es lento). En Windows no se usa:
+## ver NarratorVoice.has_spanish().
 static func voice_id() -> String:
 	if _voice_cache == null:
 		_voice_cache = ""
-		if DisplayServer.get_name() != "headless":
+		if DisplayServer.get_name() != "headless" and OS.get_name() != "Windows":
 			var voices := DisplayServer.tts_get_voices_for_language("es")
 			if not voices.is_empty():
 				_voice_cache = voices[0]

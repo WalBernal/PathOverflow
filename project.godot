@@ -23,6 +23,7 @@ config/relay_url="wss://path-overflow-repetidor.onrender.com"
 [audio]
 
 general/text_to_speech=true
+general/text_to_speech.windows=false
 
 [autoload]
 

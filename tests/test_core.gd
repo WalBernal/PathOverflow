@@ -9729,6 +9729,10 @@ func _test_prologue_data() -> void:
 		if z["id"] == act1["start_zone"]:
 			var enter: Dictionary = z.get("cutscene_on_enter", {})
 			_check(enter.get("id", "") == "llegada_sandbox" and enter.get("requires_flag", "") == "prologue_done", "llegada al Sandbox tras el prólogo")
+	# En Windows, Godot se cerraba al arrancar con su voz encendida (memoria dañada).
+	_check(ProjectSettings.get_setting("audio/general/text_to_speech.windows", true) == false, "la voz de Godot está apagada en Windows")
+	_check(NarratorVoice.lists_spanish("    Language    REG_SZ    409\r\n    Language    REG_SZ    80A\r\n") and NarratorVoice.lists_spanish("Language REG_SZ C0A;409")
+		and not NarratorVoice.lists_spanish("Language REG_SZ 409\r\nLanguage REG_SZ 411") and not NarratorVoice.lists_spanish(""), "reconoce las voces en español del registro")
 	# El narrador nunca corta la voz: tts_stop() con SAPI colgaba el juego entero.
 	for path in ["res://scripts/ui/dialogue_box.gd", "res://scripts/ui/cutscene_player.gd", "res://scripts/prologue/prologue.gd"]:
 		_check(not FileAccess.get_file_as_string(path).contains("tts_stop()" + "
