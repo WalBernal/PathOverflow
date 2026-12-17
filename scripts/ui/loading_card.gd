@@ -35,6 +35,12 @@ static func tips() -> Array:
 	return _tips
 
 
+## «Acto II  ·  Nivel de zona 15»: del nombre del acto («Acto II: Kernel Panic»), lo de antes de los dos puntos.
+static func subtitle_for(act_name: String, level: int) -> String:
+	var act := act_name.get_slice(":", 0).strip_edges()
+	return (act + "  ·  " if act != "" else "") + "Nivel de zona %d" % level
+
+
 ## Consejo para una visita: cambia de una zona a otra, pero es fijo para la misma semilla.
 static func tip_for(seed_value: int) -> String:
 	var all := tips()

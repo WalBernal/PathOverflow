@@ -870,7 +870,7 @@ func travel_to(zone_id: String, entry := "") -> void:
 		# Pantalla de carga (T96): ilustración de la zona, su nombre y un consejo.
 		var card := LoadingCard.new()
 		card.zone_name = String(def.get("name", zone_id))
-		card.subtitle = ("Acto %s  ·  " % def["act"] if def.has("act") else "") + ("Nivel de zona %d" % int(def.get("level", 1)))
+		card.subtitle = LoadingCard.subtitle_for(String(GameData.act_of_zone(zone_id).get("name", "")), int(def.get("level", 1)))
 		card.style = String(def.get("style", ""))
 		add_child(card)
 	story_before = quests.main_progress() if quests != null else {"quest": "", "step": 0}   # T267: por dónde iba al llegar

@@ -591,6 +591,40 @@ func cursor_targets() -> Array[Rect2]:
 	return out
 
 
+## Dónde empieza el cursor de mando al abrir el árbol: el inicio de tu clase o, si no se ve, el
+## nodo más centrado. Antes era el primero de la lista, que podía caer en el borde (T368).
+func cursor_start() -> Vector2:
+	var view := Rect2(_to_tree(Vector2.ZERO), size / zoom)
+	var at := view.get_center()
+	if allocation != null:
+		var start: Vector2 = allocation.tree.get_node_data(allocation.start_node_id).position
+		var best := INF
+		for n: PassiveNode in allocation.tree.nodes.values():
+			var d := n.position.distance_squared_to(view.get_center())
+			if view.has_point(n.position) and d < best:
+				best = d
+				at = n.position
+		if view.has_point(start):
+			at = start
+	return get_global_transform() * (offset + at * zoom)
+
+
+## La cruceta no encuentra más nodos a la vista hacia `dir`: el árbol se corre media pantalla si
+## queda árbol por ese lado. Devuelve lo que se movió el dibujo, en coordenadas globales.
+func cursor_pan(dir: Vector2) -> Vector2:
+	if allocation == null:
+		return Vector2.ZERO
+	var edge := TreeArt.bounds(allocation.tree)
+	var view := Rect2(_to_tree(Vector2.ZERO), size / zoom)
+	var left := (edge.end - view.end) if dir.x + dir.y > 0.0 else (view.position - edge.position)
+	if left.dot(dir.abs()) <= 0.0:
+		return Vector2.ZERO
+	var shift := -dir * size * 0.5
+	offset += shift
+	queue_redraw()
+	return get_global_transform().basis_xform(shift)
+
+
 func _to_tree(screen_pos: Vector2) -> Vector2:
 	return (screen_pos - offset) / zoom
 

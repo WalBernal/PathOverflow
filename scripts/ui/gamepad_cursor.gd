@@ -123,6 +123,34 @@ func snap(dir: Vector2) -> void:
 	var i := pick_target(cursor_pos, dir, rects)
 	if i != -1:
 		move_cursor(rects[i].get_center())
+		return
+	# Nada a la vista por ahí: si la ventana se puede correr (el árbol), se corre y se busca otra vez.
+	for w: Control in windows.call():
+		var view := _find_with(w, &"cursor_pan")
+		if view == null:
+			continue
+		var shift: Vector2 = view.call(&"cursor_pan", dir)
+		if shift == Vector2.ZERO:
+			continue
+		rects.clear()
+		_collect_targets(w, rects)
+		var from := cursor_pos + shift   # el nodo en el que estaba, en su sitio nuevo
+		i = pick_target(from, dir, rects)
+		move_cursor(rects[i].get_center() if i != -1 else from)
+		return
+
+
+func _find_with(node: Node, method: StringName) -> Control:
+	for child in node.get_children():
+		var c := child as Control
+		if c == null or not c.is_visible_in_tree():
+			continue
+		if c.has_method(method):
+			return c
+		var deeper := _find_with(c, method)
+		if deeper != null:
+			return deeper
+	return null
 
 
 ## El mejor destino desde `from` hacia `dir` entre los centros de `rects`: el
@@ -163,6 +191,10 @@ func _jump_to_window(open: Array, index: int) -> void:
 	_window_index = posmod(index, open.size())
 	var rects: Array[Rect2] = []
 	var w: Control = open[_window_index]
+	var own := _find_with(w, &"cursor_start")   # el árbol sabe por dónde empezar
+	if own != null:
+		move_cursor(own.call(&"cursor_start"))
+		return
 	_collect_targets(w, rects)
 	move_cursor(rects[0].get_center() if not rects.is_empty() else w.get_global_rect().get_center())
 

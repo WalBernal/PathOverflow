@@ -5065,6 +5065,11 @@ func _test_gamepad_cursor() -> void:
 	_check(not cursor.engaged and cursor.windows.call().is_empty(), "sin ventanas, el cursor no se activa")
 	cursor.free()
 	_check(not Gamepad.menu_cursor, "y el personaje se maneja como siempre")
+	# La pantalla de carga dice el nombre del acto, no su id (T368).
+	for k in 4:
+		var act: Dictionary = DataLoader.load_json("res://data/act%d.json" % (k + 1))
+		_check(LoadingCard.subtitle_for(String(act["name"]), 5) == "Acto %s  ·  Nivel de zona 5" % ["I", "II", "III", "IV"][k], "carga: %s" % LoadingCard.subtitle_for(String(act["name"]), 5))
+	_check(LoadingCard.subtitle_for("", 5) == "Nivel de zona 5", "carga: sin acto, solo el nivel")
 
 
 ## Mando en menús, parte 2 (T49): comparar contra los dos anillos.

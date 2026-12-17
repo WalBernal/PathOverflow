@@ -134,6 +134,19 @@ func _play_act(class_def: Dictionary, act: Dictionary, act_index: int, zone_ids:
 	world.set("_since_save", -9999.0)
 	await _frames(2)
 	_collect("%s · acto %d · al cargar" % [class_def["id"], act_index + 1])
+	if act_index == 0:
+		var was := Gamepad.active
+		Gamepad.active = true
+		for k in 30:   # la escena de entrada, si la hay
+			if world.get("ui").cutscene.visible:
+				world.get("ui").cutscene.call("_finish")
+			await get_tree().process_frame
+		if not world.get("ui").is_choosing():
+			await _check_tree_cursor(world.get("ui"), class_def["id"])
+		else:
+			_failures.append("%s · mando: hay una elección abierta y no se probó el árbol" % class_def["id"])
+		Gamepad.active = was
+		get_tree().paused = false
 	var count := 0
 	for zid in zone_ids:
 		await _play_zone(world, class_def["id"], zid)
@@ -400,6 +413,8 @@ func _play_classroom(class_def: Dictionary) -> int:
 		ui.apply_ui_scale()
 		await _frames(3)
 		var pause_box: Control = ui._pause_scroll.get_parent().get_parent()
+		if pause_box.size.x > ui._root.size.x + 1.0:
+			_failures.append("%s: al %d %% la pausa mide %d de ancho y la pantalla %d" % [label, roundi(s * 100.0), pause_box.size.x, ui._root.size.x])
 		if pause_box.size.y > ui._root.size.y + 1.0:
 			_failures.append("%s: al %d %% la pausa mide %d y la pantalla %d" % [label, roundi(s * 100.0), pause_box.size.y, ui._root.size.y])
 	GameSettings.set_value("interface", "scale", before)
@@ -549,6 +564,15 @@ func _check_gamepad_cursor(world: Node, class_id: String) -> void:
 	if ui.item_tooltip.is_pinned():
 		_failures.append("%s · mando: Y otra vez no la soltó" % class_id)
 	ui._on_menu_requested("inventory")
+	await _check_tree_cursor(ui, class_id)
+	get_tree().paused = false
+	_collect("%s · mando en menús" % class_id)
+	Gamepad.active = was
+
+
+## El árbol pasivo con la cruceta: con cada clase, que cada una empieza en un sitio (T368).
+func _check_tree_cursor(ui: GameUI, class_id: String) -> void:
+	var cursor := ui.gamepad_cursor
 	ui._on_menu_requested("passives")
 	await _frames(3)
 	if ui.cursor_windows() != [ui.tree_screen] or not cursor.engaged:
@@ -565,12 +589,18 @@ func _check_gamepad_cursor(world: Node, class_id: String) -> void:
 		stuck = stuck or trail[k] == trail[k - 1]
 	if stuck:
 		_failures.append("%s · mando: la cruceta no salta entre nodos del árbol (pasos %s)" % [class_id, trail])
+	# Hacia un lado sin parar: al borde de la pantalla el árbol se corre y siempre se está en un nodo.
+	var view := cursor._find_with(ui.tree_screen, &"cursor_pan")
+	var before: Vector2 = view.get("offset")
+	for k in 40:
+		await _press(JOY_BUTTON_DPAD_LEFT)
+	if view.get("offset") == before:
+		_failures.append("%s · mando: el árbol no se corre al llegar al borde" % class_id)
+	if not Rect2(Vector2.ZERO, cursor.get_viewport_rect().size).has_point(cursor.cursor_pos):
+		_failures.append("%s · mando: el cursor se salió de la pantalla (%s)" % [class_id, cursor.cursor_pos])
 	await _press(JOY_BUTTON_B)
 	if ui.tree_screen.visible:
 		_failures.append("%s · mando: B no cerró el árbol" % class_id)
-	get_tree().paused = false
-	_collect("%s · mando en menús" % class_id)
-	Gamepad.active = was
 
 
 ## Mapa grande (Tab): zoom y marcas propias, dibujado unos fotogramas.

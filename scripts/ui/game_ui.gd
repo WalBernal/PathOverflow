@@ -1110,9 +1110,18 @@ func show_skill_choice(title: String, defs: Array, on_pick: Callable) -> void:
 
 ## Que las columnas de la pausa quepan en la pantalla: si no, se desplazan (rueda o barra).
 func _fit_pause_menu() -> void:
-	var content := (_pause_scroll.get_child(0) as Control).get_combined_minimum_size()
+	var columns := _pause_scroll.get_child(0) as HBoxContainer
+	var panel := _pause_scroll.get_parent().get_parent() as PanelContainer
+	# A lo ancho (T368): primero se juntan las columnas; si aun así no caben, se desplazan de lado.
+	var width := _root.size.x - panel.get_theme_stylebox("panel").get_minimum_size().x - 8.0
+	columns.add_theme_constant_override("separation", 28)
+	if columns.get_combined_minimum_size().x + 16.0 > width:
+		columns.add_theme_constant_override("separation", 10)
+	var content := columns.get_combined_minimum_size()
+	var fits := content.x + 16.0 <= width
+	_pause_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED if fits else ScrollContainer.SCROLL_MODE_AUTO
 	var room := _root.size.y - 260.0   # título, adorno y salidas
-	_pause_scroll.custom_minimum_size = Vector2(content.x + 16.0, clampf(content.y, 120.0, maxf(120.0, room)))
+	_pause_scroll.custom_minimum_size = Vector2(minf(content.x + 16.0, width), clampf(content.y, 120.0, maxf(120.0, room)))
 
 
 func _on_choice_picked(skill_id: String, on_pick: Callable) -> void:

@@ -135,11 +135,13 @@ El orden importa: meter más objetos y mapas en un juego que no ataca con el rat
 - El atlas pide ahora 3 zonas por nivel hasta el 5 y 2 después: son 22 zonas, no 23, y hacen falta todas para el 10. Nadie baja de nivel. El Reto de Aula da además la habilidad de nivel 12, que no cabía, y ya no enseña el tutorial.
 - **Comprobado (16-12-2026):** `_test_small_fixes` (lógica) y `_play_classroom` (integración), que falla al quitar los arreglos de la pausa y del tutorial. `run_checks -Rapida`: 10 de 11; `dos_historia` falló por acabar con 0 bajas y pasó 6 de 6 al repetirla. Después se retocaron las RAM del Reto, su tutorial y los efectos repetidos, y se repitieron scripts, lógica e integración (Reto, zona 1 e incidente, 7 clases), no las pruebas de dos jugadores ni el piloto. Captura: `capturas/roadmap8/322_nombres_y_efectos.png`.
 
-### [ ] T368 · Restos vistos al hacer T322 · S
+### [x] T368 · Restos vistos al hacer T322 · S
 - **Mando en el árbol:** con hechicero y templario, las primeras pulsaciones de la cruceta no cambian de nodo. Ya pasaba antes; `run_checks` no lo ve porque solo lo prueba con la primera clase.
 - **Pantalla de carga:** dice «Acto act1» en vez de «Acto I» (`world.gd`, `card.subtitle`).
 - **Pausa al 160 %:** cabe en alto, pero a lo ancho se pasa unos píxeles.
 - **Hecho cuando:** la prueba del mando pasa con las siete clases, la carga dice el nombre del acto y la pausa cabe también a lo ancho.
+- El cursor del mando empieza en el inicio de tu clase (antes, en el primer nodo de la lista, que podía caer en el borde) y, al llegar al borde de la pantalla, el árbol se corre solo.
+- **Comprobado (17-12-2026):** `run_checks -Rapida`, 11 de 11; la cruceta se prueba ya con las siete clases. La pausa al 160 %, mirada en 1600×900 y 1024×768. Captura: `capturas/roadmap8/368_pausa_160.png`.
 
 ### [ ] T323 · Robot que juega la interfaz · M
 - Convertir el piloto de esta revisión en una herramienta fija: crea personaje, ve escenas, abre cada ventana al 100 y al 130 %, pelea, muere y reaparece.
