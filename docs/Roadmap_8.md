@@ -124,9 +124,10 @@ El orden importa: meter más objetos y mapas en un juego que no ataca con el rat
 - **Hecho cuando:** 60 arranques seguidos sin un solo cierre.
 - **Comprobado (16-12-2026):** en la 6.5, 9 cierres en 32 arranques con la opción y 0 en 60 sin ella; un proyecto vacío con la opción también se cierra (11 de 60). En la v7, 60 arranques: ninguno.
 
-### [ ] T321 · 🛑 Respaldo en GitHub · S
+### [x] T321 · 🛑 Respaldo en GitHub · S
 - Subir `feature/acto-3` y `feature/rediseno-v7`, y corregir a qué commit apuntan las etiquetas.
 - **Hecho cuando:** un clon nuevo de GitHub abre y juega la v7.
+- **Comprobado (16-12-2026):** subidas las dos ramas y corregidas 29 etiquetas, de la 3.1.1 a la 6.5.0 (todas apuntaban al commit del README; ahora cada una, al que lleva su número de versión). Un clon nuevo de `feature/rediseno-v7` importa y juega campamento, zona 1, fábrica e incidente sin errores. Las 30 publicaciones conservan sus archivos.
 
 ### [x] T322 · Los arreglos pequeños de la partida · M
 - El resto de la tabla 3.2: tutorial, Reto de Aula, tope del atlas, pausa al cambiar de tamaño, nombre vacío, «botón derecho», «tokens» contra «fichas», efectos sin icono, nombres cortados, caja «Recogidos».
