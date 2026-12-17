@@ -72,11 +72,35 @@ static var _sent_id := 0
 static var _done_id := 0
 static var _stop_sent_ms := 0
 static var _failed := false
+static var _spanish: Variant = null
 
 
 ## Solo en Windows con pantalla (en las pruebas sin pantalla, no).
 static func supported() -> bool:
 	return OS.get_name() == "Windows" and DisplayServer.get_name() != "headless" and not _failed
+
+
+## ¿Hay una voz en español instalada? Se mira en el registro (donde las busca System.Speech) y
+## una sola vez. A Godot no se le pregunta: con audio/general/text_to_speech encendido en Windows
+## se cerraba al arrancar 1 de cada 4 veces (memoria dañada, 0xC0000374), hasta en un proyecto
+## vacío; por eso está apagado en project.godot solo para Windows.
+static func has_spanish() -> bool:
+	if _spanish == null:
+		var out := []
+		OS.execute("reg", ["query", "HKLM\\SOFTWARE\\Microsoft\\Speech\\Voices\\Tokens", "/s", "/v", "Language"], out)
+		_spanish = lists_spanish("".join(out))
+	return _spanish
+
+
+## ¿Alguna línea «Language REG_SZ 80A» es de español? (El idioma son los 10 bits bajos del código: 0x0A.)
+static func lists_spanish(reg_output: String) -> bool:
+	for line in reg_output.split("\n"):
+		var parts := line.split("REG_SZ")
+		if parts.size() == 2:
+			for code in parts[1].strip_edges().split(";", false):
+				if code.hex_to_int() & 0x3FF == 0x0A:
+					return true
+	return false
 
 
 ## Habla (cortando lo que estuviera diciendo). `pitch` y `rate`: 1 = normal.

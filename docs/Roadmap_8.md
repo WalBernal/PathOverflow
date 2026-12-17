@@ -54,7 +54,7 @@ Personaje: **Científico de Datos**, elegido por sorteo. Prólogo, Sandbox, camp
 | 🟡 Medio | Informe, consejo, rótulo de zona y contador de oleadas se enciman arriba al centro | Banco de oleadas |
 | ⚪ Menor | «La muerte más tonta: un «» normal» (nombre vacío); la ficha dice «botón derecho» y es la Q; «tokens» en la tienda y «fichas» en la mesa; efectos con «?» y «9999» s; nombres de raros cortados; caja «Recogidos» vacía | Vistos en pantalla |
 
-**Arreglados en esta rama (T319 y T320):** el HUD tras las escenas, el sitio del diálogo y los trucos F1-F4. La 6.5 publicada los sigue teniendo hasta que salga una versión nueva.
+**Arreglados en esta rama (T319 y T320):** el HUD tras las escenas, el sitio del diálogo y los trucos F1-F4. Publicados en la 6.5.1 (16-12-2026), junto con el cierre al arrancar en Windows (T367).
 
 | HUD perdido tras la escena | Avisos encimados |
 |---|---|
@@ -116,6 +116,11 @@ El orden importa: meter más objetos y mapas en un juego que no ataca con el rat
 - F1-F4 solo al ejecutar desde el editor, con `OS.has_feature("editor")` (`Controls.debug_action`). No vale `OS.is_debug_build()`: el APK se publica con `--export-debug` y ahí es cierto, así que la primera versión del arreglo solo cubría el `.exe`. La línea de FPS viene apagada, y «F1-F4: depuración» solo sale al desarrollar.
 - **Hecho cuando:** en el `.exe` exportado, F1-F4 no hacen nada.
 - **Comprobado (16-12-2026):** en un `.exe` exportado para la prueba, F1-F4 no cambian enemigos ni botín; desde el editor siguen funcionando.
+
+### [x] T367 · Windows: el juego ya no se cierra solo al arrancar · S
+- Con `audio/general/text_to_speech` encendido, Godot 4.7.2 se cierra a veces al iniciar la voz de Windows (`0xC0000374`). Era lo que tumbaba al piloto de `run_checks`. Apagado solo en Windows; el narrador ya hablaba con su propio proceso y ahora busca la voz en español en el registro (`NarratorVoice.has_spanish`).
+- **Hecho cuando:** 60 arranques seguidos sin un solo cierre.
+- **Comprobado (16-12-2026):** en la 6.5, 9 cierres en 32 arranques con la opción y 0 en 60 sin ella; un proyecto vacío con la opción también se cierra (11 de 60). En la v7, 60 arranques: ninguno.
 
 ### [ ] T321 · 🛑 Respaldo en GitHub · S
 - Subir `feature/acto-3` y `feature/rediseno-v7`, y corregir a qué commit apuntan las etiquetas.
@@ -376,7 +381,7 @@ Absorbe T303 y T304 si no entraron en la 7.0.
 ## 8. Decisiones tuyas
 
 1. **¿El PC deja de seguir al celular?** Recomiendo que sí. Sin eso, las fases 1 a 3 se quedan a medias.
-2. **¿Sale una 6.5.1 solo con T319 y T320?** Recomiendo que sí: la versión publicada lleva esos dos fallos.
+2. ~~¿Sale una 6.5.1 solo con T319 y T320?~~ Publicada el 16-12-2026, también con T367.
 3. **¿El Reto de Aula 2.0 corre prisa?** Si lo vas a usar en clase, sube a la 7.0.
 
 ## 9. Qué no se probó
