@@ -84,6 +84,10 @@ func _run() -> void:
 		if runs > 0 and not _incident_played and (zone_filter.is_empty() or zone_filter.has("incidente")):
 			_incident_played = true
 			runs += await _play_incident(class_def)
+		# Una vez: el Reto de Aula y la interfaz con el mundo abierto (T322).
+		if not _classroom_played and (zone_filter.is_empty() or zone_filter.has("aula")):
+			_classroom_played = true
+			runs += await _play_classroom(class_def)
 		# Una vez: una zona de combate con dos compañeros títere (T257).
 		if not _group_played and (zone_filter.is_empty() or zone_filter.has("grupo")):
 			_group_played = true
@@ -164,6 +168,7 @@ func _note_leftovers(label: String) -> void:
 
 var _incident_played := false
 var _group_played := false
+var _classroom_played := false
 
 
 ## Una zona de combate con tres jugadores (T257): el de la prueba y dos títeres de otras
@@ -362,6 +367,61 @@ func _play_incident(class_def: Dictionary) -> int:
 	await _frames(2)
 	gd.set("current_character", null)
 	_collect("%s · incidente · al cerrar" % class_def["id"])
+	return 1
+
+
+## Reto de Aula y arreglos de la interfaz (T322): entra con todo puesto y sin placas repetidas, la
+## pausa cabe después de cambiar el tamaño desde ella, la hoja dice la tecla y el tutorial avanza
+## con lo que se equipó solo.
+func _play_classroom(class_def: Dictionary) -> int:
+	var gd: Node = get_node("/root/GameData")
+	var label := "%s · aula" % class_def["id"]
+	var c: CharacterData = gd.call("create_classroom_character", StringName(class_def["id"]))
+	gd.set("current_character", c)
+	var world: Node = load(WORLD_SCENE).instantiate()
+	add_child(world)
+	world.set("_since_save", -9999.0)
+	await _frames(3)
+	var empty := Inventory.EQUIP_SLOTS.filter(func(s: String) -> bool: return c.inventory.equipped(s) == null)
+	if not empty.is_empty() or c.inventory.boards.has(null):
+		_failures.append("%s: ranuras vacías (%s) o placas sin poner" % [label, ", ".join(empty)])
+	var owned := {}
+	for b in c.inventory.boards + c.inventory.bag:
+		if b is Motherboard:
+			var id := String((b as Motherboard).skill_def["id"])
+			if owned.has(id) or (b as Motherboard).level < 10:
+				_failures.append("%s: la placa de %s sale repetida o sin nivel" % [label, id])
+			owned[id] = true
+	var ui: GameUI = world.get("ui")
+	var before: Variant = GameSettings.get_value("interface", "scale", 1.0)
+	ui.toggle_pause_menu()
+	for s in [1.6, 0.85, 1.3]:
+		GameSettings.set_value("interface", "scale", s)
+		ui.apply_ui_scale()
+		await _frames(3)
+		var pause_box: Control = ui._pause_scroll.get_parent().get_parent()
+		if pause_box.size.y > ui._root.size.y + 1.0:
+			_failures.append("%s: al %d %% la pausa mide %d y la pantalla %d" % [label, roundi(s * 100.0), pause_box.size.y, ui._root.size.y])
+	GameSettings.set_value("interface", "scale", before)
+	ui.apply_ui_scale()
+	ui.toggle_pause_menu()
+	var sheet := ui.character_sheet
+	sheet.visible = true
+	sheet.call("_refresh")
+	var shown := String(sheet.get("_skill_name").text)
+	if not shown.ends_with("(%s)" % Controls.key_label(&"skill_1")):
+		_failures.append("%s: la hoja no dice la tecla de la habilidad principal: «%s»" % [label, shown])
+	sheet.visible = false
+	if not ui.tutorial.is_finished():
+		_failures.append("%s: sale el tutorial de principiante" % label)
+	if not ui.tutorial.call("_condition", "equip"):
+		_failures.append("%s: con todo el equipo puesto, el tutorial sigue pidiendo equipar algo" % label)
+	remove_child(world)
+	world.queue_free()
+	get_tree().paused = false
+	await _frames(2)
+	gd.set("current_character", null)
+	_collect(label)
 	return 1
 
 

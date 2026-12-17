@@ -392,6 +392,7 @@ func setup(player: Player, enemies: EnemyManager, character: CharacterData, loot
 	upgrade_notice.log_line = func(text: String, color: Color) -> void: event_log.add(text, color)
 	upgrade_notice.hidden_by = func() -> bool:
 		return world_map.visible or tree_screen.visible or (_pause_panel != null and _pause_panel.visible) or cutscene.is_playing() or not cursor_windows().is_empty()
+	upgrade_notice.equipped.connect(func() -> void: tutorial.notify("equipped"))
 	_root.add_child(upgrade_notice)
 	_root.move_child(upgrade_notice, hud.get_index() + 1)
 	skills.skill_used.connect(func(_i: int) -> void: tutorial.notify("skill_used"))
@@ -1037,6 +1038,8 @@ func apply_ui_scale() -> void:
 	_root.position = Vector2(m.x, m.y)
 	_root.scale = Vector2(s, s)
 	_root.size = view / s
+	if _pause_panel != null and _pause_panel.visible:   # cambiar el tamaño desde la propia pausa (T322)
+		_fit_pause_menu()
 	if inventory_panel:
 		inventory_panel.fit_height.call_deferred()
 	get_tree().call_group.call_deferred(&"fit_scroll", &"fit")
@@ -1108,7 +1111,7 @@ func show_skill_choice(title: String, defs: Array, on_pick: Callable) -> void:
 ## Que las columnas de la pausa quepan en la pantalla: si no, se desplazan (rueda o barra).
 func _fit_pause_menu() -> void:
 	var content := (_pause_scroll.get_child(0) as Control).get_combined_minimum_size()
-	var room := get_viewport().get_visible_rect().size.y / ui_scale() - 260.0   # título, adorno y salidas
+	var room := _root.size.y - 260.0   # título, adorno y salidas
 	_pause_scroll.custom_minimum_size = Vector2(content.x + 16.0, clampf(content.y, 120.0, maxf(120.0, room)))
 
 

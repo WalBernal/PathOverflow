@@ -321,7 +321,7 @@ func _refresh() -> void:
 		_offense_rows.text = ""
 	else:
 		_skill_def = GameData.items.skills.skills.get(main.get("id", ""), {}) if GameData.items else {}
-		_skill_name.text = "%s (botón derecho)" % main["name"]
+		_skill_name.text = String(main["name"]) if Touch.shown() else "%s (%s)" % [main["name"], Controls.key_label(SkillController.ACTIONS[0])]
 		_dps.text = "%.1f DPS" % main["dps"]
 		var lines: Array[String] = []
 		if main["max_damage"] > 0.0:

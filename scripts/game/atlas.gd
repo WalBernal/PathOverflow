@@ -1,13 +1,15 @@
 class_name Atlas
 ## Atlas de incidentes (parte 2): progresión y mapas. Completar un incidente
-## (limpiar la zona) la marca en el atlas; cada COMPLETIONS_PER_TIER zonas distintas
+## (limpiar la zona) la marca en el atlas; cada pocas zonas distintas (TIER_ZONES)
 ## sube el nivel del atlas (incidentes más difíciles y con más botín). Los mapas son
 ## incidentes guardados (zona + modificadores) que caen al completarlos y de los
 ## élites dentro; se abren desde la pantalla de atlas.
 ## flags["atlas"] = {done: [ids de zona], maps: [{zone, mods, name}]}.
 
 const FLAG := "atlas"
-const COMPLETIONS_PER_TIER := 3
+## Zonas distintas que pide cada subida. Suman las 22 que hay: con 3 en todas, el nivel 10 era
+## imposible y el atlas se quedaba en el 8 (T322).
+const TIER_ZONES := [3, 3, 3, 3, 2, 2, 2, 2, 2]
 const MAX_TIER := 10
 const MAX_MAPS := 12
 ## Por nivel del atlas por encima del 1: +2 niveles de zona y +10 % de botín.
@@ -33,7 +35,24 @@ static func done(c: CharacterData) -> Array:
 
 
 static func tier(c: CharacterData) -> int:
-	return clampi(1 + done(c).size() / COMPLETIONS_PER_TIER, 1, MAX_TIER)
+	var left := done(c).size()
+	var t := 1
+	for need in TIER_ZONES:
+		left -= need
+		if left < 0:
+			break
+		t += 1
+	return mini(t, MAX_TIER)
+
+
+## Zonas distintas que faltan para el siguiente nivel (0 en el último).
+static func to_next(c: CharacterData) -> int:
+	var total := 0
+	for need in TIER_ZONES:
+		total += need
+		if done(c).size() < total:
+			return total - done(c).size()
+	return 0
 
 
 static func level_bonus(c: CharacterData) -> int:

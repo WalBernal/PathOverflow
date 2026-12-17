@@ -122,6 +122,7 @@ func _initialize() -> void:
 	_test_crafting_patches()
 	_test_incidents()
 	_test_atlas()
+	_test_small_fixes()
 	_test_difficulties()
 	_test_zone_scaling()
 	_test_side_quest_rewards()
@@ -4685,6 +4686,106 @@ func _test_incidents() -> void:
 	_check(zone.rect.size.x > 0 and zone.entry_point("") != Vector2.ZERO, "la zona del incidente se arma")
 	zone.free()
 	_check(Incidents.describe(def).count("\n") == 2, "se explican sus modificadores")
+
+
+## Los arreglos pequeños de la partida (T322): una comprobación por cada uno. La pausa, la hoja de
+## personaje y el paso del tutorial se miran con el mundo abierto, en test_integration.gd.
+func _test_small_fixes() -> void:
+	# Tutorial: lo que se equipa solo también cuenta como equipado.
+	var c := _new_character()
+	var gen := ItemGenerator.new(_db, 322)
+	c.inventory.set_equipped("weapon", gen.generate(1, Rarity.Item.NORMAL, "espada_oxidada"))
+	_check(not c.inventory.wears_gear(), "el arma inicial no cuenta como haber equipado algo")
+	var ring := gen.generate(1, Rarity.Item.NORMAL, "anillo_de_rubi")
+	c.inventory.add_item(ring)
+	_check(c.inventory.auto_equip(ring, true) != "" and c.inventory.wears_gear(), "lo que se equipa solo, sí")
+	# Reto de Aula: cada clase con todas las ranuras en raro y RAM que sirve en cada placa.
+	for cd in _classes:
+		var k := CharacterData.new(cd, _tree)
+		k.set_level(15)
+		k.inventory.set_equipped("weapon", gen.generate(15, Rarity.Item.RARE, String(cd["starter_weapon"])))
+		for id in cd["starter_skills"]:
+			var gen_name: String = RamModule.GENERATION_BY_ATTRIBUTE.get(_db.skills.skills[id].get("attribute", "str"), "DDR3")
+			k.inventory.set_board(k.inventory.boards.find(null), Motherboard.new(_db.skills.skills[id], 10, [gen_name, gen_name, gen_name]))
+		ClassroomKit.fill(k, _db, 15, gen)
+		k.recalculate()
+		var bad := Inventory.EQUIP_SLOTS.filter(func(s: String) -> bool:
+			return k.inventory.equipped(s) == null or k.inventory.equipped(s).rarity != Rarity.Item.RARE or (s != "weapon" and not k.can_equip(k.inventory.equipped(s))))
+		_check(bad.is_empty(), "Reto de Aula, %s: equipo raro que puede llevar en todas las ranuras (mal: %s)" % [cd["id"], ", ".join(bad)])
+		for b in k.inventory.boards:
+			if b != null:
+				var rams: Array = (b as Motherboard).rams.filter(func(r: RamModule) -> bool: return r != null)
+				_check((not rams.is_empty() or b != k.inventory.boards[0]) and rams.all(func(r: RamModule) -> bool: return r.supports(b.skill_def) and r.special_string("trigger") == ""),
+					"Reto de Aula, %s: la RAM de %s le sirve (%d módulos)" % [cd["id"], b.skill_def["name"], rams.size()])
+	# Atlas: con las zonas que hay se llega al nivel máximo, y nadie baja de nivel.
+	var zones := {}
+	for path in ["res://data/act1.json", "res://data/act2.json", "res://data/act3.json", "res://data/act4.json"]:
+		if FileAccess.file_exists(path):
+			for z in DataLoader.load_json(path)["zones"]:
+				zones[z["id"]] = z
+	var explorer := _new_character()
+	var last := 1
+	var count := 0
+	for z in Incidents.candidates(zones, 100):
+		Atlas.mark_done(explorer, String(z["id"]))
+		count += 1
+		_check(Atlas.tier(explorer) >= maxi(last, mini(1 + count / 3, Atlas.MAX_TIER)), "con %d zonas el atlas no baja de lo que daba antes" % count)
+		last = Atlas.tier(explorer)
+	_check(last == Atlas.MAX_TIER and Atlas.to_next(explorer) == 0, "con las %d zonas se llega al nivel %d del atlas (sale %d)" % [count, Atlas.MAX_TIER, last])
+	# Un enemigo normal también tiene nombre en «la muerte más tonta».
+	var em := EnemyManager.new()
+	em.roll_affixes = false
+	var bug := em.index_of(em.spawn(Vector2.ZERO, Rarity.Enemy.NORMAL, em.type_index_of("bug")))
+	em._note_hitter(bug)
+	_check(em.names[bug] == "" and String(em.last_hitter["name"]) != "" and em.shown_name(bug) == String(EnemyManager.enemy_types()[em.types[bug]]["name"]),
+		"a quien te mató se le llama por su tipo: %s" % em.last_hitter["name"])
+	em.free()
+	# Nombres largos: enteros sobre el enemigo y en el recuadro del objetivo.
+	var font := ThemeDB.fallback_font
+	var long_name := "Excepción no controlada de la última release (Francotirador)"
+	var box := EnemyManager.label_box(font, long_name, 14, Vector2(100, 50))
+	_check(box.size.x >= font.get_string_size(long_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x and box.size.x > 200.0 and is_equal_approx(box.get_center().x, 100.0),
+		"un nombre largo no se corta (%d px)" % box.size.x)
+	# Efectos: todos con nombre y con qué dibujarse; los que no caducan no llevan cuenta atrás.
+	for id in ["shrine:turbo", "hot_cache:hit", "racha", "camp:antena", "asc:sprint", "skill:hiperthreading", "flask:" + String(_db.flasks.keys()[0]), "algo_nuevo"]:
+		var info := EffectInfo.describe(id, _db)
+		_check(String(info.get("name", "")) != "" and (info.has("color") or info.has("flask") or not info.get("skill", {}).is_empty()), "el efecto «%s» tiene nombre e icono" % id)
+	for id in ["aura:x@1", "golem:x", "companion:mario_bios", "incident"]:
+		_check(EffectInfo.describe(id, _db).is_empty(), "«%s» no va en la barra de estados" % id)
+	c.set_timed_effect("incident", [] as Array[Modifier])
+	c.add_timed_effect("racha", [] as Array[Modifier], 3.0)
+	_check(EffectInfo.is_permanent(c.timed_effects[0]) and not EffectInfo.is_permanent(c.timed_effects[1]), "un efecto sin caducidad no enseña segundos")
+	# «Recogidos»: nunca una caja vacía, y se pone al día cuando cambia la mochila.
+	var notice: Control = load("res://scripts/ui/upgrade_notice.gd").new()
+	notice.character = _new_character()
+	notice._ready()
+	var loot := gen.generate(1, Rarity.Item.MAGIC, "casco_de_hierro")
+	notice.character.inventory.add_item(loot)
+	notice.notify(loot)
+	notice.toggle_list()
+	_check(notice._list.get_child_count() == 1 and notice._list.get_child(0) is Button, "«Recogidos» enseña lo que acabas de coger")
+	notice.character.inventory.remove_bag_item(notice.character.inventory.bag.find(loot))
+	_check(notice._list.get_child_count() == 1 and notice._list.get_child(0) is Label, "y sin nada en la mochila lo dice, en vez de una caja vacía")
+	notice.free()
+	# Una sola palabra para el dinero, y ningún botón del ratón escrito a mano en la hoja.
+	var wrong: Array[String] = []
+	for dir in ["res://scripts", "res://data"]:
+		for path in _files_under(dir, ["gd", "json"]):
+			for line in FileAccess.get_file_as_string(path).replace("fichas técnicas", "").split("\n"):
+				if line.contains("fichas") and not line.strip_edges().begins_with("#"):
+					wrong.append("%s: %s" % [path.get_file(), line.strip_edges().left(60)])
+	_check(wrong.is_empty(), "el dinero se llama «tokens» en todas partes (%s)" % ", ".join(wrong))
+	_check(not FileAccess.get_file_as_string("res://scripts/ui/character_sheet.gd").contains("(botón derecho)"), "la hoja dice la tecla de verdad, no «botón derecho»")
+
+
+func _files_under(dir: String, extensions: Array) -> Array[String]:
+	var out: Array[String] = []
+	for f in DirAccess.get_files_at(dir):
+		if f.get_extension() in extensions:
+			out.append(dir.path_join(f))
+	for d in DirAccess.get_directories_at(dir):
+		out.append_array(_files_under(dir.path_join(d), extensions))
+	return out
 
 
 ## Atlas de incidentes, parte 2 (T40): progresión por zonas completadas y mapas.

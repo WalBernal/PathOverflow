@@ -159,6 +159,11 @@ func auto_equip(item: Item, allowed: bool) -> String:
 	return slot
 
 
+## ¿Lleva algo puesto además del arma, que ya viene puesta? (Tutorial: lo autoequipado también vale, T322.)
+func wears_gear() -> bool:
+	return EQUIP_SLOTS.any(func(s: String) -> bool: return s != "weapon" and equipment.get(s) != null)
+
+
 func set_equipped(slot: String, item: Item) -> void:
 	equipment[slot] = item
 	changed.emit()

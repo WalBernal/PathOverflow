@@ -150,41 +150,31 @@ func create_classroom_character(class_id: StringName) -> CharacterData:
 	var weapon_id: String = class_def.get("starter_weapon", "")
 	if items.bases.has(weapon_id):
 		c.inventory.set_equipped("weapon", gen.generate(15, Rarity.Item.RARE, weapon_id))
-	var armor_by_class := {
-		"guerrero": "cota_de_placas", "duelista": "chaleco_de_cuero", "exploradora": "chaleco_de_cuero",
-		"hacker": "sudadera_con_capucha", "hechicero": "tunica_de_seda", "templario": "cota_de_placas",
-		"full_stack": "sudadera_con_capucha",
-	}
-	var body_id := String(armor_by_class.get(String(class_def["id"]), "sudadera_con_capucha"))
-	if items.bases.has(body_id):
-		c.inventory.set_equipped("body", gen.generate(15, Rarity.Item.RARE, body_id))
 	# Desbloqueos de nivel hasta 15 (incluye movimiento nv. 8 y habilidad firma nv. 12).
-	var slot_i := 3
-	for u in class_def.get("unlocks", []):
-		if int(u.get("level", 99)) <= 15 and u.has("skill") and slot_i < Inventory.HOTBAR_SIZE:
-			var sid := String(u["skill"])
-			if items.skills.skills.has(sid):
-				var sdef: Dictionary = items.skills.skills[sid]
-				var g: String = RamModule.GENERATION_BY_ATTRIBUTE.get(sdef.get("attribute", "str"), "DDR3")
-				c.inventory.set_board(slot_i, Motherboard.new(sdef, 10, [g, g, g]))
-				slot_i += 1
-	# Subir las placas iniciales a nivel 10 e instalar una RAM útil en la placa principal.
+	# Las de más nivel van a la barra; la que no quepa, a la bolsa (T322: antes faltaba la firma).
+	var earned: Array = class_def.get("unlocks", []).filter(func(u: Dictionary) -> bool:
+		return int(u.get("level", 99)) <= 15 and u.has("skill") and items.skills.skills.has(String(u["skill"])))
+	earned.reverse()
+	for u in earned:
+		var sdef: Dictionary = items.skills.skills[String(u["skill"])]
+		var g: String = RamModule.GENERATION_BY_ATTRIBUTE.get(sdef.get("attribute", "str"), "DDR3")
+		var board := Motherboard.new(sdef, 10, [g, g, g])
+		var free := c.inventory.boards.find(null)
+		if free != -1:
+			c.inventory.set_board(free, board)
+		else:
+			c.inventory.add_item(board)
+		c.flags["unlock_" + String(u["skill"])] = true   # ya la tiene: que no se la den otra vez al entrar
+	# Subir las placas iniciales a nivel 10 y completar el equipo y las RAM (T322).
 	for i in Inventory.HOTBAR_SIZE:
 		var b: Motherboard = c.inventory.boards[i]
 		if b != null:
 			b.level = 10
-	var main_board: Motherboard = c.inventory.boards[0]
-	if main_board != null and not main_board.slots.is_empty():
-		var gen0 := String(main_board.slots[0])
-		for rid in items.skills.rams:
-			var rdef: Dictionary = items.skills.rams[rid]
-			if String(rdef.get("generation", "")) == gen0 and int(rdef.get("min_level", 1)) <= 12:
-				var mod := RamModule.new(rdef)
-				if mod.supports(main_board.skill_def):
-					main_board.rams[0] = mod
-					break
+	ClassroomKit.fill(c, items, 15, gen)
 	c.flags["zone"] = act.get("town", "campamento")
 	c.flags["tutorial_done"] = true
+	c.flags["tutorial_step"] = 99   # lo que mira TutorialPanel: sin esto salía «paso 1 de 12»
+	c.flags["tutorial_seen_done"] = true
 	c.flags["classroom_trial"] = true
 	c.recalculate()
 	return c

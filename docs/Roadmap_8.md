@@ -49,12 +49,14 @@ Personaje: **Científico de Datos**, elegido por sorteo. Prólogo, Sandbox, camp
 | 🟠 Alto | El diálogo de las escenas sale pegado a la esquina superior izquierda | Dos escenas. `_reposition` quedó detrás de un `return` (`cutscene_player.gd:313`) |
 | 🟠 Alto | El tutorial se atasca en el paso 5 («equípate algo») porque el juego ya lo equipó solo | Se quedó en 5/12 toda la partida |
 | 🟠 Alto | El Reto de Aula promete «equipo raro» y da arma y pecho: siete ranuras vacías y cuatro RAM que no encajan en la placa seleccionada | Visto en el inventario y en el panel de habilidades |
-| 🟡 Medio | El atlas tiene 10 niveles, pero con 23 zonas solo se llega al 8 | Contado con el propio juego |
+| 🟡 Medio | El atlas tiene 10 niveles, pero con 22 zonas solo se llega al 8 | Contado con el propio juego |
 | 🟡 Medio | Al subir la interfaz a 110 % o más con la pausa abierta, los botones de guardar se salen de la pantalla | Se arregla al reabrir |
 | 🟡 Medio | Informe, consejo, rótulo de zona y contador de oleadas se enciman arriba al centro | Banco de oleadas |
 | ⚪ Menor | «La muerte más tonta: un «» normal» (nombre vacío); la ficha dice «botón derecho» y es la Q; «tokens» en la tienda y «fichas» en la mesa; efectos con «?» y «9999» s; nombres de raros cortados; caja «Recogidos» vacía | Vistos en pantalla |
 
 **Arreglados en esta rama (T319 y T320):** el HUD tras las escenas, el sitio del diálogo y los trucos F1-F4. Publicados en la 6.5.1 (16-12-2026), junto con el cierre al arrancar en Windows (T367).
+
+**Arreglado después (T322), aún sin publicar:** tutorial, Reto de Aula, atlas, pausa y la fila de menores. Los avisos encimados van en T332.
 
 | HUD perdido tras la escena | Avisos encimados |
 |---|---|
@@ -126,9 +128,17 @@ El orden importa: meter más objetos y mapas en un juego que no ataca con el rat
 - Subir `feature/acto-3` y `feature/rediseno-v7`, y corregir a qué commit apuntan las etiquetas.
 - **Hecho cuando:** un clon nuevo de GitHub abre y juega la v7.
 
-### [ ] T322 · Los arreglos pequeños de la partida · M
+### [x] T322 · Los arreglos pequeños de la partida · M
 - El resto de la tabla 3.2: tutorial, Reto de Aula, tope del atlas, pausa al cambiar de tamaño, nombre vacío, «botón derecho», «tokens» contra «fichas», efectos sin icono, nombres cortados, caja «Recogidos».
 - **Hecho cuando:** cada uno tiene su comprobación en `run_checks -Rapida`.
+- El atlas pide ahora 3 zonas por nivel hasta el 5 y 2 después: son 22 zonas, no 23, y hacen falta todas para el 10. Nadie baja de nivel. El Reto de Aula da además la habilidad de nivel 12, que no cabía, y ya no enseña el tutorial.
+- **Comprobado (16-12-2026):** `_test_small_fixes` (lógica) y `_play_classroom` (integración), que falla al quitar los arreglos de la pausa y del tutorial. `run_checks -Rapida`: 10 de 11; `dos_historia` falló por acabar con 0 bajas y pasó 6 de 6 al repetirla. Después se retocaron las RAM del Reto, su tutorial y los efectos repetidos, y se repitieron scripts, lógica e integración (Reto, zona 1 e incidente, 7 clases), no las pruebas de dos jugadores ni el piloto. Captura: `capturas/roadmap8/322_nombres_y_efectos.png`.
+
+### [ ] T368 · Restos vistos al hacer T322 · S
+- **Mando en el árbol:** con hechicero y templario, las primeras pulsaciones de la cruceta no cambian de nodo. Ya pasaba antes; `run_checks` no lo ve porque solo lo prueba con la primera clase.
+- **Pantalla de carga:** dice «Acto act1» en vez de «Acto I» (`world.gd`, `card.subtitle`).
+- **Pausa al 160 %:** cabe en alto, pero a lo ancho se pasa unos píxeles.
+- **Hecho cuando:** la prueba del mando pasa con las siete clases, la carga dice el nombre del acto y la pausa cabe también a lo ancho.
 
 ### [ ] T323 · Robot que juega la interfaz · M
 - Convertir el piloto de esta revisión en una herramienta fija: crea personaje, ve escenas, abre cada ventana al 100 y al 130 %, pelea, muere y reaparece.

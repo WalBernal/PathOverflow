@@ -189,7 +189,7 @@ func _condition(step_id: String) -> bool:
 		"loot":
 			return _events.has("picked_up")
 		"equip":
-			return _events.has("equipped")
+			return _events.has("equipped") or character.inventory.wears_gear()
 		"passives":
 			return character.passives.spent_points() > 0
 	return true  # paso desconocido: no bloquear

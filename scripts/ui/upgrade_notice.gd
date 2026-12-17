@@ -5,6 +5,9 @@ extends Control
 ## estás rodeado de enemigos. Al lado, «Recogidos»: los últimos RECENT objetos de equipo que
 ## cogiste, con la misma flecha, a un toque.
 
+## Se equipó algo desde aquí (el tutorial lo cuenta).
+signal equipped
+
 const ItemUpgrade := preload("res://scripts/items/item_upgrade.gd")
 const SHOW_TIME := 8.0
 const RECENT := 10
@@ -46,6 +49,10 @@ func _ready() -> void:
 	_list.add_theme_constant_override("separation", 4)
 	_list.visible = false
 	add_child(_list)
+	if character != null:   # vender, tirar o equipar por otro lado también la pone al día
+		character.inventory.changed.connect(func() -> void:
+			if _list.visible:
+				_fill_list())
 
 
 ## Se acaba de recoger `item`: se apunta en «Recogidos» y, si mejora lo puesto, sale el aviso.
@@ -84,6 +91,7 @@ func equip_now() -> void:
 func _equip(item: Item, slot: String) -> void:
 	if ItemUpgrade.equip(item, character, slot):
 		_recent.erase(item)
+		equipped.emit()
 		if log_line.is_valid():
 			log_line.call("Equipado: %s" % item.display_name(), Rarity.item_color(item.rarity))
 	if _list.visible:
@@ -98,6 +106,7 @@ func toggle_list() -> void:
 
 func _fill_list() -> void:
 	for c in _list.get_children():
+		_list.remove_child(c)   # ya: si no, la cuenta de abajo aún los veía y quedaba la caja vacía (T322)
 		c.queue_free()
 	for item in _recent:
 		if not character.inventory.bag.has(item):
@@ -113,6 +122,7 @@ func _fill_list() -> void:
 		_list.add_child(row)
 	if _list.get_child_count() == 0:
 		_list.add_child(UiStyle.label("Nada de equipo recogido que siga en la mochila.", 13, UiStyle.MUTED))
+	_list.reset_size()   # si no, conserva el alto de cuando tenía más
 
 
 func _process(delta: float) -> void:

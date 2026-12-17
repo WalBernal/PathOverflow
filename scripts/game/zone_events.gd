@@ -12,7 +12,7 @@ extends Node2D
 ##   atrás: quédate junto a cada una para desactivarla antes de que estallen.
 ## - "escort": Escoltar un proceso. Un proceso perdido camina hasta su salida, pero
 ##   solo si estás cerca y no hay enemigos junto a él; a mitad de camino, emboscadas.
-## - "merchant": Comerciante ambulante. Un objeto misterioso (con buena rareza) por fichas.
+## - "merchant": Comerciante ambulante. Un objeto misterioso (con buena rareza) por tokens.
 ## Mecánicas principales nuevas (T121), de toda la zona o con cuenta atrás:
 ## - "gc": Garbage Collector. Cada cierto tiempo, tras un aviso, una línea barre la zona de
 ##   lado a lado y daña a todo lo que pilla (enemigos incluidos: se puede usar). Tras
@@ -1001,7 +1001,7 @@ func _draw_merchant(e: Dictionary) -> void:
 	if ready:
 		draw_rect(Rect2(p + Vector2(-8, -20), Vector2(16, 10)), Color("d9a441"))
 		draw_string(ThemeDB.fallback_font, p + Vector2(-3, -11), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("2a1a0a"))
-		zone._label(p + Vector2(-100, -52), "%s: %d fichas" % [NAMES["merchant"], merchant_price(e)], 200, 13, Color("f2c14e"))
+		zone._label(p + Vector2(-100, -52), "%s: %d tokens" % [NAMES["merchant"], merchant_price(e)], 200, 13, Color("f2c14e"))
 
 
 ## Precio del objeto misterioso del comerciante ambulante (sube con el nivel de la zona).

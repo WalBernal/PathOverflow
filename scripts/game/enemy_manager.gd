@@ -1141,9 +1141,24 @@ var last_hitter: Dictionary = {}
 signal nemesis_killed(pos: Vector2)
 
 
+## Lo que ocupa un nombre centrado en `at` (línea base), entero: con un ancho fijo, los largos
+## («Excepción no controlada de Stack Overflow (Francotirador)») salían cortados (T322).
+static func label_box(font: Font, text: String, font_size: int, at: Vector2) -> Rect2:
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	return Rect2(at.x - w / 2.0, at.y - font_size, w, font_size + 3.0)
+
+
+## Nombre para enseñar: el suyo (élites y únicos) o, en los normales, el de su tipo (T322).
+func shown_name(i: int) -> String:
+	if names[i] != "":
+		return names[i]
+	var all_types := enemy_types()
+	return String(all_types[types[i]].get("name", "Enemigo")) if types[i] < all_types.size() else "Enemigo"
+
+
 func _note_hitter(i: int, victim: Player = null) -> void:
 	var all_types := enemy_types()
-	var hit := {"id": ids[i], "time": Time.get_ticks_msec(), "rarity": rarities[i], "name": names[i],
+	var hit := {"id": ids[i], "time": Time.get_ticks_msec(), "rarity": rarities[i], "name": shown_name(i),
 		"type": String(all_types[types[i]].get("id", "")) if types[i] < all_types.size() else "",
 		"affixes": (traits[i] as Dictionary).get("affixes", []).duplicate(), "nemesis": (traits[i] as Dictionary).get("nemesis", false)}
 	if victim == null or victim == player:
@@ -1167,7 +1182,7 @@ func _hit_meta(i: int, dmg_type := "", fallback_name := "Enemigo") -> Dictionary
 	if i < 0 or i >= names.size():
 		return {"source": fallback_name, "affixes": [], "damage_type": dt}
 	return {
-		"source": String(names[i]),
+		"source": shown_name(i),
 		"affixes": (traits[i] as Dictionary).get("affixes", []).duplicate(),
 		"damage_type": dt,
 	}
@@ -1199,7 +1214,7 @@ func _hit_player(i: int, amount: float, victim: Player = null) -> void:
 	for aid in traits[i].get("affixes", []):
 		var dot: Dictionary = affix_defs().get(aid, {}).get("on_hit", {}).get("dot", {})
 		if not dot.is_empty():
-			victim.apply_dot("afijo_" + String(aid), damages[i] * float(dot.get("dps_mult", 0.3)), float(dot.get("duration", 3.0)), String(dot.get("kind", "chaos")), String(names[i]))
+			victim.apply_dot("afijo_" + String(aid), damages[i] * float(dot.get("dps_mult", 0.3)), float(dot.get("duration", 3.0)), String(dot.get("kind", "chaos")), shown_name(i))
 	apply_status_to_player(_status_of(i), victim)
 
 
@@ -1626,7 +1641,7 @@ func _damage(i: int, min_damage: float, max_damage: float, crit_chance: float, c
 			var reflect := float(affix_defs().get(aid, {}).get("reflect", 0.0))
 			if reflect > 0.0 and hitter.is_alive():
 				hitter.take_damage(minf(damage * reflect, hitter.max_life() * 0.1), {
-					"source": "%s (Reflejo)" % String(names[i]),
+					"source": "%s (Reflejo)" % shown_name(i),
 					"affixes": (traits_i.get("affixes", []) as Array).duplicate(),
 					"damage_type": dmg_type,
 				})
@@ -3011,8 +3026,7 @@ func _draw_all() -> void:
 		var w := maxf(r * 2.0, 30.0)
 		var top := positions[i] + Vector2(-w / 2.0, -visual_radius(r) * 1.1 - 8.0)
 		var name_y := -6.0 - (14.0 if not _state_ids(i).is_empty() else 0.0)
-		var text_w := minf(font.get_string_size(names[i], HORIZONTAL_ALIGNMENT_LEFT, -1, name_size).x, w + 160.0)
-		var box := Rect2(positions[i].x - text_w / 2.0, top.y + name_y - name_size, text_w, name_size + 3.0)
+		var box := label_box(font, names[i], name_size, Vector2(positions[i].x, top.y + name_y))
 		for attempt in LABEL_STACK:
 			var clash := false
 			for other in placed:
@@ -3024,9 +3038,9 @@ func _draw_all() -> void:
 			box.position.y -= name_size + 3.0
 			name_y -= name_size + 3.0
 		placed.append(box)
-		draw_string_outline(font, top + Vector2(-80.0, name_y), names[i], HORIZONTAL_ALIGNMENT_CENTER, w + 160.0, name_size, 4, Color(0, 0, 0, 0.8))
-		draw_string(font, top + Vector2(-80.0, name_y), names[i], HORIZONTAL_ALIGNMENT_CENTER,
-			w + 160.0, name_size, Rarity.enemy_color(rarities[i]))
+		var name_at := Vector2(box.position.x, top.y + name_y)
+		draw_string_outline(font, name_at, names[i], HORIZONTAL_ALIGNMENT_LEFT, -1, name_size, 4, Color(0, 0, 0, 0.8))
+		draw_string(font, name_at, names[i], HORIZONTAL_ALIGNMENT_LEFT, -1, name_size, Rarity.enemy_color(rarities[i]))
 		var quote_t := float((traits[i] as Dictionary).get("quote_t", 0.0))
 		if quote_t > 0.0 and not quoted:
 			quoted = true

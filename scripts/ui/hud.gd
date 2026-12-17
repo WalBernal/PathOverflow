@@ -981,20 +981,27 @@ var _states_rect := Rect2()
 func _player_buffs() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for effect in character.timed_effects:
-		var eid: String = effect["id"]
-		if eid.begins_with("aura:") or eid.begins_with("golem:"):
-			continue   # las auras y los bonos de golem salen en los recuadros de activos
-		if eid.begins_with("shrine:"):
-			var info: Dictionary = ZoneEvents.SHRINES.get(eid.trim_prefix("shrine:"), {})
-			out.append({"name": info.get("name", "Santuario"), "skill": {}, "shrine": info.get("color", "ffffff"), "time": effect["time_left"], "desc": info.get("text", "")})
-		elif eid.begins_with("skill:"):
-			var skill: Dictionary = GameData.items.skills.skills.get(eid.trim_prefix("skill:"), {})
-			out.append({"name": skill.get("name", "Efecto"), "skill": skill, "time": effect["time_left"], "desc": skill.get("description", "")})
-		else:
-			var flask_id: String = eid.trim_prefix("flask:")
-			var fdef: Dictionary = GameData.items.flasks.get(flask_id, {})
-			out.append({"name": fdef.get("name", flask_id), "flask": fdef.get("icon", flask_id), "time": effect["time_left"], "desc": fdef.get("description", "")})
+		var info := EffectInfo.describe(String(effect["id"]), GameData.items)
+		if info.is_empty() or EffectInfo.is_permanent(effect):
+			continue
+		info["time"] = effect["time_left"]
+		out.append(info)
 	return out
+
+
+## El tamaño de letra más grande (de `from` a `least`) con el que el texto cabe entero en `width`.
+static func fit_font_size(font: Font, text: String, width: float, from: int, least: int) -> int:
+	var s := from
+	while s > least and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x > width:
+		s -= 1
+	return s
+
+
+## Marca de color de un efecto sin icono propio (santuarios, caché caliente, racha).
+func _draw_effect_mark(r: Rect2, color: Color) -> void:
+	var k := r.size.x / 26.0
+	draw_rect(Rect2(r.get_center() - Vector2(5, 8) * k, Vector2(10, 16) * k), color.darkened(0.3))
+	draw_rect(Rect2(r.get_center() - Vector2(3, 3) * k, Vector2(6, 6) * k), color.lightened(0.3))
 
 
 func _draw_player_states(anchor: Vector2, font: Font) -> void:
@@ -1019,13 +1026,11 @@ func _draw_player_states(anchor: Vector2, font: Font) -> void:
 	for b in buffs:
 		var r := Rect2(x, y, side, side)
 		draw_rect(r, Color(0, 0, 0, 0.7))
-		if b.has("shrine"):
-			var sc := Color(b["shrine"])
-			draw_rect(Rect2(r.get_center() - Vector2(5, 8), Vector2(10, 16)), sc.darkened(0.3))
-			draw_rect(Rect2(r.get_center() - Vector2(3, 3), Vector2(6, 6)), sc.lightened(0.3))
+		if b.has("color"):
+			_draw_effect_mark(r, Color(b["color"]))
 		elif b.has("flask"):
 			_item_icon(r.grow(-2.0), b["flask"])
-		elif not b["skill"].is_empty():
+		elif not b.get("skill", {}).is_empty():
 			_skill_icon(r, b["skill"])
 		draw_rect(r.grow(1.0), Color("6fd36b", 0.9), false, 1.5)
 		var blabel := "%.0fs" % ceilf(b["time"])
@@ -1067,7 +1072,8 @@ func _draw_target_frame(font: Font, top_offset := 0.0) -> void:
 	var title: String = enemies.names[i] if enemies.names[i] != "" else type_name
 	var role := enemies.role_of(i)
 	if role != "":
-		title = "%s · %s" % [EnemyManager.ROLE_NAMES[role], title]
+		var role_name: String = EnemyManager.ROLE_NAMES[role]
+		title = "%s · %s" % [role_name, title.trim_suffix(" (%s)" % role_name)]   # los élites ya lo llevan detrás
 	var states := enemies.ailments_of(i)
 	# Estados en filas: cada uno es icono + "Nombre ×n 3s".
 	var labels: Array[String] = []
@@ -1133,10 +1139,13 @@ func _draw_target_frame(font: Font, top_offset := 0.0) -> void:
 	_hotspots["target"].tooltip_text = "\n".join(tip)
 	draw_rect(box, Color(PLATE, 0.92))
 	draw_rect(box, TRIM if rarity >= Rarity.Enemy.ELITE else TRIM.darkened(0.4), false, 1.5)
-	draw_string_outline(font, box.position + Vector2(0, 17), title, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 15, 4, Color.BLACK)
-	draw_string(font, box.position + Vector2(0, 17), title, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 15,
+	var title_size := fit_font_size(font, title, box.size.x - 12.0, 15, 9)
+	var title_w := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x
+	draw_string_outline(font, box.position + Vector2(0, 17), title, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, title_size, 4, Color.BLACK)
+	draw_string(font, box.position + Vector2(0, 17), title, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, title_size,
 		color if rarity != Rarity.Enemy.NORMAL else TEXT_COLOR)
-	if title != type_name and type_name != "":
+	var type_w := font.get_string_size(type_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+	if title != type_name and type_name != "" and type_w + 14.0 < (box.size.x - title_w) / 2.0:   # el tipo, si no pisa el nombre
 		draw_string(font, box.position + Vector2(8, 17), type_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, MUTED)
 	var bar := Rect2(box.position + Vector2(10, 24), Vector2(box.size.x - 20.0, 12))
 	var frac: float = clampf(enemies.lives[i] / enemies.max_lives[i], 0.0, 1.0)
@@ -1196,29 +1205,12 @@ func _draw_target_frame(font: Font, top_offset := 0.0) -> void:
 func _draw_status_boxes(font: Font) -> void:
 	var entries: Array[Dictionary] = skills.active_summaries() if skills else []
 	for effect in character.timed_effects:
-		var eid: String = effect["id"]
-		if eid.begins_with("aura:") or eid.begins_with("golem:"):
-			continue   # las auras y los golems salen en active_summaries()
-		if eid == "camp:antena":
-			entries.append({"name": "Señal fuerte", "skill": GameData.items.skills.skills.get("hiperthreading", {}), "count": 1,
-				"remaining": effect["time_left"], "total": effect.get("total", effect["time_left"]), "kind": "buff"})
-			continue
-		if eid.begins_with("shrine:") or eid.begins_with("companion:") or eid == "incident":
-			continue   # santuarios: en la barra de estados; acompañante: lo ves caminar a tu lado
-		if eid.begins_with("skill:"):
-			# Potenciadores de habilidades (Modo Seguro, Hiperthreading...).
-			var skill: Dictionary = GameData.items.skills.skills.get(eid.trim_prefix("skill:"), {})
-			entries.append({"name": skill.get("name", "Efecto"), "skill": skill, "count": 1, "remaining": effect["time_left"],
-				"total": effect.get("total", effect["time_left"]), "kind": "buff"})
-			continue
-		if eid == "asc:sprint":
-			# Sprint del Scrum Master (habilidad propia de clase).
-			entries.append({"name": "Sprint", "skill": GameData.items.skills.skills.get("hiperthreading", {}), "count": 1,
-				"remaining": effect["time_left"], "total": effect.get("total", effect["time_left"]), "kind": "buff"})
-			continue
-		var flask_id: String = eid.trim_prefix("flask:")
-		entries.append({"name": GameData.items.flasks.get(flask_id, {}).get("name", flask_id), "flask": flask_id,
-			"count": 1, "remaining": effect["time_left"], "total": effect.get("total", effect["time_left"]), "kind": "flask"})
+		var info := EffectInfo.describe(String(effect["id"]), GameData.items)
+		if info.is_empty() or EffectInfo.is_permanent(effect) or info.has("color"):
+			continue   # santuarios, caché caliente y racha: en la barra de estados; auras y golems, en active_summaries()
+		info.merge({"count": 1, "remaining": effect["time_left"], "total": effect.get("total", effect["time_left"]),
+			"kind": "flask" if info.has("flask") else "buff"})
+		entries.append(info)
 	if player.barrier > 0.0:
 		entries.append({"name": "Barrera", "skill": GameData.items.skills.skills.get("firewall_personal", {}), "count": 1,
 			"remaining": player.barrier_time, "total": maxf(player.barrier_time, 6.0), "kind": "buff"})
@@ -1237,8 +1229,8 @@ func _draw_status_boxes(font: Font) -> void:
 		var persistent: bool = e.get("persistent", false)
 		draw_rect(r.grow(2.0), Color(0, 0, 0, 0.7))
 		if e.has("flask"):
-			_item_icon(r.grow(-4.0), GameData.items.flasks.get(e["flask"], {}).get("icon", e["flask"]))
-		elif not e["skill"].is_empty():
+			_item_icon(r.grow(-4.0), e["flask"])
+		elif not e.get("skill", {}).is_empty():
 			_skill_icon(r.grow(-3.0), e["skill"])
 		var frac: float = clampf(e["remaining"] / maxf(0.1, e["total"]), 0.0, 1.0)
 		# Barra: tiempo restante o, en las persistentes, la vida (verde).

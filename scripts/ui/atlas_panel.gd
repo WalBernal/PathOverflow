@@ -29,10 +29,10 @@ func refresh() -> void:
 		ch.queue_free()
 	var t := Atlas.tier(character)
 	var done := Atlas.done(character)
-	var to_next := Atlas.COMPLETIONS_PER_TIER - done.size() % Atlas.COMPLETIONS_PER_TIER
+	var to_next := Atlas.to_next(character)
 	_box.add_child(UiStyle.label("Nivel del atlas: %d  ·  incidentes +%d niveles y +%d %% de botín" % [t, Atlas.level_bonus(character),
 		roundi(Atlas.loot_bonus(character) * 100.0)], 15, UiStyle.GOLD))
-	_box.add_child(UiStyle.label(("Faltan %d zonas distintas para el siguiente nivel." % to_next) if t < Atlas.MAX_TIER else "Atlas al máximo.", 12, UiStyle.MUTED))
+	_box.add_child(UiStyle.label(("Para el siguiente nivel, zonas distintas que faltan: %d." % to_next) if t < Atlas.MAX_TIER else "Atlas al máximo.", 12, UiStyle.MUTED))
 	# Zonas completadas por acto.
 	var by_act := {}
 	for id in Incidents.candidates(GameData.zones, character.level + 40):

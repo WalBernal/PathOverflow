@@ -1264,12 +1264,12 @@ func _reforge_weapon() -> void:
 		return
 	var cost := Economy.reforge_price(weapon)
 	if not character.spend_tokens(cost):
-		ui.hud.flash("Mario: «Son %d fichas. Yo también tengo que comer». Te faltan %d." % [cost, cost - character.tokens], Color("e0a060"))
+		ui.hud.flash("Mario: «Son %d tokens. Yo también tengo que comer». Te faltan %d." % [cost, cost - character.tokens], Color("e0a060"))
 		return
 	var fresh := item_generator.generate(weapon.item_level, weapon.rarity, String(weapon.base.get("id", "")))
 	character.inventory.set_equipped("weapon", fresh)
 	character.recalculate()
-	ui.hud.flash("Mario reforjó tu arma (%d fichas): %s." % [cost, fresh.display_name()], Color("8fe08a"))
+	ui.hud.flash("Mario reforjó tu arma (%d tokens): %s." % [cost, fresh.display_name()], Color("8fe08a"))
 	Sfx.play("coin")
 	_mark_dirty()
 
@@ -2275,11 +2275,11 @@ func _on_zone_event(e: Dictionary) -> void:
 			if character.spend_tokens(price):
 				e["state"] = "done"
 				loot.drop_item(item_generator.roll_drop(enemies.area_level, 2.5), zone.free_spot_near(p + Vector2(0, 60)))
-				ui.hud.flash("«Sin devoluciones.» Pagaste %d fichas: el objeto misterioso está en el suelo." % price, Color("f2c14e"))
+				ui.hud.flash("«Sin devoluciones.» Pagaste %d tokens: el objeto misterioso está en el suelo." % price, Color("f2c14e"))
 				Sfx.play("coin")
 			else:
 				e["state"] = "ready"
-				ui.hud.flash("«Vuelve cuando tengas %d fichas.» Te faltan %d." % [price, price - character.tokens], Color("e0a060"))
+				ui.hud.flash("«Vuelve cuando tengas %d tokens.» Te faltan %d." % [price, price - character.tokens], Color("e0a060"))
 
 
 ## Mecánica principal de la zona (T120): aviso con su nombre y su frase al entrar, y el

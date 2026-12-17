@@ -1,7 +1,7 @@
 class_name Crafting
 ## Crafteo con parches (mesa de Mario, en el campamento tras el Acto II). Los
 ## parches se guardan como contadores en flags["patches"]; caen de élites y únicos
-## y Mario los vende por fichas. Funcionan sobre objetos normales, mágicos y raros
+## y Mario los vende por tokens. Funcionan sobre objetos normales, mágicos y raros
 ## (no únicos, de conjunto, placas, RAM ni pociones):
 ##   refactor: rehace los afijos que no estén fijados.
 ##   feature: añade un afijo (si cabe en su rareza).
@@ -26,7 +26,7 @@ const DESCRIPTIONS := {
 }
 const COLORS := {"refactor": Color("8ad8ff"), "feature": Color("6fd36b"), "major": Color("f2c14e"), "hotfix": Color("ff8a5a"),
 	"rollback": Color("c8a0e0"), "optimize": Color("ff6ab0")}
-## Precio en fichas en la mesa de Mario (más caro cuanto más nivel tiene el personaje).
+## Precio en tokens en la mesa de Mario (más caro cuanto más nivel tiene el personaje).
 const BASE_PRICE := {"refactor": 30, "feature": 45, "major": 80, "hotfix": 60, "rollback": 50, "optimize": 70}
 ## Probabilidad de que la optimización se rompa (el afijo se pierde).
 const OPTIMIZE_RISK := 0.3

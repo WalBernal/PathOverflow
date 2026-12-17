@@ -155,7 +155,7 @@ func _refresh() -> void:
 			var b_use := UiStyle.button("Usar", _use.bind(kind), 100)
 			b_use.custom_minimum_size.y = 46
 			b_use.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			var b_buy := UiStyle.button("Comprar (%d fichas)" % Crafting.price(kind, character.level), _buy.bind(kind), 150)
+			var b_buy := UiStyle.button("Comprar (%d tokens)" % Crafting.price(kind, character.level), _buy.bind(kind), 150)
 			b_buy.custom_minimum_size.y = 46
 			b_buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			btns.add_child(b_use)
@@ -171,7 +171,7 @@ func _refresh() -> void:
 			name_label.mouse_filter = Control.MOUSE_FILTER_PASS
 			row.add_child(name_label)
 			row.add_child(UiStyle.button("Usar", _use.bind(kind), 80))
-			row.add_child(UiStyle.button("Comprar (%d fichas)" % Crafting.price(kind, character.level), _buy.bind(kind), 170))
+			row.add_child(UiStyle.button("Comprar (%d tokens)" % Crafting.price(kind, character.level), _buy.bind(kind), 170))
 			_rows.add_child(row)
 	var log_entries := Crafting.history(character)
 	_history.text = "Todavía nada. Mario está esperando a que rompas algo." if log_entries.is_empty() else "\n".join(log_entries.slice(0, 6).map(func(e) -> String: return "• " + String(e)))
@@ -197,7 +197,7 @@ func _buy(kind: String) -> void:
 	if Crafting.buy(character, kind):
 		_msg.text = "Compraste un %s." % Crafting.NAMES[kind].to_lower()
 	else:
-		_msg.text = "Mario: «Son %d fichas. Yo también tengo que comer»." % Crafting.price(kind, character.level)
+		_msg.text = "Mario: «Son %d tokens. Yo también tengo que comer»." % Crafting.price(kind, character.level)
 	_refresh()
 
 
